@@ -81,13 +81,15 @@ for a, b in (("one", "nine"), ("two", "zero")):
     conv_filter("years", {0: NO_DIGIT, 1: {a: 1}, 2: {b: 1}, 3: DIGIT, 4: DIGIT, 5: NO_DIGIT}, -3)
 # a sign after a digit: 65+ and 18-24 are not numbers, +5 and -12 are
 conv_filter("late_sign", {1: DIGIT, 2: {"dash": 1, "plus": 1}}, -1)
+# a minus that opens a number: -12, but not 18-24 or 2024-03
+conv_filter("lead_minus", {0: NO_ALNUM, 1: {"dash": 1}, 2: DIGIT}, -1)
 # one filter per month and quarter word, as a whole word:  mar  march  q1
 for word in vocab.MONTHS + vocab.QUARTERS:
     taps = {i + 1: {DIGIT_NAMES.get(ch, ch): 1} for i, ch in enumerate(word)}
     taps[0], taps[len(word) + 1] = NO_ALNUM, NO_ALNUM
     conv_filter("period_word", taps, -(len(word) - 1))
 FILTERS, FILTER_BIAS = np.array(FILTERS), np.array(FILTER_BIAS)
-CONV_OUT = ["groups", "years", "late_sign", "period_word"]
+CONV_OUT = ["groups", "years", "late_sign", "period_word", "lead_minus"]
 CONV_POOL = np.array([[out == name for out in FILTER_OUT] for name in CONV_OUT], dtype=float)
 
 # Cell embedding: a row per place in the lexicon, zero for everything else.
@@ -131,6 +133,7 @@ C1.at_least("loose_groups2", {"groups": 1, "dot": -1, "comma": -1}, 2)
 C1.at_least("year", {"years": 1}, 1)
 C1.at_least("period_word", {"period_word": 1}, 1)
 C1.at_least("place", {"place": 1}, 1)
+C1.at_least("lead_minus", {"lead_minus": 1}, 1)
 C1.freeze()
 
 C2 = Layer(C1.names)                               # layer 2: AND gates
@@ -150,22 +153,24 @@ C2.unit("year", merge(r("year"), r("groups2", -1), r("non_digit", -1)))
 C2.unit("geo", r("place"))
 C2.unit("digit", r("digit"))                       # a label with a digit or a month in it
 C2.unit("word", r("period_word"))                  # carries an order of its own: 18-24, Jan
+C2.unit("minus", r("lead_minus"))
 C2.freeze()
 
 C3 = Layer(C2.names)                               # layer 3: OR of the dates, clamped to 1
 for name in ["nonempty", "number", "year", "geo", "digit", "word"]:
     C3.unit(name, {name: 1})
+C3.unit("negative", {"number": 1, "minus": 1}, -1)  # a number below zero: no slice of a pie
 C3.unit("date+", {"date_a": 1, "date_b": 1, "date_c": 1})
 C3.unit("date-", {"date_a": 1, "date_b": 1, "date_c": 1}, -1)
 C3.freeze()
-CELL_OUT = ["nonempty", "number", "date", "year", "geo", "digit", "word"]
+CELL_OUT = ["nonempty", "number", "date", "year", "geo", "digit", "word", "negative"]
 C4 = read_out(C3, [{"nonempty": 1}, {"number": 1}, r("date"), {"year": 1}, {"geo": 1},
-                   {"digit": 1}, {"word": 1}])     # layer 4: linear
+                   {"digit": 1}, {"word": 1}, {"negative": 1}])     # layer 4: linear
 
 
 def encode_cell(text):
     """Runs the cell encoder on one cell.
-    Returns the 7 values of CELL_OUT and the fingerprint."""
+    Returns the 8 values of CELL_OUT and the fingerprint."""
     text = text.strip()
     codes = [ord(c) if ord(c) < 128 else 0 for c in text]
     x = np.zeros((len(codes) + TAPS, len(CHANNELS)))          # zero padding: 1 before, 10 after
@@ -182,7 +187,7 @@ def encode_cell(text):
 
 
 def encode(grid):
-    """Encodes a rectangle of text. Returns cell vectors [rows, columns, 7]
+    """Encodes a rectangle of text. Returns cell vectors [rows, columns, 8]
     and fingerprints [rows, columns, FP_DIM]."""
     out = [[encode_cell(t) for t in row] for row in grid]
     return (np.array([[c[0] for c in row] for row in out]),
@@ -192,9 +197,9 @@ def encode(grid):
 def pool(cells, weights=None):
     """Weighted mean of the cell vectors of a line. The weight of a cell is
     its nonempty value, times `weights` if given.
-    Returns (total weight, fractions number/date/year/geo/digit/word)."""
+    Returns (total weight, fractions number/date/year/geo/digit/word/negative)."""
     if len(cells) == 0:
-        return 0.0, np.zeros(6)
+        return 0.0, np.zeros(7)
     w = cells[:, 0] if weights is None else cells[:, 0] * weights
     total = w.sum()
     return total, (w @ cells[:, 1:]) / max(total, 1.0)
@@ -343,11 +348,12 @@ def grid_of(texts):
 
 def column_role(cells, fp, weights, grid):
     """Returns (role probabilities, layer-2 activations by name, rows, distinct,
-    share of ordered labels) for one column, given a weight per row."""
+    share of ordered labels, share of negative numbers) for one column, given
+    a weight per row."""
     rows, f = pool(cells, weights)
     distinct = count_distinct(fp, cells[:, 0] * weights)
     h = R2(R1(np.concatenate([f[:4], [distinct, grid]])))
-    return softmax(ROLE_W @ h), dict(zip(R2.names, h)), rows, distinct, f[4] + f[5]
+    return softmax(ROLE_W @ h), dict(zip(R2.names, h)), rows, distinct, f[4] + f[5], f[6]
 
 
 # ---- relations and slots ---------------------------------------------------
@@ -465,12 +471,12 @@ def read(grid, cells, fp):
     rows_total = weights.sum()
     here = cells[:, :, 0] * weights[:, None]
 
-    p_roles, acts, rows, distinct, ordered = [], [], [], [], []
+    p_roles, acts, rows, distinct, ordered, negative = [], [], [], [], [], []
     for c in range(n):
         texts = [row[c] for row in grid]
         grid_stat = p_header[0] * grid_of(texts[1:]) + (1 - p_header[0]) * grid_of(texts)
-        p, a, r_, d, o = column_role(cells[:, c], fp[:, c], weights, grid_stat)
-        p_roles.append(p), acts.append(a), rows.append(r_), distinct.append(d), ordered.append(o)
+        p, a, r_, d, o, neg = column_role(cells[:, c], fp[:, c], weights, grid_stat)
+        p_roles.append(p), acts.append(a), rows.append(r_), distinct.append(d), ordered.append(o), negative.append(neg)
     rows, distinct, ordered = np.array(rows), np.array(distinct), np.array(ordered)
     get = lambda key: np.array([a[key] for a in acts])
     gather = lambda attention: np.einsum("rcd,c->rd", fp, attention[:n])
@@ -508,6 +514,7 @@ def read(grid, cells, fp):
         1 - colour[n], colour[:n] @ distinct, key_repeats, measure_w.sum(),
         1 - facet1[n], facet1[:n] @ distinct, facet1[:n] @ rel["parent"], 1 - facet2[n],
         dim[:n] @ ordered,
+        measure_w @ np.array(negative),                    # share of negative cells, over the measures
     ])
     return dict(p_header=p_header, p_roles=p_roles, measure_w=measure_w, inputs=x, rows=rows_total,
                 acts=acts, **att)

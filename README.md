@@ -31,7 +31,9 @@ then decides the display:
   per region;
 - **panels** (facets) for further dimensions: up to 60 down the page, which
   scrolls, and up to 4 side by side, which must stay legible;
-- the **order** of the bars: by value, along a scale, or as in the file.
+- the **order** of the bars: by value, along a scale, or as in the file;
+- which **alternatives** would also work, each with a score: dots, upright
+  columns, a pie, a plain table.
 
 ![The test cases as rendered](tests/visual/out/contact.png)
 
@@ -64,7 +66,8 @@ then decides the display:
 4. **Tweak the weights by hand** and repeat from 3.
 5. **Port to Rust** once the Python version has settled.
 
-Judging has changed the networks ten times so far (the move of data
+Judging has changed the networks ten times so far (the alternatives were
+added later and passed their judge at the first run) (the move of data
 preparation from code into the networks, described below, changed no
 decision and is not counted):
 
@@ -106,7 +109,7 @@ nothing is cut off or turned on the way.
 ### Cell encoder
 
 One vector per cell: `nonempty`, `number`, `date`, `year`, `geo`, `digit`,
-`word`. And a
+`word`, `negative`. And a
 fingerprint, used only to tell whether two cells hold the same text.
 
 1. **Character embedding.** Each character becomes a vector of 42 channels:
@@ -117,6 +120,8 @@ fingerprint, used only to tell whether two cells hold the same text.
    - a run of digits starts here (the sum is the number of digit groups);
    - a year: `19dd` or `20dd` with no digit before or after (two filters);
    - a sign after a digit, as in `65+` and `18-24`;
+   - a minus that opens a number, as in `-12` (a number below zero cannot
+     be a slice of a pie);
    - one filter per month and quarter word, matched as a whole word
      (`mar`, `march`, `q1`; 29 filters).
 3. **Place table.** A cell that is a country, a two-letter country code or
@@ -253,8 +258,8 @@ facets together) is counted with the same equality attention.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 15 inputs → 29 ReLU → 15 ReLU
-→ 23 logits. All counts are raw counts.
+[`python/chart_net.py`](python/chart_net.py): 16 inputs → 41 ReLU → 20 ReLU
+→ 31 logits. All counts are raw counts.
 
 | Input | Meaning |
 | --- | --- |
@@ -273,8 +278,9 @@ facets together) is counted with the same equality attention.
 | `facet1_nested` | it is a parent of the dimension |
 | `facet2` | a second facet column was found |
 | `ordered_labels` | share of dimension labels that hold a digit or a month word |
+| `negative` | share of measure cells below zero |
 
-- **Layer 1** has eleven ramps. Two units `relu(k(v − t) + ½)` and
+- **Layer 1** has seventeen ramps. Two units `relu(k(v − t) + ½)` and
   `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
   are steps between two whole numbers. "Values repeat" allows 1 repeat
   per 200 rows, and "enough numbers for a curve" is a slow ramp: 11
@@ -289,8 +295,9 @@ facets together) is counted with the same equality attention.
   - *nested facet*: a facet that is a parent;
   - *facet in columns*: a crossed facet of at most 4 values, on bars, with
     no second facet;
-  - *by value*: a categorical dimension whose labels carry no order.
-- **Layer 3** writes the logits of eight heads, each a softmax over the
+  - *by value*: a categorical dimension whose labels carry no order;
+  - three gates for the alternatives, described below.
+- **Layer 3** writes the logits of twelve heads, each a softmax over the
   values that one place in the spec may take:
 
 | Head | Tokens |
@@ -303,6 +310,7 @@ facets together) is counted with the same equality attention.
 | first facet | `none`, `row`, `nested row`, `column` |
 | second facet | `none`, `column` |
 | `sort` | `none`, `ascending`, `-measure` |
+| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie` | `no`, `yes` (one head each) |
 
 The fragment is the most probable token of each head, written at its place
 in the spec. `none` means the property is left out. `series` adds a nominal
@@ -342,6 +350,39 @@ is written; the network does not decide it.
 | a scale: ratings 1 to 5 | ascending |
 | dates | none; Vega orders them |
 
+### Alternatives
+
+Most tables can be shown in more than one way. Four further heads say
+which other displays would work. Each is a head of its own with the tokens
+`no` and `yes`, since several can hold at once, and the probability of
+`yes` is the score of the alternative. An alternative is offered if its
+score is above 50%.
+
+Each score is a soft AND of conditions. Where a condition is a matter of
+degree it is a slow ramp, so the score falls off near the limit:
+
+| Alternative | For | Conditions | Score |
+| --- | --- | --- | --- |
+| dots | bars and lines | there is more than one value | 100% |
+| columns (upright bars) | lines | at most 4 colours; few enough points | 100% up to 12 points, 90% at 15, 50% at 24, 0% from 36 |
+| pie | bars | names, not dates or a scale; no colour; one row per slice; no value below zero; few slices | 100% up to 5 slices, 95% at 6, 5% at 7 |
+| table | everything but a single value | none | 100%, falling to 95% from 30 to 300 rows |
+
+A pie is refused for averaged values, because means are not parts of a
+whole. It is allowed in panels: one pie per panel.
+
+The alternatives are ranked by score. Equal scores are ranked by how
+little the alternative changes: dots keep everything but the mark, columns
+turn the axis, a pie moves the dimension to colour, a table drops the
+chart. This order is fixed in code.
+
+Each alternative is the recommended spec with one thing changed, so it
+shows the same columns in the same slots, panels included:
+
+![A chart and its alternatives](tests/visual/out/alts/revenue_by_region.png)
+
+![A line chart and its alternatives](tests/visual/out/alts/revenue_by_month_region_long.png)
+
 ## What code still does
 
 It is worth being exact about where the line runs.
@@ -377,6 +418,7 @@ and the sort order were network from the start.
 pip install numpy
 python3 python/pipeline.py data.csv                         # report and fragment
 python3 python/pipeline.py data.csv --spec > chart.vl.json  # a complete spec with the data
+python3 python/pipeline.py data.csv --alts > alts.vl.json   # the chart next to its workable alternatives
 ```
 
 The table may be tall or wide, with or without a header, with its columns
@@ -386,16 +428,18 @@ in any order.
 
 ```
 python3 python/type_net.py         # 58 judged cells, 27 judged columns, 32 distinct counts
-python3 python/chart_net.py        # 55 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 67 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 ```
 
-The visual suite has 33 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 34 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
-and the chart tokens, facets and sort included, and renders `tests/visual/out/<case>.png`, plus the
-contact sheet above. The PNG files are committed, so a change in a chart
-shows in a diff. All 33 come out as expected.
+the chart tokens, facets and sort included, and the list of workable
+alternatives, and renders `tests/visual/out/<case>.png`, plus the
+contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
+next to its alternatives. The PNG files are committed, so a change in a
+chart shows in a diff. All 34 come out as expected.
 
 | Case | Trap |
 | --- | --- |
@@ -431,6 +475,7 @@ shows in a diff. All 33 come out as expected.
 | `month_region_product` | a time series crossed with two dimensions: one colours the lines, the other stacks panels |
 | `cities_in_countries_in_regions` | three nested levels: cities as bars, countries as rows, the region as colour |
 | `year_channel_region_product` | four crossed levels: bars, colour, rows and columns all in use |
+| `profit_with_losses` | two regions at a loss: no pie is offered |
 
 ## Rust port
 
@@ -485,6 +530,18 @@ Charts:
   measure is then not aggregated.
 - The aggregate is always the mean; whether a sum is meant cannot be seen
   from the shape.
+
+Alternatives:
+
+- Scores are 100% or 0% almost everywhere. They only grade near a limit:
+  the number of slices, points or rows.
+- Whether the parts of a pie add up to a meaningful whole cannot be seen
+  from the shape. A pie of temperatures by city would be offered.
+- There is no line as an alternative to bars over a few dates or a short
+  scale, and no grouped bars.
+- Dots show the mean where the chart shows the mean. Dots for every raw
+  row would say more.
+- The table shows the first 15 rows.
 
 Method:
 

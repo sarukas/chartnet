@@ -61,10 +61,11 @@ INPUTS = [
     "facet1_nested",    # it is a parent level of the dimension
     "facet2",           # a second facet column was found
     "ordered_labels",   # share of dimension labels with a digit or a month in them
+    "negative",         # share of measure cells below zero
 ]
 TOLERANCE = 0.005   # 1 repeat per 200 rows is not yet "values repeat"
 
-# Layer 1 (15 -> 30, ReLU): ramps and flags. A ramp is a pair of units,
+# Layer 1 (16 -> 41, ReLU): ramps and flags. A ramp is a pair of units,
 # relu(z + .5) and relu(z - .5), whose difference clamps z + .5 to [0, 1].
 L1 = Layer(INPUTS)
 L1.at_least("enough_dates", {"distinct": 1}, 4)             # dates read as a series from 4 points
@@ -85,6 +86,14 @@ L1.unit("facet1_nested", {"facet1_nested": 1})
 L1.unit("facet2", {"facet2": 1})
 L1.at_least("facet1_over_columns", {"facet1_distinct": 1}, 5)   # more than 4 panels do not fit side by side
 L1.ramp("ordered_labels", {"ordered_labels": 1}, 0.5, 20.0)     # 18-24, 65+, Jan, Feb: the file knows the order
+# Conditions for the alternatives. These are slow ramps, so that the score
+# of an alternative falls off, and does not drop.
+L1.ramp("many_points", {"distinct": 1}, 24.5, 1 / 24)       # columns: fine up to 12, gone by 36
+L1.ramp("many_slices", {"distinct": 1}, 6.5, 0.5)           # a pie: fine up to 5, weak at 6, gone at 8
+L1.ramp("many_marks", {"rows": 1, "key_repeats": -1}, 165, 1 / 270)   # a table: 30 rows read well, 300 do not
+L1.at_least("over4_series", {"series_distinct": 1}, 5)      # stacked columns: at most 4 parts
+L1.at_least("over4_measures", {"measures": 1}, 5)
+L1.ramp("negative", {"negative": 1}, 0.02, 25.0)            # any real share of values below zero
 L1.freeze()
 
 # Layer 2 (30 -> 15, ReLU): soft AND gates, relu(sum of n terms - (n-1)),
@@ -109,9 +118,18 @@ L2.unit("facet1_column", merge({"facet1": 1, "categorical": 1, "facet1_nested": 
                                r("facet1_over_columns", -1)), -1)
 L2.unit("facet2", {"facet2": 1})
 L2.unit("by_value", merge({"categorical": 1}, r("ordered_labels", -1)))   # names without an order of their own
+# Alternatives: other displays of the same table that would also work.
+L2.unit("several", r("several"))
+L2.unit("many_marks", r("many_marks"))
+COLUMNS_OK = merge(r("many_points", -1), r("over4_series", -1), r("over4_measures", -1))
+L2.unit("columns_time", merge(r("enough_dates"), {"temporal": 1}, COLUMNS_OK), -1)   # a line over few enough points
+L2.unit("columns_curve", merge(r("enough_numbers"), {"numeric": 1}, COLUMNS_OK), -1)
+# a pie: 2 to 6 names, parts that are not split again, not averaged, not below zero
+L2.unit("pie", merge({"categorical": 1}, r("several"), r("many_slices", -1), r("several_series", -1),
+                     r("several_measures", -1), r("key_repeats", -1), r("negative", -1)), -1)
 L2.freeze()
 
-# Layer 3 (15 -> 23, linear): logits of the eight heads.
+# Layer 3 (20 -> 31, linear): logits of the twelve heads.
 G = 6.0   # a fully-on gate gives a logit margin of 6: about 99.8% for two tokens
 HEADS = [
     ("mark", ["bar", "line", "text"]),
@@ -122,7 +140,14 @@ HEADS = [
     ("facet1", ["none", "row", "nested row", "column"]),
     ("facet2", ["none", "column"]),
     ("sort", ["none", "ascending", "-measure"]),
+    # Alternatives. Each is a head of its own, since several can hold at once;
+    # the probability of yes is the score of the alternative.
+    ("alt.table", ["no", "yes"]),
+    ("alt.columns", ["no", "yes"]),
+    ("alt.dots", ["no", "yes"]),
+    ("alt.pie", ["no", "yes"]),
 ]
+ALTERNATIVES = ["table", "columns", "dots", "pie"]
 LINE = {"time": G, "curve": G}
 NO_LINE = {"time": -G, "curve": -G}
 ROWS3 = [
@@ -149,13 +174,21 @@ ROWS3 = [
     ({}, G / 2),                                        # sort = none       the order of the file
     ({"numeric": G}, 0),                                # sort = ascending  a scale
     ({"by_value": G}, 0),                               # sort = -measure   largest first
+    ({}, 0),                                            # alt.table = no
+    ({"several": 2 * G, "many_marks": -G / 2}, -G),     # alt.table = yes   always, less so for long tables
+    ({}, 0),                                            # alt.columns = no
+    ({"columns_time": 2 * G, "columns_curve": 2 * G}, -G),   # alt.columns = yes
+    ({}, 0),                                            # alt.dots = no
+    ({"several": 2 * G}, -G),                           # alt.dots = yes    whenever there is something to split by
+    ({}, 0),                                            # alt.pie = no
+    ({"pie": 2 * G}, -G),                               # alt.pie = yes
 ]
 W3 = read_out(L2, [w for w, _ in ROWS3])
 B3 = np.array([b for _, b in ROWS3])
 
 
 def forward(x):
-    """Returns the 23 probabilities: a softmax within each head."""
+    """Returns the 31 probabilities: a softmax within each head."""
     z = W3 @ L2(L1(x)) + B3
     out, i = [], 0
     for _, tokens in HEADS:
@@ -176,7 +209,7 @@ def decode(p):
 
 
 def features(kind, distinct, rows, series=0, keys=None, measures=1,
-             facet1=0, nested=False, facet2=0, ordered=False):
+             facet1=0, nested=False, facet2=0, ordered=False, negative=False):
     """Inputs for a table described by counts, for the judging harness.
     series, facet1, facet2: distinct values of that column, 0 if there is none.
     keys: distinct (dimension, colour, facets) keys; the dimension's own if not given."""
@@ -185,12 +218,12 @@ def features(kind, distinct, rows, series=0, keys=None, measures=1,
         kind == "temporal", kind == "numeric", kind == "categorical",
         distinct, rows - distinct, rows,
         series > 0, series, rows - keys, measures,
-        facet1 > 0, facet1, nested, facet2 > 0, ordered,
+        facet1 > 0, facet1, nested, facet2 > 0, ordered, negative,
     ], dtype=float)
 
 
 def reference(kind, distinct, rows, series=0, keys=None, measures=1,
-              facet1=0, nested=False, facet2=0, ordered=False):
+              facet1=0, nested=False, facet2=0, ordered=False, negative=False):
     """The crisp rule the network was compiled from."""
     keys = distinct if keys is None else keys
     line = (kind == "temporal" and distinct >= 4) or (kind == "numeric" and distinct >= 12)
@@ -217,7 +250,13 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
     f2 = "column" if facet2 and not lone else "none"
     sort = "ascending" if kind == "numeric" else "-measure" if kind == "categorical" and not ordered else "none"
     return ("text" if lone else "line" if line else "bar", "x" if line else "y", dtype,
-            "none" if one_per_mark else "mean", color, f1, f2, sort)
+            "none" if one_per_mark else "mean", color, f1, f2, sort,
+            *("yes" if ok else "no" for ok in (
+                not lone,                                                          # table
+                line and distinct <= 24 and series <= 4 and measures <= 4,         # columns
+                not lone,                                                          # dots
+                kind == "categorical" and 2 <= distinct <= 6 and series < 2 and measures < 2
+                and one_per_mark and not negative)))                               # pie
 
 
 # Cases labelled by judgement, not by the rule:
@@ -296,6 +335,27 @@ JUDGED = [
     ("regions",                           "categorical", 5,   5, B, "nominal", "none", "none", dict(), dict(sort="-measure")),
     ("ratings 1-5, raw and shuffled",     "numeric",   5,   80, B, "ordinal", "mean", "none", dict(), dict(sort="ascending")),
     ("three years as bars",               "temporal",  3,    3, B, "ordinal", "none", "none", dict(), dict(sort="none")),
+    # alternatives
+    ("revenue by 5 regions",              "categorical", 5,   5, B, "nominal", "none", "none", dict(),
+     {"alt.table": "yes", "alt.dots": "yes", "alt.pie": "yes", "alt.columns": "no"}),
+    ("headcount by 12 departments",       "categorical", 12, 12, B, "nominal", "none", "none", dict(), {"alt.pie": "no"}),
+    ("profit by 5 regions, two at a loss", "categorical", 5,  5, B, "nominal", "none", "none", dict(negative=True),
+     {"alt.pie": "no", "alt.dots": "yes"}),
+    ("mean basket by 4 stores, raw rows", "categorical", 4, 900, B, "nominal", "mean", "none", dict(), {"alt.pie": "no"}),
+    ("5 regions x 3 products",            "categorical", 5,  15, B, "nominal", "none", "series", dict(series=3, keys=15),
+     {"alt.pie": "no", "alt.dots": "yes"}),
+    ("share by 4 segments in 3 countries", "categorical", 4, 12, B, "nominal", "none", "none", dict(facet1=3, keys=12),
+     {"alt.pie": "yes"}),
+    ("quarterly revenue, 8 quarters",     "temporal",  8,    8, L, "temporal", "none", "none", dict(),
+     {"alt.columns": "yes", "alt.dots": "yes", "alt.pie": "no"}),
+    ("daily users, one year",             "temporal",  365, 365, L, "temporal", "none", "none", dict(), {"alt.columns": "no"}),
+    ("12 months x 3 regions",             "temporal",  12,  36, L, "temporal", "none", "series", dict(series=3, keys=36),
+     {"alt.columns": "yes"}),
+    ("12 months x 8 regions",             "temporal",  12,  96, L, "temporal", "none", "series", dict(series=8, keys=96),
+     {"alt.columns": "no", "alt.dots": "yes"}),
+    ("dose-response at 15 doses",         "numeric",   15,  15, L, "quantitative", "none", "none", dict(), {"alt.columns": "yes"}),
+    ("one number",                        "categorical", 1,   1, T, "nominal", "none", "none", dict(),
+     {"alt.table": "no", "alt.dots": "no", "alt.pie": "no", "alt.columns": "no"}),
 ]
 
 
@@ -316,7 +376,8 @@ def main():
         got = dict(zip(names, decode(forward(features(*base, **extra)))))
         bad = {k: v for k, v in label.items() if got[k] != v}
         wrong += bool(bad)
-        shown = "/".join(got[k] for k in names[:5]) + f"  facets {got['facet1']}, {got['facet2']}  sort {got['sort']}"
+        shown = "/".join(got[k] for k in names[:5]) + f"  facets {got['facet1']}, {got['facet2']}  sort {got['sort']}" \
+                + "  alt " + (", ".join(a for a in ALTERNATIVES if got["alt." + a] == "yes") or "none")
         print(f"{desc:46s} {shown}" + (f"  <-- MISMATCH, judged {bad}" if bad else ""))
     print(f"judged: {len(JUDGED) - wrong}/{len(JUDGED)} agree\n")
 
@@ -325,13 +386,16 @@ def main():
     splits = [dict()]
     for m in (2, 10, 11):
         splits.append(dict(measures=m))
-    for sd in (1, 2, 10, 11):
+    for sd in (1, 2, 4, 5, 10, 11):
         splits.append(dict(series=sd))
+    for m in (4, 5):
+        splits.append(dict(measures=m))
+    splits.append(dict(negative=True))
     for f1, nested, f2, ordered in itertools.product((0, 3, 4, 5, 40), (False, True), (0, 3), (False, True)):
         splits.append(dict(facet1=f1, nested=nested and f1 > 0, facet2=f2 if f1 else 0, ordered=ordered,
                            series=3 if f2 else 0))
     for kind in ["temporal", "numeric", "categorical"]:
-        for d, mult in itertools.product([1, 2, 3, 4, 5, 8, 11, 12, 13, 30, 100, 399],
+        for d, mult in itertools.product([1, 2, 3, 4, 5, 6, 8, 11, 12, 13, 24, 30, 100, 399],
                                          [1, 1.004, 1.02, 1.5, 2, 3, 5, 8, 20, 100]):
             n = int(d * mult)
             for extra in splits:
@@ -347,7 +411,7 @@ def main():
 
 
 def dump():
-    """Parity fixture for a port: the 15 inputs, then the 23 probabilities."""
+    """Parity fixture for a port: the 16 inputs, then the 31 probabilities."""
     for _, base, extra, _ in judged():
         x = features(*base, **extra)
         print("\t".join(f"{v:.12f}" for v in [*x, *forward(x)]))

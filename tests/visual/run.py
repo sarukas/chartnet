@@ -1,9 +1,10 @@
 """Visual test suite: CSV -> network -> Vega-Lite -> PNG.
 
 For each case in cases.tsv this runs the pipeline on cases/<case>.csv,
-compares what the networks decided (orientation, header, column roles and
-the chart tokens) with what is expected, and renders the
-spec to out/<case>.png. out/contact.png shows all cases on one sheet.
+compares what the networks decided (orientation, header, column roles, the
+chart tokens and the workable alternatives) with what is expected, and
+renders the spec to out/<case>.png. out/contact.png shows all cases on one
+sheet. out/alts/<case>.png shows the chart next to its alternatives.
 
 A case with status xfail is a known wrong answer: it is rendered, and
 reported, and does not fail the run. It fails the run if it starts to pass,
@@ -21,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent / "python"))
 
 import vl_convert as vlc  # noqa: E402
-from pipeline import full_spec, read_grid, recommend  # noqa: E402
+from pipeline import alternatives_sheet, full_spec, ranked_alternatives, read_grid, recommend  # noqa: E402
 
 
 def main():
@@ -36,11 +37,14 @@ def main():
         chart = (r["mark"], r["aggregate"]) if r["mark"] == "text" else \
                 (r["mark"], r["channel"], r["type"], r["aggregate"], r["color"],
                  r["facet1"], r["facet2"], r["sort"] if r["mark"] == "bar" else "-")
-        got = (r["orientation"], r["header"], ",".join(r["roles"]), "/".join(chart))
-        want = (c["orientation"], c["header"], c["roles"], c["chart"])
+        alts = ",".join(a for a, p in ranked_alternatives(r) if p > 0.5) or "none"
+        got = (r["orientation"], r["header"], ",".join(r["roles"]), "/".join(chart), alts)
+        want = (c["orientation"], c["header"], c["roles"], c["chart"], c["alternatives"])
         png = vlc.vegalite_to_png(spec, scale=2)
         (out / f"{c['case']}.png").write_bytes(png)
         (out / f"{c['case']}.vl.json").write_text(json.dumps(spec, indent=1) + "\n")
+        (out / "alts").mkdir(exist_ok=True)
+        (out / "alts" / f"{c['case']}.png").write_bytes(vlc.vegalite_to_png(alternatives_sheet(r), scale=2))
 
         ok = got == want and len(spec["data"]["values"]) > 0 and png[:4] == b"\x89PNG"
         if c["status"] == "xfail":
@@ -67,7 +71,7 @@ def main():
         # The sheet puts its own title on the panel; keep a measure title as a last line.
         measure = [panel["title"]["text"]] if isinstance(panel.get("title"), dict) else []
         panel.update(**size,
-                     title={"text": c["case"] + tag, "subtitle": [f"{got[0]}, {got[1]}: {got[2]}", got[3]] + measure,
+                     title={"text": c["case"] + tag, "subtitle": [f"{got[0]}, {got[1]}: {got[2]}", got[3], f"also: {got[4]}"] + measure,
                             "color": "black" if verdict == "ok" else "firebrick"})
         panels.append(panel)
 

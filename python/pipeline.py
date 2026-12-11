@@ -100,7 +100,10 @@ def recommend(grid):
     p_orientation, readings = type_net.forward(grid)
     per_reading = [chart_net.forward(rd["inputs"]) for rd in readings]
     probs = p_orientation[0] * per_reading[0] + p_orientation[1] * per_reading[1]
-    mark, channel, dtype, aggregate, color, facet1, facet2, sort = chart_net.decode(probs)
+    mark, channel, dtype, aggregate, color, facet1, facet2, sort, *_ = chart_net.decode(probs)
+    # The score of each alternative is the probability of yes in its head.
+    names3 = [f"{head}={token}" for head, tokens in chart_net.HEADS for token in tokens]
+    alt_scores = {a: float(probs[names3.index(f"alt.{a}=yes")]) for a in chart_net.ALTERNATIVES}
 
     # From here on, plumbing: make the table the networks decided on, so
     # that the spec writer has concrete rows and columns to take data from.
@@ -124,7 +127,7 @@ def recommend(grid):
                 measures=[c for c in range(n) if rd["measure_w"][c] > 0.5],
                 inputs=rd["inputs"], probs=probs,
                 mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color,
-                facet1=facet1, facet2=facet2, sort=sort)
+                facet1=facet1, facet2=facet2, sort=sort, alt_scores=alt_scores)
 
 
 ROW_SORT = {"op": "mean", "order": "descending"}     # panels down the page: largest first
@@ -251,8 +254,87 @@ def full_spec(r):
     # Panel sizes: short panels, so that many fit on a screen.
     if "row" in enc or "column" in enc:
         spec["width"] = 180 if "column" in enc else 360
-        spec["height"] = 90 if r["mark"] == "line" else {"step": 14}
+        spec["height"] = 90 if r["channel"] == "x" else {"step": 14}
     return {**schema, "data": {"values": values}, **spec}
+
+
+TABLE_ROWS = 15
+
+
+def table_spec(r):
+    """The table itself, as text marks: the first rows of what the networks read."""
+    names, shown = r["names"], r["grid"][:TABLE_ROWS]
+    values = [{"row": i, "column": c, "text": cell} for i, row in enumerate(shown) for c, cell in enumerate(row)]
+    values += [{"row": -1, "column": c, "text": name} for c, name in enumerate(names)]
+    spec = {"data": {"values": values}, "width": {"step": 84}, "height": {"step": 16},
+            "encoding": {"x": {"field": "column", "type": "ordinal", "axis": None},
+                         "y": {"field": "row", "type": "ordinal", "axis": None},
+                         "text": {"field": "text"}},
+            "layer": [{"transform": [{"filter": "datum.row >= 0"}], "mark": {"type": "text", "limit": 80}},
+                      {"transform": [{"filter": "datum.row < 0"}],
+                       "mark": {"type": "text", "limit": 80, "fontWeight": "bold"}}],
+            "view": {"stroke": None}}
+    if len(r["grid"]) > TABLE_ROWS:
+        spec["title"] = {"text": f"first {TABLE_ROWS} of {len(r['grid'])} rows", "orient": "bottom",
+                         "fontSize": 10, "fontWeight": "normal", "color": "gray"}
+    return spec
+
+
+def alternative_spec(r, name):
+    """The spec of one alternative. Each is the recommended spec with one
+    thing changed, so that it shows the same columns in the same slots."""
+    if name == "table":
+        return table_spec(r)
+    spec = {k: v for k, v in full_spec(r).items() if k != "$schema"}
+    enc = spec["encoding"]
+    faceted = "row" in enc or "column" in enc
+    if name == "dots":
+        spec["mark"] = {"type": "point", "filled": True, "size": 40}
+    elif name == "columns":                      # the line's points as upright bars, in order
+        spec["mark"] = "bar"
+        enc["x"].update(type="ordinal", sort="ascending")
+        if r["type"] == "temporal":
+            enc["x"]["timeUnit"] = "yearmonthdate"
+        spec["width"] = {"step": 8 if faceted else 14}
+    elif name == "pie":                          # the bars as slices, the names as colours
+        dim = enc.pop("y")
+        measure = enc.pop("x")
+        enc["theta"] = {**measure, "stack": True}
+        enc["color"] = {"field": dim["field"], "type": "nominal", "sort": None,
+                        "title": dim.get("title") or r["names"][r["di"]]}
+        if r["sort"] == "-measure":
+            enc["order"] = {"field": "value", "type": "quantitative", "sort": "descending"}
+        spec["mark"] = {"type": "arc", "stroke": "white"}
+        spec.pop("resolve", None)
+        spec["width"] = spec["height"] = 80 if faceted else 150
+        spec.setdefault("title", {"text": measure.get("title") or r["names"][r["measures"][0]],
+                                  "fontSize": 11, "anchor": "middle"})
+    return spec
+
+
+NEAREST = ["dots", "columns", "pie", "table"]   # how little each changes; breaks ties between equal scores
+
+
+def ranked_alternatives(r):
+    return sorted(r["alt_scores"].items(), key=lambda kv: (-round(kv[1], 2), NEAREST.index(kv[0])))
+
+
+def alternatives(r, threshold=0.5):
+    """The workable alternatives, best first: (name, score, spec)."""
+    return [(a, p, alternative_spec(r, a)) for a, p in ranked_alternatives(r) if p > threshold]
+
+
+def alternatives_sheet(r):
+    """One strip: the recommended chart, then each workable alternative with its score."""
+    def panel(spec, label, colour):
+        spec = {k: v for k, v in spec.items() if k not in ("$schema", "config")}
+        if spec.get("mark") == "text":
+            spec["mark"] = {"type": "text", "fontSize": 30}
+        return {"vconcat": [spec], "title": {"text": label, "anchor": "start", "color": colour, "fontSize": 13}}
+    panels = [panel(full_spec(r), f"recommended: {r['mark']}", "black")]
+    panels += [panel(spec, f"{name}  {p:.0%}", "#555") for name, p, spec in alternatives(r)]
+    return {"$schema": "https://vega.github.io/schema/vega-lite/v5.json", "hconcat": panels, "spacing": 40,
+            "resolve": {"scale": {"color": "independent"}}}
 
 
 def report(r):
@@ -272,10 +354,15 @@ def report(r):
     conf, i = [], 0
     for name, tokens in chart_net.HEADS:
         p = r["probs"][i:i + len(tokens)]
-        if r["mark"] != "text" or name in ("mark", "measure.aggregate"):
+        if name.startswith("alt."):
+            pass
+        elif r["mark"] != "text" or name in ("mark", "measure.aggregate"):
             conf.append(f"{name} = {tokens[int(p.argmax())]} ({p.max():.0%})")
         i += len(tokens)
     lines.append("chart      " + "; ".join(conf))
+    ranked = ranked_alternatives(r)
+    lines.append("also works " + ("; ".join(f"{a} ({p:.0%})" for a, p in ranked if p > 0.5) or "nothing else")
+                 + "   not: " + ("; ".join(f"{a} ({p:.0%})" for a, p in ranked if p <= 0.5) or "-"))
     return "\n".join(lines)
 
 
@@ -283,10 +370,13 @@ def main():
     ap = argparse.ArgumentParser(description="Recommend a chart with the hand-wired networks.")
     ap.add_argument("csv", help="CSV file, or - for standard input")
     ap.add_argument("--spec", action="store_true", help="print a complete Vega-Lite spec with the data")
+    ap.add_argument("--alts", action="store_true",
+                    help="print a spec that shows the chart next to its workable alternatives")
     args = ap.parse_args()
     r = recommend(read_grid(args.csv))
     print(report(r), file=sys.stderr)
-    print(json.dumps(full_spec(r), indent=2) if args.spec else json.dumps(fragment(r)))
+    print(json.dumps(alternatives_sheet(r), indent=2) if args.alts else
+          json.dumps(full_spec(r), indent=2) if args.spec else json.dumps(fragment(r)))
 
 
 if __name__ == "__main__":
