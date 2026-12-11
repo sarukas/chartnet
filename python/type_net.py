@@ -581,6 +581,23 @@ SLOT1.unit("pass", {"date": 4, "geo": 2.5, "text": 2.5, "number": 0.5, "scale": 
 SLOT1.unit("number_with_company", {"number": 0.5, "multi": 0.5}, -0.5)
 SLOT1.freeze()
 
+# An identifier: a running number that only looks like a scale. Three things
+# give it away together: the column is evenly spaced, the first other number
+# jumps from one of its values to the next instead of following it, and a
+# column of names says what each row is. Such a column is neither the
+# dimension nor a measure; the names are the dimension.
+NAMES = Layer(["names", "distinct", "rows"])
+NAMES.at_least("each_once", {"distinct": 1, "rows": -1}, 0)       # a name of its own for every row
+NAMES.unit("names", {"names": 1})
+NAMES.freeze()
+NAMED = Layer(NAMES.names)
+NAMED.unit("named", merge(r("each_once"), {"names": 1}), -1)
+NAMED.freeze()
+IDENT = Layer(["scale", "jumps", "named"])
+IDENT.unit("identifier", {"scale": 1, "jumps": 1, "named": 1}, -2)
+IDENT.freeze()
+IDENT_COST = 1.5        # takes a scale (3.4) below a column of names (2.5)
+
 # How another text or place column lies to the dimension, from three counts:
 # its distinct values, the dimension's, and the distinct pairs of the two.
 #   crossed   its values repeat under several dimension values, and the
@@ -623,8 +640,9 @@ def attend(scores, none):
     return softmax(SHARP * np.append(scores, none))
 
 
-def slots(roles, relate):
+def slots(roles, relate, identifier):
     """roles: one dict of layer-2 role activations per column.
+    identifier: per column, how much it is a running number and not a scale.
     relate: a function from the dimension attention to the REL3 activations
     of every column, as a dict of arrays.
 
@@ -635,7 +653,7 @@ def slots(roles, relate):
     multi = m[0] - m[1]
     position = POSITION * np.arange(n) / max(n, 1)
     s = np.array([SLOT1(np.array([c["date"], c["geo"], c["text"], c["number"], c["scale"], c["detail"],
-                                  multi])).sum() for c in roles]) - position
+                                  multi])).sum() for c in roles]) - position - IDENT_COST * identifier
     dim = attend(s, NONE_DIMENSION)
     rel = relate(dim)
 
@@ -652,7 +670,7 @@ def slots(roles, relate):
     colour = colour1 + colour2
     colour[n] = colour1[n] + colour2[n] - 1
 
-    measures = np.maximum(np.array([c["number"] for c in roles]) - dim[:n], 0)
+    measures = np.maximum(np.array([c["number"] for c in roles]) - dim[:n] - identifier, 0)
     return dict(dim=dim, colour=colour, facet1=facet1, facet2=facet2), measures, rel
 
 
@@ -820,7 +838,18 @@ def read(grid, cells, fp):
                                                 acts[c]["text"] + acts[c]["geo"], axis_categorical, dim[c]])))))
         return dict(zip(REL3.names, np.array(out).T))
 
-    att, measure_w, rel = slots(acts, relate)
+    # Is a scale a running number? The first other number is read along it.
+    named = max((NAMED(NAMES(np.array([acts[c]["text"] + acts[c]["geo"], distinct[c], rows[c]])))[0] for c in range(n)),
+                default=0.0)
+    identifier = np.zeros(n)
+    for c in range(n):
+        other = next((b for b in range(n) if b != c and acts[b]["number"] > 0.5), None)
+        if other is None or acts[c]["scale"] * named < 0.5:
+            continue                                    # for speed: the gate below would be shut
+        both = weights * is_number[:, c] * is_number[:, other]
+        jumps = CLOUD1(np.array([roughness(values[:, c], values[:, other], both), 0.0, 1.0]))
+        identifier[c] = IDENT(np.array([acts[c]["scale"], jumps[0] - jumps[1], named]))[0]
+    att, measure_w, rel = slots(acts, relate, identifier)
     same = np.zeros(n)
     for c in range(n):
         for b in range(c):

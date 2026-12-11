@@ -105,7 +105,7 @@ def recommend(grid, info=None):
     made = [k for k in (0, 1) if readings[k] is not None]
     probs = sum(p_orientation[k] * chart_net.forward(readings[k]["inputs"]) for k in made) \
         / sum(p_orientation[k] for k in made)
-    mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, color_scale, measure_scale, measure_facet, stack, *_ = \
+    mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, color_scale, measure_scale, measure_facet, stack, bins, *_ = \
         chart_net.decode(probs)
     # The score of each alternative is the probability of yes in its head.
     names3 = [f"{head}={token}" for head, tokens in chart_net.HEADS for token in tokens]
@@ -129,14 +129,21 @@ def recommend(grid, info=None):
     n = len(names)
     # The measures by axis; the largest group is the one that a single chart colours.
     groups = [[c for c in range(n) if g[c] > 0.5] for g in rd["groups"]]
+    measures = [c for c in range(n) if rd["measure_w"][c] > 0.5]
     pointed = lambda attention: int(attention.argmax()) if attention.argmax() < n else None
-    return dict(grid=grid, names=names, titles=titles, units=units[:n], columns=[[row[c] for row in grid] for c in range(n)],
+    if not measures:
+        # No measure: the chart network has decided to count the rows. The
+        # spec writer gets a column to count, one cell per row.
+        grid = [row + ["1"] for row in grid]
+        names, titles, units = names + [COUNTED], titles + [COUNTED], units[:n] + [""]
+        measures, groups = [n], [[n]]
+    return dict(width=n, grid=grid, names=names, titles=titles, units=units[:len(names)], columns=[[row[c] for row in grid] for c in range(len(names))],
                 roles=[type_net.ROLES[int(p.argmax())] for p in rd["p_roles"]], p_roles=rd["p_roles"],
                 orientation=type_net.ORIENTATION[k], p_orientation=p_orientation,
                 header="header" if has_header else "no header", p_header=rd["p_header"],
                 di=pointed(rd["dim"]), si=pointed(rd["colour"]),
                 f1=pointed(rd["facet1"]), f2=pointed(rd["facet2"]),
-                measures=[c for c in range(n) if rd["measure_w"][c] > 0.5],
+                measures=measures,
                 groups=groups, together=max(groups, key=len, default=[]),
                 totals=[c for c in range(n) if rd["total"][c] > 0.5],        # measures that are the sum of others
                 scatter_measures=[pointed(a) for a in rd["measure_slots"] if pointed(a) is not None],
@@ -144,8 +151,16 @@ def recommend(grid, info=None):
                 inputs=rd["inputs"], probs=probs,
                 mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color,
                 facet1=facet1, facet2=facet2, sort=sort, size=size, alt_scores=alt_scores,
-                color_scale=color_scale, measure_scale=measure_scale, measure_facet=measure_facet, stack=stack,
+                color_scale=color_scale, measure_scale=measure_scale, measure_facet=measure_facet, stack=stack, bin=bins,
                 rough=rd["rough"], input=info)
+
+
+COUNTED = "number of rows"       # the name of the measure where the rows are counted
+
+
+def said(r):
+    """The aggregate as the first words of a title: "mean of ". A count says it in its name."""
+    return f"{r['aggregate']} of " if r["aggregate"] in ("mean",) else ""
 
 
 ROW_SORT = {"op": "mean", "order": "descending"}     # panels down the page: largest first
@@ -251,6 +266,13 @@ def fragment(r):
 
 
 def full_spec(r):
+    """The spec that renders, with a hover: every mark says its values."""
+    spec = written_spec(r)
+    spec["config"] = {**spec.get("config", {}), "mark": {"tooltip": True}}
+    return spec
+
+
+def written_spec(r):
     """The fragment, plus data, field names and sizes, as a spec that renders.
 
     Data fields get safe names (dim, value, series, facet1, facet2, or a
@@ -291,8 +313,7 @@ def full_spec(r):
     enc = spec["encoding"]
     panels = r["measure_facet"] != "none"            # every measure, or every group of them, in a panel of its own
     wide = r["color"] == "measures" and not panels
-    said = f"{r['aggregate']} of " if r["aggregate"] != "none" else ""
-    label = {i: said + (", ".join(names[j] for j in g) if r["color"] == "measures" else names[i])
+    label = {i: said(r) + (", ".join(names[j] for j in g) if r["color"] == "measures" else names[i])
              for g in r["groups"] for i in g}
     # Which column feeds which extra field of the data.
     extra = {}
@@ -328,11 +349,13 @@ def full_spec(r):
             values.append(v if wide else {**v, "value": parse_number(row[first])})
 
     enc[r["channel"]].update(field="dim", title=names[di])
+    if r["bin"] == "binned":                         # a histogram: the numbers in bins
+        enc[r["channel"]]["bin"] = True
     m = enc.setdefault("x" if r["channel"] == "y" else "y", {})
     shared = {r["units"][i] for i in r["together"]}        # measure columns in one unit: it goes on their axis
     name = names[first] if not wide else f"value ({shared.pop()})" if len(shared) == 1 and "" not in shared else "value"
     m.update(field="value", type="quantitative",
-             title=f"{m['aggregate']} of {name}" if "aggregate" in m else name)
+             title=said(r) + name)
     if wide:
         spec["transform"][0]["fold"] = list(safe.values())
         enc["color"].update(title=None, sort=None, scale={"domain": list(safe.values())})
@@ -422,8 +445,8 @@ TABLE_ROWS = 15
 
 def table_spec(r):
     """The table itself, as text marks: the first rows of what the networks read."""
-    names, shown = r["titles"], r["grid"][:TABLE_ROWS]
-    values = [{"row": i, "column": c, "text": cell} for i, row in enumerate(shown) for c, cell in enumerate(row)]
+    names, shown = r["titles"][:r["width"]], r["grid"][:TABLE_ROWS]       # without a column that was added to count
+    values = [{"row": i, "column": c, "text": cell} for i, row in enumerate(shown) for c, cell in enumerate(row[:r["width"]])]
     values += [{"row": -1, "column": c, "text": name} for c, name in enumerate(names)]
     spec = {"data": {"values": values}, "width": {"step": 84}, "height": {"step": 16},
             "encoding": {"x": {"field": "column", "type": "ordinal", "axis": None},

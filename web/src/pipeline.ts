@@ -99,6 +99,8 @@ export interface Recommendation {
   channel: string;
   type: string;
   aggregate: string;
+  bin: string;
+  width: number; // the columns of the table, without one that was added to count
   color: string;
   facet1: string;
   facet2: string;
@@ -153,13 +155,28 @@ export function recommend(input: Grid, info: InputInfo | null = null): Recommend
   if (hasHeader) grid = grid.slice(1);
   const n = names.length;
   const pointed = (attention: number[]) => (argmax(attention) < n ? argmax(attention) : null);
-  const groups = rd.groups.map((g) => [...Array(n).keys()].filter((c) => g[c] > 0.5));
+  let groups = rd.groups.map((g) => [...Array(n).keys()].filter((c) => g[c] > 0.5));
+  let measures = [...Array(n).keys()].filter((c) => rd.measureW[c] > 0.5);
+  let shownUnits = units.slice(0, n);
+  let shownNames = names;
+  let shownTitles = titles;
+  if (!measures.length) {
+    // No measure: the chart network has decided to count the rows. The
+    // spec writer gets a column to count, one cell per row.
+    grid = grid.map((row) => [...row, "1"]);
+    shownNames = [...names, COUNTED];
+    shownTitles = [...titles, COUNTED];
+    shownUnits = [...shownUnits, ""];
+    measures = [n];
+    groups = [[n]];
+  }
   return {
+    width: n,
     grid,
-    names,
-    titles,
-    units,
-    columns: names.map((_, c) => grid.map((row) => row[c])),
+    names: shownNames,
+    titles: shownTitles,
+    units: shownUnits,
+    columns: shownNames.map((_, c) => grid.map((row) => row[c])),
     roles: rd.pRoles.map((p) => typeNet.ROLES[argmax(p)]),
     pRoles: rd.pRoles,
     orientation: typeNet.ORIENTATION[k],
@@ -170,7 +187,7 @@ export function recommend(input: Grid, info: InputInfo | null = null): Recommend
     si: pointed(rd.colour),
     f1: pointed(rd.facet1),
     f2: pointed(rd.facet2),
-    measures: [...Array(n).keys()].filter((c) => rd.measureW[c] > 0.5),
+    measures,
     groups,
     together: groups.reduce((a, g) => (g.length > a.length ? g : a), [] as number[]),
     totals: [...Array(n).keys()].filter((c) => rd.total[c] > 0.5),
@@ -192,6 +209,7 @@ export function recommend(input: Grid, info: InputInfo | null = null): Recommend
     measureScale: tokens["measure.scale"],
     measureFacet: tokens["measure.facet"],
     stack: tokens["stack"],
+    bin: tokens["bin"],
     altScores,
     rough: rd.rough,
     input: info,
@@ -310,7 +328,20 @@ function lonePoints(values: Spec[], fields: string[]): boolean {
  *  Data fields get safe names (dim, value, series, facet1, facet2, or a
  *  cleaned header) with the column names as titles, so that a header such
  *  as "a.b" or "rate[%]" cannot be read as a path. */
+/** The name of the measure where the rows are counted. */
+const COUNTED = "number of rows";
+
+/** The aggregate as the first words of a title: "mean of ". A count says it in its name. */
+const saidOf = (r: Recommendation) => (r.aggregate === "mean" ? `${r.aggregate} of ` : "");
+
+/** The spec that renders, with a hover: every mark says its values. */
 export function fullSpec(r: Recommendation): Spec {
+  const spec = writtenSpec(r);
+  spec.config = { ...spec.config, mark: { tooltip: true } };
+  return spec;
+}
+
+function writtenSpec(r: Recommendation): Spec {
   if (!r.measures.length) throw new NoChart("the network found no measure column, so there is nothing to draw");
   const names = r.titles;
   const first = r.measures[0];
@@ -358,7 +389,7 @@ export function fullSpec(r: Recommendation): Spec {
   const enc = spec.encoding;
   const panels = r.measureFacet !== "none"; // every measure, or every group of them, in a panel of its own
   const wide = r.color === "measures" && !panels;
-  const said = r.aggregate !== "none" ? `${r.aggregate} of ` : "";
+  const said = saidOf(r);
   const label = new Map<number, string>();
   for (const g of r.groups)
     for (const i of g) label.set(i, said + (r.color === "measures" ? g.map((j) => names[j]).join(", ") : names[i]));
@@ -386,11 +417,12 @@ export function fullSpec(r: Recommendation): Spec {
   }
 
   Object.assign(enc[r.channel], { field: "dim", title: names[di] });
+  if (r.bin === "binned") enc[r.channel].bin = true; // a histogram: the numbers in bins
   const measureChannel = r.channel === "y" ? "x" : "y";
   const m: Spec = (enc[measureChannel] ??= {});
   const shared = new Set(r.together.map((i) => r.units[i])); // measure columns in one unit: it goes on their axis
   const name = !wide ? names[first] : shared.size === 1 && !shared.has("") ? `value (${[...shared][0]})` : "value";
-  Object.assign(m, { field: "value", type: "quantitative", title: "aggregate" in m ? `${m.aggregate} of ${name}` : name });
+  Object.assign(m, { field: "value", type: "quantitative", title: saidOf(r) + name });
   if (wide) {
     spec.transform[0].fold = [...safe.values()];
     Object.assign(enc.color, { title: null, sort: null, scale: { domain: [...safe.values()] } });
@@ -492,8 +524,8 @@ const TABLE_ROWS = 15;
 /** The table itself, as text marks: the first rows of what the networks read. */
 export function tableSpec(r: Recommendation): Spec {
   const shown = r.grid.slice(0, TABLE_ROWS);
-  const values: Spec[] = shown.flatMap((row, i) => row.map((text, column) => ({ row: i, column, text })));
-  r.titles.forEach((text, column) => values.push({ row: -1, column, text }));
+  const values: Spec[] = shown.flatMap((row, i) => row.slice(0, r.width).map((text, column) => ({ row: i, column, text })));
+  r.titles.slice(0, r.width).forEach((text, column) => values.push({ row: -1, column, text }));
   const spec: Spec = {
     data: { values },
     width: { step: 84 },

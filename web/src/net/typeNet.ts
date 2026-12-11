@@ -376,6 +376,28 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     });
   const present = (attention: Vec): Vec => rowsI.map((i) => over(attention, here[i]) + attention[n] * weights[i]);
 
+  // Is a scale a running number? The first other number is read along it:
+  // if it jumps, and a column of names says what each row is, the scale is
+  // an identifier, and neither the dimension nor a measure.
+  const rowsNamed = Math.max(
+    0,
+    ...cols.map((c) => relu(L.NAMED, relu(L.NAMES, [acts[c].text + acts[c].geo, distinct[c], rows[c]]))[0]),
+  );
+  const identifier = cols.map((c) => {
+    const other = cols.find((b) => b !== c && acts[b].number > 0.5);
+    if (other === undefined || acts[c].scale * rowsNamed < 0.5) return 0;
+    const jumps = relu(L.CLOUD1, [
+      roughness(
+        values.map((row) => row[c]),
+        values.map((row) => row[other]),
+        rowsI.map((i) => weights[i] * isNumber[i][c] * isNumber[i][other]),
+      ),
+      0,
+      1,
+    ]);
+    return relu(L.IDENT, [acts[c].scale, jumps[0] - jumps[1], rowsNamed])[0];
+  });
+
   // The dimension.
   const numbers = acts.reduce((s, a) => s + a.number, 0);
   const m = relu(L.MULTI, [numbers]);
@@ -384,7 +406,8 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     acts.map(
       (a, c) =>
         relu(L.SLOT1, [a.date, a.geo, a.text, a.number, a.scale, a.detail, multi]).reduce((x, y) => x + y, 0) -
-        position[c],
+        position[c] -
+        K.IDENT_COST * identifier[c],
     ),
     K.NONE_DIMENSION,
   );
@@ -452,7 +475,7 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     }
     return best;
   });
-  const measureW = cols.map((c) => relu(L.OWN, relu(L.COPY, [same[c], Math.max(acts[c].number - dim[c], 0)]))[0]);
+  const measureW = cols.map((c) => relu(L.OWN, relu(L.COPY, [same[c], Math.max(acts[c].number - dim[c] - identifier[c], 0)]))[0]);
   const measureTotal = measureW.reduce((a, b) => a + b, 0);
 
   // Rows per mark: the slots gather the fingerprints of their columns for

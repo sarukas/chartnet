@@ -86,6 +86,7 @@ L1.at_least("several", {"distinct": 1}, 2)
 L1.at_least("cloud_points", {"distinct": 1}, 12)            # a scatter needs 12 points; a step, not a slope
 L1.at_least("repeats", {"repeats": 1, "rows": -TOLERANCE}, 1)       # values of the dimension repeat
 L1.at_least("key_repeats", {"key_repeats": 1, "rows": -TOLERANCE}, 1)  # several rows fall on one mark
+L1.at_least("some_measures", {"measures": 1}, 1)            # with no measure at all, the rows are counted
 L1.at_least("several_measures", {"measures": 1}, 2)
 L1.at_least("over2_measures", {"measures": 1}, 3)           # a scatter needs exactly 2 measures, bubbles 3
 L1.at_least("over3_measures", {"measures": 1}, 4)
@@ -130,9 +131,11 @@ L1.freeze()
 # A negated term (1 - r) costs nothing in the bias: it cancels one of the -1.
 L2 = Layer(L1.lookup)
 L2.unit("time", merge(r("enough_dates"), {"temporal": 1}), -1)      # line over time
-L2.unit("curve", merge(r("enough_numbers"), {"numeric": 1, "cloud": -1}), -1)   # a smooth function of a number
+L2.unit("curve", merge(r("enough_numbers"), {"numeric": 1, "cloud": -1}, r("some_measures")), -2)   # a smooth function of a number
+# a histogram: many numbers and nothing measured along them, so they are put into bins and counted
+L2.unit("hist", merge(r("enough_numbers"), {"numeric": 1}, r("some_measures", -1)), -1)
 # A scatter comes in two forms. Over a number, where the measure does not follow a curve:
-L2.unit("scatter_n", merge(r("cloud_points"), {"numeric": 1, "cloud": 1}), -2)
+L2.unit("scatter_n", merge(r("cloud_points"), {"numeric": 1, "cloud": 1}, r("some_measures")), -3)
 # and over 12 or more names that stand once each, with 2 or 3 measures to set against each other:
 # a matrix: names against the same names, one value per pair, one measure
 L2.unit("matrix", merge({"categorical": 1, "has_series": 1}, r("square"), r("key_repeats", -1),
@@ -159,7 +162,8 @@ L2.unit("by_value", merge({"categorical": 1}, r("ordered_labels", -1)))   # name
 L2.ramp("coloured", merge({"has_series": 1}, r("several_together"), r("many_together", -1)), 0.5, 1.0)
 L2.ramp("split", merge({"has_series": 1}, r("several_together")), 0.5, 1.0)
 # A third OR: the numbers show that the values add up.
-L2.ramp("adds_up", merge(r("whole"), r("parts"), r("shares")), 0.5, 1.0)
+# Counted rows add up as well: "no measure" is a fourth term, (1 - some_measures).
+L2.ramp("adds_up", merge(r("whole"), r("parts"), r("shares"), r("some_measures", -1)), -0.5, 1.0)
 L2.freeze()
 
 # Layer 3 (ReLU): the alternatives, and which colours are ordered. It reads
@@ -198,7 +202,7 @@ HEADS = [
     ("mark", ["bar", "line", "text", "point", "rect"]),
     ("dimension.channel", ["y", "x", "detail"]),
     ("dimension.type", ["nominal", "ordinal", "temporal", "quantitative"]),
-    ("measure.aggregate", ["none", "mean"]),
+    ("measure.aggregate", ["none", "mean", "count"]),
     ("color", ["none", "series", "measures"]),
     ("facet1", ["none", "row", "nested row", "column"]),
     ("facet2", ["none", "column"]),
@@ -210,6 +214,7 @@ HEADS = [
     ("stack", ["stacked", "grouped"]),                    # bars of several colours: on top of each other, or side by side
     # Alternatives. Each is a head of its own, since several can hold at once;
     # the probability of yes is the score of the alternative.
+    ("bin", ["none", "binned"]),
     ("alt.table", ["no", "yes"]),
     ("alt.columns", ["no", "yes"]),
     ("alt.dots", ["no", "yes"]),
@@ -249,15 +254,16 @@ ROWS_OUT = [
     (lone(2 * G)[0], lone(2 * G)[1] - G / 2),           # mark = text      nothing to split the value by
     (POINT, -G / 2),                                    # mark = point
     ({"matrix": 2 * G}, -G / 2),                        # mark = rect      a cross table is read as a grid of colours
-    (NOT_LINE_OR_POINT, G / 2),                         # dimension.channel = y    horizontal bars
-    (merge(LINE, {"scatter_n": G}), -G / 2),            # dimension.channel = x    a line runs along x, and so does a cloud over a number
+    (merge(NOT_LINE_OR_POINT, {"hist": -G}), G / 2),    # dimension.channel = y    horizontal bars
+    (merge(LINE, {"scatter_n": G, "hist": G}), -G / 2),  # dimension.channel = x    a line runs along x, and so do a cloud over a number and a histogram
     ({"scatter_c": G}, -G / 2),                         # dimension.channel = detail   names label the points; two measures take x and y
     ({"categorical": G}, 0),                            # dimension.type = nominal
     ({"temporal": G, "numeric": G, "time": -G, "curve": -G, "scatter_n": -G}, 0),   # dimension.type = ordinal: dates or numbers, but no line
     ({"time": G}, 0),                                   # dimension.type = temporal
-    ({"curve": G, "scatter_n": G}, 0),                  # dimension.type = quantitative
+    ({"curve": G, "scatter_n": G, "hist": 2 * G}, 0),   # dimension.type = quantitative
     (merge(r("key_repeats", -G), {"lone_repeats": -2 * G}), G / 2),      # measure.aggregate = none   no two rows fall on one mark
     (merge(r("key_repeats", G), {"lone_repeats": 2 * G}), -G / 2),       # measure.aggregate = mean
+    (r("some_measures", -4 * G), 4 * G - G / 2),                         # measure.aggregate = count  no measure: the rows are counted
     ({}, G / 2),                                        # color = none
     (merge({"has_series": 2 * G}, lone(-2 * G)[0]), lone(-2 * G)[1] - G / 2),   # color = series    beats measures when both hold
     (merge({"wide": G, "scatter_c": -1.5 * G, "size_n": -1.5 * G}, lone(-2 * G)[0]), lone(-2 * G)[1]),   # color = measures  not where the measures are axes or size
@@ -268,7 +274,7 @@ ROWS_OUT = [
     (lone(2 * G)[0], lone(2 * G)[1] + G / 2),           # facet2 = none
     ({"facet2": G}, 0),                                 # facet2 = column
     ({}, G / 2),                                        # sort = none       the order of the file
-    ({"numeric": G}, 0),                                # sort = ascending  a scale
+    ({"numeric": G, "hist": -G}, 0),                    # sort = ascending  a scale; bins are in order already
     ({"by_value": G}, 0),                               # sort = -measure   largest first
     ({}, G / 2),                                        # size = none
     ({"size_n": 2 * G, "size_c": 2 * G}, -G / 2),       # size = measure
@@ -281,8 +287,11 @@ ROWS_OUT = [
     ({}, G / 2),                                        # measure.facet = none
     ({"panels": 2 * G, "rows_taken": -2 * G}, 0),       # measure.facet = row      down the page, if the rows are free
     (merge({"panels": 2 * G, "rows_taken": G, "facet2": -2 * G}, r("over4_measures", -2 * G)), -G),   # measure.facet = column   else side by side, up to 4
-    (merge(r("adds_up", 2 * G), r("key_repeats", -2 * G), {"lone_repeats": -4 * G}), -G / 2),   # stack = stacked   the numbers show parts of a whole
+    # stack = stacked   the numbers show parts of a whole; counted rows repeat by nature
+    (merge(r("adds_up", 2 * G), r("key_repeats", -2 * G), {"lone_repeats": -4 * G}, r("some_measures", -2 * G)), 2 * G - G / 2),
     ({}, G / 2),                                        # stack = grouped   side by side is never wrong
+    ({}, G / 2),                                        # bin = none
+    ({"hist": 2 * G}, -G / 2),                          # bin = binned      a histogram
     ({}, 0),                                            # alt.table = no
     alt("table", merge(r("several", 2 * G), r("many_marks", -G / 2))),    # alt.table = yes   always, less so for long tables
     ({}, 0),                                            # alt.columns = no
@@ -362,15 +371,17 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
     keys = distinct if keys is None else keys
     together = measures if together is None else together
     groups = 1 + measures - together if groups is None else groups
-    line = (kind == "temporal" and distinct >= 4) or (kind == "numeric" and distinct >= 12 and not cloud)
+    counted = measures == 0             # no measure: the rows are counted
+    hist = kind == "numeric" and distinct >= 12 and counted
+    line = (kind == "temporal" and distinct >= 4) or (kind == "numeric" and distinct >= 12 and not cloud and not counted)
     once = (rows - distinct) - TOLERANCE * rows <= 0.5
-    scatter_n = kind == "numeric" and distinct >= 12 and cloud
+    scatter_n = kind == "numeric" and distinct >= 12 and cloud and not counted
     scatter_c = kind == "categorical" and distinct >= 12 and once and 2 <= measures <= 3
     scatter = scatter_n or scatter_c
     size = (scatter_n and measures == 2) or (scatter_c and measures == 3)
     if kind == "categorical":
         dtype = "nominal"
-    elif scatter_n:
+    elif scatter_n or hist:
         dtype = "quantitative"
     elif not line:
         dtype = "ordinal"
@@ -395,18 +406,20 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
     rows_taken = f1 in ("row", "nested row")
     measure_facet = "none" if not panels else "row" if not rows_taken else \
         "column" if not facet2 and measures <= 4 else "none"
-    sort = "ascending" if kind == "numeric" else "-measure" if kind == "categorical" and not ordered else "none"
+    sort = "ascending" if kind == "numeric" and not hist else "-measure" if kind == "categorical" and not ordered else "none"
     matrix = kind == "categorical" and series and square and one_per_mark and measures < 2
-    adds_up = whole or parts or shares
+    adds_up = whole or parts or shares or counted
+    stacked = adds_up and (one_per_mark or counted) and not (lone and not one_per_mark)
     mark = "text" if lone else "point" if scatter else "line" if line else "rect" if matrix else "bar"
     return (mark,
-            "detail" if scatter_c else "x" if line or scatter_n else "y", dtype,
-            "none" if one_per_mark else "mean", color, f1, f2, sort, "measure" if size else "none",
+            "detail" if scatter_c else "x" if line or scatter_n or hist else "y", dtype,
+            "count" if counted else "none" if one_per_mark else "mean", color, f1, f2, sort, "measure" if size else "none",
             "ordinal" if (series_ordered if series else measures_ordered and 2 <= together <= 10)
             else "categorical",
             "diverging" if negative else "ratio" if reciprocal else "log" if orders >= 2 else "sequential",
             measure_facet,
-            "stacked" if adds_up and one_per_mark else "grouped",
+            "stacked" if stacked else "grouped",
+            "binned" if hist else "none",
             *("yes" if ok else "no" for ok in (
                 not lone,                                                          # table
                 line and distinct <= 24 and series <= 4 and together <= 4
@@ -429,6 +442,14 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
 # `more` labels the facet and sort heads where the case is about them.
 B, L, T, P = "bar", "line", "text", "point"
 JUDGED = [
+    ("115 ratings and nothing else: a histogram", "numeric", 40, 115, B, "quantitative", "count", "none",
+     dict(measures=0, whole=False), {"dimension.channel": "x", "bin": "binned", "sort": "none"}),
+    ("ratings 1 to 5, 80 answers, no measure",    "numeric",  5,  80, B, "ordinal", "count", "none",
+     dict(measures=0, whole=False), {"bin": "none", "sort": "ascending"}),
+    ("tickets by team, one row per ticket",       "categorical", 6, 90, B, "nominal", "count", "none",
+     dict(measures=0, whole=False), {"sort": "-measure"}),
+    ("tickets by team and priority, no measure",  "categorical", 6, 90, B, "nominal", "count", "series",
+     dict(measures=0, whole=False, series=3, keys=18), {"stack": "stacked"}),
     ("revenue by region",                 "categorical",   5,    5, B, "nominal", "none"),
     ("headcount by department",           "categorical",  12,   12, B, "nominal", "none"),
     ("sales by product, 200 SKUs",        "categorical", 200,  200, B, "nominal", "none"),
@@ -641,7 +662,8 @@ def main():
 
     print("== fidelity to reference rule (grid) ==")
     total = bad = 0
-    splits = [dict()]
+    splits = [dict(), dict(measures=0), dict(measures=0, whole=False), dict(measures=0, series=3, whole=False),
+              dict(measures=0, cloud=True, whole=False), dict(measures=0, negative=False, facet1=3, whole=False)]
     for m in (2, 10, 11):
         splits.append(dict(measures=m))
     for sd in (1, 2, 4, 5, 10, 11):

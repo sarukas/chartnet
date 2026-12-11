@@ -46,6 +46,7 @@ def main():
                  r["facet1"], r["facet2"],
                  r["sort"] if r["mark"] == "bar" else "size" if r["size"] == "measure" else "-") \
                 + (("grouped",) if r["mark"] == "bar" and r["color"] != "none" and r["stack"] == "grouped" else ()) \
+                + (("binned",) if r["bin"] == "binned" else ()) \
                 + ((f"measures in {r['measure_facet']}s",) if r["measure_facet"] != "none" else ())
         alts = ",".join(a for a, p in ranked_alternatives(r) if p > 0.5) or "none"
         got = (r["orientation"], r["header"], ",".join(r["roles"]), "/".join(chart), alts)

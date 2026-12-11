@@ -368,7 +368,15 @@ Five attention heads point at columns, each with a "none" option. The
 attention is sharp, so that two candidates that are nearly as good do not
 share a slot.
 
-- **Dimension.** A date beats a place or text, which beat a number. Among
+- **Dimension.** A running number is taken out first. A column of
+  evenly spaced numbers looks like a scale, but it is an identifier if
+  the first other number jumps along it instead of following it, and a
+  column of text or places has a name of its own for every row. Then the
+  names are the dimension, and the identifier is neither dimension nor
+  measure: obesity by state is bars by state, not points over the id of
+  the state. Without names, or where the measure follows the numbers
+  smoothly, the numbers stay the axis.
+  A date beats a place or text, which beat a number. Among
   text and places, the one with most detail wins: cities before countries
   before regions. A scale beats a text column with little detail, so doses
   for three compounds run along the doses. Among other numbers, one only
@@ -489,8 +497,8 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 27 inputs → 64 ReLU (ramps)
-→ 19 ReLU (decisions) → 13 ReLU (alternatives) → 61 logits. Each layer
+[`python/chart_net.py`](python/chart_net.py): 27 inputs → 65 ReLU (ramps)
+→ 20 ReLU (decisions) → 13 ReLU (alternatives) → 64 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
@@ -523,7 +531,7 @@ reads all the layers before it. All counts are raw counts.
 | `shares` | the values add up to the same total for every dimension value, or in every row |
 | `reciprocal` | in a cross table, the value from A to B times the value from B to A is 1 |
 
-- **Layer 1** has 30 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
+- **Layer 1** has 31 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
   and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
   are steps between two whole numbers, and neighbouring steps on one count
   share a unit: the upper unit of "at least 2 measures" is the lower unit
@@ -533,7 +541,9 @@ reads all the layers before it. All counts are raw counts.
 - **Layer 2** holds the decisions, as AND gates of the form
   `relu(sum of n terms − (n − 1))`:
   - *line over time*: temporal and at least 4 values;
-  - *curve*: numeric, at least 12 values, and not a cloud;
+  - *curve*: numeric, at least 12 values, a measure, and not a cloud;
+  - *histogram*: numeric, at least 12 values, and no measure at all: the
+    numbers are put into bins and counted;
   - *scatter over a number*: numeric, at least 12 values, and a cloud;
   - *scatter over names*: at least 12 names that stand once each, and 2 or
     3 measures;
@@ -549,13 +559,13 @@ reads all the layers before it. All counts are raw counts.
     measure;
   - three ORs, each a ramp: *something is the colour*, *the measure is
     split into parts*, and *the numbers show that the values add up*
-    (whole numbers, a column that is the sum of others, or a constant
-    total).
+    (whole numbers, a column that is the sum of others, a constant
+    total, or rows that are counted).
 - **Layer 3** holds the alternatives, the ordered colours, and *panels per
   measure*: the measures are apart, and the chart is neither a single
   value nor a scatter. It reads the
   decisions, so "a line with colour whose parts add up" is one gate.
-- **The output** writes the logits of twenty-four heads, each a softmax over
+- **The output** writes the logits of twenty-five heads, each a softmax over
   the values that one place in the spec may take. It reads all three
   layers, so no unit exists only to carry a value forward.
 
@@ -568,7 +578,7 @@ them when it fills a slot, and the chart network trusts a filled slot.
 | `mark` | `bar`, `line`, `text`, `point`, `rect` |
 | dimension channel | `y`, `x`, `detail` |
 | dimension `type` | `nominal`, `ordinal`, `temporal`, `quantitative` |
-| measure `aggregate` | `none`, `mean` |
+| measure `aggregate` | `none`, `mean`, `count` |
 | `color` | `none`, `series`, `measures` |
 | first facet | `none`, `row`, `nested row`, `column` |
 | second facet | `none`, `column` |
@@ -578,6 +588,7 @@ them when it fills a slot, and the chart network trusts a filled slot.
 | `measure.scale` | `sequential`, `diverging`, `log`, `ratio` |
 | `measure.facet` | `none`, `row`, `column` |
 | `stack` | `stacked`, `grouped` |
+| `bin` | `none`, `binned` |
 | `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid`, `alt.bars`, `alt.stacked` | `no`, `yes` (one head each) |
 
 The fragment is the most probable token of each head, written at its place
@@ -585,6 +596,16 @@ in the spec. `none` means the property is left out. `series` adds a nominal
 colour channel. `measures` adds a `fold` transform, which turns the measure
 columns into the pair (`key`, `value`), and colours by `key`. The measure
 is averaged if several rows fall on one mark.
+
+A table without a measure column is counted: the aggregate is `count`,
+and the measure is the number of rows. Tickets by team, one row per
+ticket, are bars of the number of tickets, stacked if a second column
+splits them, since counts add up. A single column of many numbers is a
+distribution, and `bin` makes it a histogram: the numbers along x in
+bins, the number of rows in each as the bar.
+
+Every spec carries a hover: `config.mark.tooltip`, so that each mark
+says the values it stands for.
 
 `measure.facet` draws every measure when they cannot share one axis. The
 panels go down the page if the rows are free. If a facet holds the rows,
@@ -854,7 +875,7 @@ columns themselves, so the types a database reports are not needed.
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures
-python3 python/chart_net.py        # 114 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 118 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
@@ -867,7 +888,7 @@ the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. 62 come out as expected, and 14 are targets that the networks do not
+chart shows in a diff. 64 come out as expected, and 12 are targets that the networks do not
 reach yet (see below). Every unit of the
 chart network fires in at least one of them.
 
@@ -960,7 +981,7 @@ and cut down by [`tests/visual/gallery_samples.py`](tests/visual/gallery_samples
 so that each keeps the shape of its table. The expected answer of each is
 what the gallery makes of the same columns, as judged.
 
-Two pass. The other 14 have the status `xfail`: the line in `cases.tsv`
+Four pass. The other 12 have the status `xfail`: the line in `cases.tsv`
 is the target, and the run reports what the networks give instead. A
 target that starts to pass fails the run, so that its status gets
 updated. A target may use a token that no head has yet, and leaves its
@@ -972,19 +993,25 @@ targets too, marked "Not right yet".
 | `gallery_stocks` | a line per symbol | the same | |
 | `gallery_iowa_electricity` | a line per source, stacked area as alternative | the same | |
 | `gallery_seattle_weather` | four lines on one axis | the readings in panels | `wind` is read as a dimension; it needs a panel of its own |
-| `gallery_weather_types` | no chart | stacked bars of the number of days per month, by type of weather | a count where there is no measure (`count`), and dates grouped by month (`by month`) |
+| `gallery_weather_types` | a line of the number of rows per day, which is 1 | stacked bars of the number of days per month, by type of weather | dates grouped by month (`by month`), and then the type as colour |
 | `gallery_cars` | lines of means over the model year | a scatter of the cars, coloured by origin | a table with one row per thing: a date column is then an attribute, not the axis |
 | `gallery_penguins` | three bars of means | a scatter, coloured by species | the same: many rows per name are a cloud, not a mean |
 | `gallery_population` | lines over age, with `sex` as a measure | bars by age group, split by sex | a number with two values is a code, not a measure |
 | `gallery_barley` | bars by year | bars by variety, the two years as colours | a date column with two values is a comparison |
 | `gallery_crimea` | bars by date, as names | lines over time | the dates of 1854 to 1856 are not read as dates |
 | `gallery_monarchs` | a scatter of start against end | a bar from start to end (`range`) | two columns where the first never exceeds the second; years before 1900 |
-| `gallery_obesity` | points over the id | bars by state, by value | a running number is an identifier; two-letter states are places |
+| `gallery_obesity` | bars by state, by value | the same | |
 | `gallery_airports` | bars of mean latitude and longitude | a dot per airport on a map (`map`) | latitude and longitude as a position |
-| `gallery_movie_ratings` | no chart | a histogram (`binned`, `count`) | one column of numbers is a distribution |
+| `gallery_movie_ratings` | a histogram | the same | |
 | `gallery_unemployment` | lines over the year, `month` as a measure | a line per industry over the date, a panel per measure | year and month repeat the date |
 | `gallery_gapminder_health_income` | bars by country in panels | a bubble per country, region as colour | names with three measures and a grouping column |
 | `gallery_wheat` | a bubble scatter | lines over the years | years before 1900; steps of five years are a time axis |
+
+[`tests/visual/compare.py`](tests/visual/compare.py) draws a case next to
+the gallery's own chart of the same dataset, ours on the left, into
+`tests/visual/out/compare/`:
+
+![Barley: ours and the gallery's](tests/visual/out/compare/gallery_barley.png)
 
 Adding the samples turned up three faults that no trap had found, and
 these are repaired: a log colour scale was chosen from the first measure
@@ -1008,7 +1035,7 @@ not be written; and a table without a measure stopped the whole run.
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 27 inputs and 61 probabilities of the chart network, the tokens,
+slot, the 27 inputs and 64 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
 network. All 92 agree: on a target the two languages must give the same wrong
@@ -1107,11 +1134,18 @@ Charts:
   shows little.
 - 60 panels is a guess at "ten screens"; no chart that large has been
   looked at.
-- A table with no measure column cannot be drawn; there is no count yet.
+- A table with no measure column is counted. Dates are counted per date
+  as they stand: there is no grouping by month or year yet, so a log with
+  one row per day gives a line at 1.
+- A histogram uses Vega-Lite's default bins, about ten. The bin width is
+  not chosen from the data.
+- An identifier is only recognised next to a column of names, one per
+  row. A running number with nothing but measures beside it is still read
+  as a scale.
 - A single repeated value among more than 200 rows is not noticed, and the
   measure is then not aggregated.
-- The aggregate is always the mean; whether a sum is meant cannot be seen
-  from the shape.
+- Where rows share a mark, the aggregate is the mean; whether a sum is
+  meant cannot be seen from the shape.
 
 Scatter:
 
