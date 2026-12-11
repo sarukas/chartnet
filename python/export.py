@@ -61,7 +61,7 @@ def input_weights():
 def weights():
     t, c = type_net, chart_net
     type_layers = ["C1", "C2", "C3", "PURITY", "PURE", "HEAD1", "HEAD2", "ROWS2", "R1", "R2", "ORDER1", "MULTI",
-                   "SLOT1", "REL1", "REL2", "REL3", "KEY", "CLOUD1", "CLOUD2", "TOGETHER1", "TOGETHER2", "COPY", "OWN", "SQUARE", "FLAT", "ALL", "INVERSE", "ONE", "NAMES", "NAMED", "IDENT"]
+                   "SLOT1", "REL1", "REL2", "REL3", "KEY", "CLOUD1", "CLOUD2", "TOGETHER1", "TOGETHER2", "COPY", "OWN", "SQUARE", "FLAT", "ALL", "INVERSE", "ONE", "NAMES", "NAMED", "IDENT", "CODE1", "CODE2", "ASIDE1", "ASIDE2"]
     filters = sparse(t.FILTERS)
     return {
         "type": {

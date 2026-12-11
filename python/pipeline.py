@@ -93,6 +93,18 @@ def read_grid(path):
     return read_table(path)[0]
 
 
+def role_of(rd, c):
+    """The role of a column as it is used: a number that is drawn as a
+    measure is a measure, and a code that was set aside is a dimension,
+    whatever the column looked like on its own."""
+    role = type_net.ROLES[int(rd["p_roles"][c].argmax())]
+    if role == "dimension" and rd["measure_w"][c] > 0.5:
+        return "measure"
+    if role == "measure" and rd["aside"][c] > 0.5:
+        return "dimension"
+    return role
+
+
 def recommend(grid, info=None):
     """Runs both networks on a clean rectangle of text. Returns a dict with
     every decision and what the spec writer needs. `info` is what the input
@@ -138,7 +150,7 @@ def recommend(grid, info=None):
         names, titles, units = names + [COUNTED], titles + [COUNTED], units[:n] + [""]
         measures, groups = [n], [[n]]
     return dict(width=n, grid=grid, names=names, titles=titles, units=units[:len(names)], columns=[[row[c] for row in grid] for c in range(len(names))],
-                roles=[type_net.ROLES[int(p.argmax())] for p in rd["p_roles"]], p_roles=rd["p_roles"],
+                roles=[role_of(rd, c) for c in range(n)], p_roles=rd["p_roles"],
                 orientation=type_net.ORIENTATION[k], p_orientation=p_orientation,
                 header="header" if has_header else "no header", p_header=rd["p_header"],
                 di=pointed(rd["dim"]), si=pointed(rd["colour"]),

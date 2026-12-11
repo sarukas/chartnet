@@ -204,6 +204,8 @@ fingerprint, used only to tell whether two cells hold the same text.
 2. **Convolution**, 11 characters wide, ReLU, summed over the cell:
    - a run of digits starts here (the sum is the number of digit groups);
    - a year: `19dd` or `20dd` with no digit before or after (two filters);
+   - a year of 1500 to 1899, which only counts inside a full date such as
+     `1854-04-01`: alone, `1854` may be any number;
    - a sign after a digit, as in `65+` and `18-24`;
    - a minus that opens a number, as in `-12` (a number below zero cannot
      be a slice of a pie);
@@ -335,6 +337,29 @@ measure into text.
 
 Text and place columns also get a **detail** unit, which grows with the
 number of values and peaks at 20. It marks the finest level of a hierarchy.
+
+The role is what a column looks like on its own. What it is used as is
+decided against the other columns, in the slots below, and the role that
+is reported follows the use: a column of evenly spaced readings that is
+drawn as a measure is a measure.
+
+Three more units say what a column may not be:
+
+- **A date of fewer than 4 values is no time axis.** Two harvest years
+  are a comparison. Such a column stands to the others as names do: it
+  can be the colour or a panel, and loses the dimension to a column of
+  names.
+- **Among several date columns the longest is the time axis**: the date,
+  not the year that stands beside it.
+- **A code is no measure.** A column of whole numbers in which every
+  value occurs at least twice may be a code: sex written as 1 and 2, the
+  month beside a date. What decides is how it lies to the dimension. If
+  every value of it occurs under every dimension value, it is a key of
+  the table, like the two sexes under every age group, and can be a
+  colour or a panel. If the dimension has several rows per value and the
+  column has one value for all of them, it is an attribute of the
+  dimension, like the month of a date, and is left out. In both cases it
+  is set aside and not drawn as a measure.
 
 ### Date order head: day first or month first
 
@@ -888,7 +913,7 @@ the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. 64 come out as expected, and 12 are targets that the networks do not
+chart shows in a diff. 67 come out as expected, and 9 are targets that the networks do not
 reach yet (see below). Every unit of the
 chart network fires in at least one of them.
 
@@ -986,7 +1011,7 @@ Real tables carry columns that a chart must leave alone, so the whole
 table is the fair test. A rendered chart with a side over 3,000 pixels is
 scaled down before it is written.
 
-Four pass. The other 12 have the status `xfail`: the line in `cases.tsv`
+Seven pass. The other 9 have the status `xfail`: the line in `cases.tsv`
 is the target, and the run reports what the networks give instead. A
 target that starts to pass fails the run, so that its status gets
 updated. A target may use a token that no head has yet, and leaves its
@@ -997,18 +1022,18 @@ targets too, marked "Not right yet".
 | --- | --- | --- | --- |
 | `gallery_stocks` | a line per symbol | the same | |
 | `gallery_iowa_electricity` | a line per source, stacked area as alternative | the same | |
-| `gallery_seattle_weather` | four lines on one axis | the readings in panels | `wind` is read as a dimension; it needs a panel of its own |
+| `gallery_seattle_weather` | four lines on one axis | the readings in panels | rain, temperature and wind lie near enough to share an axis, but are different quantities; nothing in the numbers says so |
 | `gallery_weather_types` | a line of the number of rows per day, which is 1 | stacked bars of the number of days per month, by type of weather | dates grouped by month (`by month`), and then the type as colour |
 | `gallery_cars` | lines of the means of six measures over the model year | a scatter of the cars, coloured by origin | a table with one row per thing: a date column is then an attribute, not the axis; and which two of six measures to set against each other |
 | `gallery_penguins` | lines of means over beak depth, in panels by island and sex | a scatter, coloured by species | the same; and two of the four measurements are read as dimensions |
-| `gallery_population` | lines over the year, with age and sex as measures | bars by age group, split by sex, a panel per census year | a number with two values is a code, not a measure; age groups are a scale |
-| `gallery_barley` | bars by year | bars by variety, the two years as colours | a date column with two values is a comparison |
-| `gallery_crimea` | bars by date, as names | lines over time | the dates of 1854 to 1856 are not read as dates |
+| `gallery_population` | people over the census years, a line per sex, a panel per age group | bars by age group, split by sex, a panel per census year | all four columns are now read rightly; what is open is which of two scales is the axis |
+| `gallery_barley` | bars by variety, the two years as colours, a panel per site | the same | |
+| `gallery_crimea` | lines over 1854 to 1856, the army in a panel of its own | the same | |
 | `gallery_monarchs` | two lines over the index | a bar from start to end (`range`) | two columns where the first never exceeds the second; years before 1900; an index that only repeats the row order |
 | `gallery_obesity` | bars by state, by value | the same | |
 | `gallery_airports` | bars of mean latitude and longitude by state | a dot per airport on a map (`map`) | latitude and longitude as a position |
 | `gallery_movie_ratings` | a histogram | the same | |
-| `gallery_unemployment` | lines over the year in a row per industry, `month` as a measure and `rate` as a dimension | a row per industry over the date, count and rate side by side | year and month repeat the date; `rate` is a measure |
+| `gallery_unemployment` | a row per industry over the date, count and rate side by side | the same | |
 | `gallery_gapminder_health_income` | bars by country in panels | a bubble per country, region as colour | names with three measures and a grouping column |
 | `gallery_wheat` | a bubble scatter | lines over the years | years before 1900; steps of five years are a time axis |
 
@@ -1144,6 +1169,12 @@ Charts:
   one row per day gives a line at 1.
 - A histogram uses Vega-Lite's default bins, about ten. The bin width is
   not chosen from the data.
+- A code is recognised by a complete crossing with the dimension, or by
+  being constant within each of its values. A count of whole numbers that
+  happens to take every one of a few values under every dimension value
+  would be set aside as a code.
+- A year before 1900 that stands alone (`1565`) is a number. A column of
+  such years is drawn as a scale, and a jumpy measure along it as points.
 - An identifier is only recognised next to a column of names, one per
   row. A running number with nothing but measures beside it is still read
   as a scale.

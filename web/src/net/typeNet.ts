@@ -321,6 +321,7 @@ export interface Reading {
   measureW: number[];
   groups: number[][]; // the measures in groups that share an axis each
   total: number[]; // 1 for a measure that is the sum of others
+  aside: number[]; // 1 for a code: a number that is a key or an attribute, not a measure
   inputs: number[];
   rough: number;
   dateOrder: number[][];
@@ -361,6 +362,14 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
   const ordered = col.map((x) => x.ordered);
   const acts = col.map((x) => x.acts);
   const categorical = acts.map((a) => a.text + a.geo);
+  // What can stand to the dimension as names do: text, places, dates of a few values.
+  const label = acts.map((a) => a.text + a.geo + a.date_label);
+  // A code: whole numbers, each value at least twice. See how it lies to the dimension below.
+  const code = cols.map((c) => {
+    let whole = 0;
+    for (const i of rowsI) whole += weights[i] * cells[i][c][OUT.whole];
+    return relu(L.CODE2, relu(L.CODE1, [acts[c].number, whole / Math.max(rows[c], 1), distinct[c], rows[c]]))[0];
+  });
   const position = cols.map((c) => (K.POSITION * c) / Math.max(n, 1));
   /** What an attention over the columns reads from a value per column. */
   const over = (attention: Vec, perColumn: Vec) => cols.reduce((s, c) => s + attention[c] * perColumn[c], 0);
@@ -405,7 +414,7 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
   const dim = attend(
     acts.map(
       (a, c) =>
-        relu(L.SLOT1, [a.date, a.geo, a.text, a.number, a.scale, a.detail, multi]).reduce((x, y) => x + y, 0) -
+        relu(L.SLOT1, [a.date, a.geo, a.text, a.number, a.scale, a.detail, multi, a.date_label, a.long_date]).reduce((x, y) => x + y, 0) -
         position[c] -
         K.IDENT_COST * identifier[c],
     ),
@@ -417,14 +426,19 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
   const axisFp = gather(dim);
   const axisHere = rowsI.map((i) => over(dim, here[i]));
   const axisDistinct = over(dim, distinct);
-  const axisCategorical = over(dim, categorical);
+  const axisCategorical = over(dim, label);
+  const axisRows = over(dim, rows);
+  const aside: number[] = [];
   const relations = cols.map((c) => {
     const both = rowsI.map((i) => Math.max(axisHere[i] + here[i][c] - 1, 0));
     const pairs = countDistinct(
       rowsI.map((i) => [...axisFp[i], ...fp[i][c]]),
       both,
     );
-    const x = [pairs, axisDistinct, distinct[c], categorical[c], axisCategorical, dim[c]];
+    // A code that is crossed with the dimension, or an attribute of it, is set aside: no measure.
+    const full = pairs / Math.max(axisDistinct * distinct[c], 1);
+    aside.push(Math.max(...relu(L.ASIDE2, relu(L.ASIDE1, [code[c], full, pairs, axisDistinct, axisRows, dim[c]]))));
+    const x = [pairs, axisDistinct, distinct[c], label[c] + aside[c], axisCategorical, dim[c]];
     return named(L.REL3, relu(L.REL3, relu(L.REL2, relu(L.REL1, x))));
   });
   const rel = (key: string) => relations.map((a) => a[key]);
@@ -475,7 +489,7 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     }
     return best;
   });
-  const measureW = cols.map((c) => relu(L.OWN, relu(L.COPY, [same[c], Math.max(acts[c].number - dim[c] - identifier[c], 0)]))[0]);
+  const measureW = cols.map((c) => relu(L.OWN, relu(L.COPY, [same[c], Math.max(acts[c].number - dim[c] - identifier[c] - aside[c], 0)]))[0]);
   const measureTotal = measureW.reduce((a, b) => a + b, 0);
 
   // Rows per mark: the slots gather the fingerprints of their columns for
@@ -704,6 +718,7 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     measureW,
     groups,
     total,
+    aside,
     inputs,
     rough,
     dateOrder: col.map((x) => x.dateOrder),

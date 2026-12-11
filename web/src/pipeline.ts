@@ -177,7 +177,14 @@ export function recommend(input: Grid, info: InputInfo | null = null): Recommend
     titles: shownTitles,
     units: shownUnits,
     columns: shownNames.map((_, c) => grid.map((row) => row[c])),
-    roles: rd.pRoles.map((p) => typeNet.ROLES[argmax(p)]),
+    // The role of a column as it is used: a number that is drawn as a measure
+    // is a measure, and a code that was set aside is a dimension.
+    roles: rd.pRoles.map((p, c) => {
+      const role = typeNet.ROLES[argmax(p)];
+      if (role === "dimension" && rd.measureW[c] > 0.5) return "measure";
+      if (role === "measure" && rd.aside[c] > 0.5) return "dimension";
+      return role;
+    }),
     pRoles: rd.pRoles,
     orientation: typeNet.ORIENTATION[k],
     pOrientation,
