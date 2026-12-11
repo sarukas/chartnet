@@ -105,7 +105,7 @@ def recommend(grid, info=None):
     made = [k for k in (0, 1) if readings[k] is not None]
     probs = sum(p_orientation[k] * chart_net.forward(readings[k]["inputs"]) for k in made) \
         / sum(p_orientation[k] for k in made)
-    mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, color_scale, measure_scale, *_ = \
+    mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, color_scale, measure_scale, measure_facet, *_ = \
         chart_net.decode(probs)
     # The score of each alternative is the probability of yes in its head.
     names3 = [f"{head}={token}" for head, tokens in chart_net.HEADS for token in tokens]
@@ -127,6 +127,8 @@ def recommend(grid, info=None):
     titles = [f"{name} ({unit})" if unit and unit.lower() not in name.lower() else name
               for name, unit in zip(names, units)]
     n = len(names)
+    # The measures by axis; the largest group is the one that a single chart colours.
+    groups = [[c for c in range(n) if g[c] > 0.5] for g in rd["groups"]]
     pointed = lambda attention: int(attention.argmax()) if attention.argmax() < n else None
     return dict(grid=grid, names=names, titles=titles, units=units[:n], columns=[[row[c] for row in grid] for c in range(n)],
                 roles=[type_net.ROLES[int(p.argmax())] for p in rd["p_roles"]], p_roles=rd["p_roles"],
@@ -135,13 +137,13 @@ def recommend(grid, info=None):
                 di=pointed(rd["dim"]), si=pointed(rd["colour"]),
                 f1=pointed(rd["facet1"]), f2=pointed(rd["facet2"]),
                 measures=[c for c in range(n) if rd["measure_w"][c] > 0.5],
-                together=[c for c in range(n) if rd["together"][c] > 0.5],    # the measures on one axis
+                groups=groups, together=max(groups, key=len, default=[]),
                 scatter_measures=[pointed(a) for a in rd["measure_slots"] if pointed(a) is not None],
                 day_first=[bool(p[1] > 0.5) for p in rd["date_order"]],
                 inputs=rd["inputs"], probs=probs,
                 mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color,
                 facet1=facet1, facet2=facet2, sort=sort, size=size, alt_scores=alt_scores,
-                color_scale=color_scale, measure_scale=measure_scale,
+                color_scale=color_scale, measure_scale=measure_scale, measure_facet=measure_facet,
                 rough=rd["rough"], input=info)
 
 
@@ -159,6 +161,22 @@ def colour_domain(r):
         return None
     seen = dict.fromkeys(row[r["si"]] for row in r["grid"] if row[r["si"]])
     return list(seen)
+
+
+def drawn(r):
+    """The measure columns that the chart shows."""
+    if r["measure_facet"] != "none":
+        return r["measures"]
+    return r["together"] if r["color"] == "measures" else r["measures"][:1]
+
+
+def lone_points(values, fields):
+    """True if a value stands between two gaps of its line, where a line has nothing to draw."""
+    lines = {}
+    for v in values:
+        lines.setdefault(tuple(v.get(f) for f in fields), []).append(v["value"] is not None)
+    return any(a[i] and not any(a[max(i - 1, 0):i]) and not any(a[i + 1:i + 2])
+               for a in lines.values() if not all(a) for i in range(len(a)))
 
 
 def fragment(r):
@@ -231,7 +249,11 @@ def full_spec(r):
                 "config": {"text": {"fontSize": 44}, "view": {"stroke": None}}, **spec}
 
     enc = spec["encoding"]
-    wide = r["color"] == "measures"
+    panels = r["measure_facet"] != "none"            # every measure, or every group of them, in a panel of its own
+    wide = r["color"] == "measures" and not panels
+    said = f"{r['aggregate']} of " if r["aggregate"] != "none" else ""
+    label = {i: said + (", ".join(names[j] for j in g) if r["color"] == "measures" else names[i])
+             for g in r["groups"] for i in g}
     # Which column feeds which extra field of the data.
     extra = {}
     if r["color"] == "series":
@@ -256,13 +278,14 @@ def full_spec(r):
         v = {"dim": dv}
         if wide:
             v.update({safe[i]: parse_number(row[i]) for i in r["together"]})
-        else:
-            v["value"] = parse_number(row[first])
-            if v["value"] is None:
-                continue
         v.update({field: row[index] for field, (_, index) in extra.items()})
-        if all(v[field] for field in extra):
-            values.append(v)
+        if not all(v[field] for field in extra):
+            continue
+        # A cell without a value stays in the data as null: a line breaks there.
+        if panels:
+            values += [{**v, "value": parse_number(row[i]), "key": names[i], "panel": label[i]} for i in r["measures"]]
+        else:
+            values.append(v if wide else {**v, "value": parse_number(row[first])})
 
     enc[r["channel"]].update(field="dim", title=names[di])
     m = enc.setdefault("x" if r["channel"] == "y" else "y", {})
@@ -273,6 +296,9 @@ def full_spec(r):
     if wide:
         spec["transform"][0]["fold"] = list(safe.values())
         enc["color"].update(title=None, sort=None, scale={"domain": list(safe.values())})
+    elif r["color"] == "measures":
+        del spec["transform"]
+        enc["color"].update(title=None, sort=None, scale={"domain": [names[i] for i in r["measures"]]})
     for field, (channel, index) in extra.items():
         enc[channel].update(field=field, title=names[index])
         if channel == "color":
@@ -288,7 +314,15 @@ def full_spec(r):
     # measure of bars in columns under the panels.
     measure_channel = "x" if r["channel"] == "y" else "y"
     once = {"fontSize": 11, "fontWeight": "bold", "offset": 6}
-    if measure_channel == "y" and "row" in enc:
+    if panels:
+        # Each panel has its own measure axis, and says above it what it shows.
+        enc[r["measure_facet"]] = {"field": "panel", "type": "nominal", "title": None,
+                                   "sort": list(dict.fromkeys(label[i] for i in r["measures"])),
+                                   "header": {"labelOrient": "top", "labelAnchor": "start", "labelAngle": 0,
+                                              "labelFontWeight": "bold", "labelPadding": 3}}
+        enc[measure_channel]["title"] = None
+        spec.setdefault("resolve", {}).setdefault("scale", {})[measure_channel] = "independent"
+    elif measure_channel == "y" and "row" in enc:
         spec["title"] = {"text": enc["y"].pop("title"), "anchor": "start", **once}
         enc["y"]["title"] = None
     elif measure_channel == "x" and "column" in enc:
@@ -298,6 +332,8 @@ def full_spec(r):
     if "row" in enc or "column" in enc:
         spec["width"] = 180 if "column" in enc else 360
         spec["height"] = 90 if r["channel"] == "x" else {"step": 14}
+    if r["mark"] == "line" and not wide and lone_points(values, ["key", *extra]):
+        spec["config"] = {"line": {"point": True}}       # a value between two gaps still shows
     return {**schema, "data": {"values": values}, **spec}
 
 
@@ -458,8 +494,7 @@ def report(r):
     lines.append(f"slots      dimension = {pick(r['di'])}; colour = {pick(r['si'])}; "
                  f"facets = {pick(r['f1'])}, {pick(r['f2'])}; "
                  f"measures = {', '.join(r['names'][i] for i in r['measures']) or 'none'}")
-    shown = r["together"] if r["color"] == "measures" else r["measures"][:1]
-    used = {r["di"], r["si"], r["f1"], r["f2"], *shown}
+    used = {r["di"], r["si"], r["f1"], r["f2"], *drawn(r)}
     left = [name for i, name in enumerate(r["titles"]) if i not in used]
     if left:
         lines.append(f"           not shown: {', '.join(left)}")

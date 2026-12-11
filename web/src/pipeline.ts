@@ -87,7 +87,8 @@ export interface Recommendation {
   f1: number | null; // the facet columns
   f2: number | null;
   measures: number[];
-  together: number[]; // the measures that share one axis
+  groups: number[][]; // the measures by axis
+  together: number[]; // the largest group: the one that a single chart colours
   scatterMeasures: number[];
   dayFirst: boolean[];
   inputs: number[];
@@ -104,6 +105,7 @@ export interface Recommendation {
   size: string;
   colorScale: string;
   measureScale: string;
+  measureFacet: string;
   altScores: Record<string, number>;
   rough: number;
   input: InputInfo | null;
@@ -149,6 +151,7 @@ export function recommend(input: Grid, info: InputInfo | null = null): Recommend
   if (hasHeader) grid = grid.slice(1);
   const n = names.length;
   const pointed = (attention: number[]) => (argmax(attention) < n ? argmax(attention) : null);
+  const groups = rd.groups.map((g) => [...Array(n).keys()].filter((c) => g[c] > 0.5));
   return {
     grid,
     names,
@@ -166,7 +169,8 @@ export function recommend(input: Grid, info: InputInfo | null = null): Recommend
     f1: pointed(rd.facet1),
     f2: pointed(rd.facet2),
     measures: [...Array(n).keys()].filter((c) => rd.measureW[c] > 0.5),
-    together: [...Array(n).keys()].filter((c) => rd.together[c] > 0.5),
+    groups,
+    together: groups.reduce((a, g) => (g.length > a.length ? g : a), [] as number[]),
     scatterMeasures: rd.measureSlots.map(pointed).filter((i): i is number => i !== null),
     dayFirst: rd.dateOrder.map((p) => p[1] > 0.5),
     inputs: rd.inputs,
@@ -183,6 +187,7 @@ export function recommend(input: Grid, info: InputInfo | null = null): Recommend
     size: tokens["size"],
     colorScale: tokens["color.scale"],
     measureScale: tokens["measure.scale"],
+    measureFacet: tokens["measure.facet"],
     altScores,
     rough: rd.rough,
     input: info,
@@ -255,6 +260,23 @@ function extraFields(r: Recommendation, label: number | null = null): [string, s
   return extra;
 }
 
+/** The measure columns that the chart shows. */
+export function drawn(r: Recommendation): number[] {
+  if (r.measureFacet !== "none") return r.measures;
+  return r.color === "measures" ? r.together : r.measures.slice(0, 1);
+}
+
+/** True if a value stands between two gaps of its line, where a line has nothing to draw. */
+function lonePoints(values: Spec[], fields: string[]): boolean {
+  const lines = new Map<string, boolean[]>();
+  for (const v of values) {
+    const key = JSON.stringify(fields.map((f) => v[f] ?? null));
+    if (!lines.has(key)) lines.set(key, []);
+    lines.get(key)!.push(v.value !== null);
+  }
+  return [...lines.values()].some((a) => a.some((here, i) => here && !a[i - 1] && !a[i + 1]) && !a.every(Boolean));
+}
+
 /** The fragment, plus data, field names and sizes, as a spec that renders.
  *  Data fields get safe names (dim, value, series, facet1, facet2, or a
  *  cleaned header) with the column names as titles, so that a header such
@@ -287,7 +309,12 @@ export function fullSpec(r: Recommendation): Spec {
   const di = r.di;
 
   const enc = spec.encoding;
-  const wide = r.color === "measures";
+  const panels = r.measureFacet !== "none"; // every measure, or every group of them, in a panel of its own
+  const wide = r.color === "measures" && !panels;
+  const said = r.aggregate !== "none" ? `${r.aggregate} of ` : "";
+  const label = new Map<number, string>();
+  for (const g of r.groups)
+    for (const i of g) label.set(i, said + (r.color === "measures" ? g.map((j) => names[j]).join(", ") : names[i]));
   const extra = extraFields(r);
 
   const safe = new Map<number, string>();
@@ -302,14 +329,13 @@ export function fullSpec(r: Recommendation): Spec {
     else if (r.roles[di] === "measure" || (parseNumber(row[di]) !== null && r.type !== "nominal")) dv = parseNumber(row[di]);
     if (dv === null || dv === "") continue;
     const v: Spec = { dim: dv };
-    if (wide) {
-      for (const i of r.together) v[safe.get(i)!] = parseNumber(row[i]);
-    } else {
-      v.value = parseNumber(row[first]);
-      if (v.value === null) continue;
-    }
+    if (wide) for (const i of r.together) v[safe.get(i)!] = parseNumber(row[i]);
     for (const [field, , index] of extra) v[field] = row[index];
-    if (extra.every(([field]) => v[field])) values.push(v);
+    if (!extra.every(([field]) => v[field])) continue;
+    // A cell without a value stays in the data as null: a line breaks there.
+    if (panels)
+      for (const i of r.measures) values.push({ ...v, value: parseNumber(row[i]), key: names[i], panel: label.get(i) });
+    else values.push(wide ? v : { ...v, value: parseNumber(row[first]) });
   }
 
   Object.assign(enc[r.channel], { field: "dim", title: names[di] });
@@ -321,6 +347,9 @@ export function fullSpec(r: Recommendation): Spec {
   if (wide) {
     spec.transform[0].fold = [...safe.values()];
     Object.assign(enc.color, { title: null, sort: null, scale: { domain: [...safe.values()] } });
+  } else if (r.color === "measures") {
+    delete spec.transform;
+    Object.assign(enc.color, { title: null, sort: null, scale: { domain: r.measures.map((i) => names[i]) } });
   }
   for (const [field, channel, index] of extra) {
     Object.assign(enc[channel], { field, title: names[index] });
@@ -336,7 +365,18 @@ export function fullSpec(r: Recommendation): Spec {
   // of the whole chart: the measure of lines in rows at the top left, the
   // measure of bars in columns under the panels.
   const once = { fontSize: 11, fontWeight: "bold", offset: 6 };
-  if (measureChannel === "y" && "row" in enc) {
+  if (panels) {
+    // Each panel has its own measure axis, and says above it what it shows.
+    enc[r.measureFacet] = {
+      field: "panel",
+      type: "nominal",
+      title: null,
+      sort: [...new Set(r.measures.map((i) => label.get(i)))],
+      header: { labelOrient: "top", labelAnchor: "start", labelAngle: 0, labelFontWeight: "bold", labelPadding: 3 },
+    };
+    enc[measureChannel].title = null;
+    ((spec.resolve ??= {}).scale ??= {})[measureChannel] = "independent";
+  } else if (measureChannel === "y" && "row" in enc) {
     spec.title = { text: enc.y.title, anchor: "start", ...once };
     enc.y.title = null;
   } else if (measureChannel === "x" && "column" in enc) {
@@ -348,6 +388,8 @@ export function fullSpec(r: Recommendation): Spec {
     spec.width = "column" in enc ? 180 : 360;
     spec.height = r.channel === "x" ? 90 : { step: 14 };
   }
+  if (r.mark === "line" && !wide && lonePoints(values, ["key", ...extra.map(([field]) => field)]))
+    spec.config = { line: { point: true } }; // a value between two gaps still shows
   return { ...SCHEMA, data: { values }, ...spec };
 }
 

@@ -38,7 +38,8 @@ def main():
                 (r["mark"], r["channel"], r["type"], r["aggregate"],
                  r["color"] + (" ordinal" if r["color"] != "none" and r["color_scale"] == "ordinal" else ""),
                  r["facet1"], r["facet2"],
-                 r["sort"] if r["mark"] == "bar" else "size" if r["size"] == "measure" else "-")
+                 r["sort"] if r["mark"] == "bar" else "size" if r["size"] == "measure" else "-") \
+                + ((f"measures in {r['measure_facet']}s",) if r["measure_facet"] != "none" else ())
         alts = ",".join(a for a, p in ranked_alternatives(r) if p > 0.5) or "none"
         got = (r["orientation"], r["header"], ",".join(r["roles"]), "/".join(chart), alts)
         want = (c["orientation"], c["header"], c["roles"], c["chart"], c["alternatives"])

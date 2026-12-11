@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Chart } from "./Chart";
 import type { Recommendation } from "./pipeline";
+import { drawn } from "./pipeline";
 import { SAMPLES } from "./samples";
 import { useRecommendation, useTextTable } from "./useRecommendation";
 
@@ -113,8 +114,8 @@ export function App() {
 function Reading({ r, ms }: { r: Recommendation; ms: number }) {
   const pick = (i: number | null) => (i === null ? "none" : r.titles[i]);
   const top = (p: number[]) => percent(Math.max(...p));
-  // Measures on a scale of their own stay off the axis; further columns have no slot.
-  const shown = new Set([r.di, r.si, r.f1, r.f2, ...(r.color === "measures" ? r.together : r.measures.slice(0, 1))]);
+  // Every measure is drawn unless no channel was free for its panels; further columns have no slot.
+  const shown = new Set([r.di, r.si, r.f1, r.f2, ...drawn(r)]);
   const hidden = r.mark === "point" || r.mark === "text" ? [] : r.titles.filter((_, i) => !shown.has(i));
   return (
     <section className="reading" aria-label="How the networks read this table">

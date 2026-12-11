@@ -375,18 +375,27 @@ The inputs of the chart network are what the attention reads off the
 chosen columns. The number of distinct keys (dimension, colour and both
 facets together) is counted with the same equality attention.
 
-### Measures that share an axis
+### Measures by axis
 
-Several measure columns can be drawn as colours on one axis only if their
-values lie near each other. Rates around 3.7 next to rates around 0.27, a
-day count and a percent change would give one visible line and three flat
-ones. The first measure sets the axis. Min and max pooling give the range
-of every column, an attention reads the range of the first measure, and
-all ranges are divided by its largest value. Another measure joins if its
-range comes within half of that value of the first's range. The chart
-network gets the number that join as `together`. The others stay
-measures: they can still be the axes of a scatter, where different scales
-are the point, and the page lists them as not shown.
+A chart plots every measure it is given. Several measure columns can be
+drawn as colours on one axis only if their values lie near each other:
+rates around 3.7 next to rates around 0.27, a day count and a percent
+change would give one visible line and three flat ones. So the type
+network sorts the measures into groups that share an axis each, and the
+chart network gives each group a panel with an axis of its own.
+
+The first measure sets an axis. Min and max pooling give the range of
+every column, an attention reads the range of the first measure, and all
+ranges are divided by its largest value. Another measure joins if its
+range comes within half of that value of the first's range, and if its
+own largest value is at least a tenth of it, so that life expectancy does
+not join income as a row of invisible bars. The same two layers then run
+again on the measures that are left: an attention picks the first one
+without an axis, the measures near it join, and so on until none is left.
+
+The chart network gets two numbers: `together`, the size of the largest
+group, and `groups`, the number of axes. All measures stay measures: they
+can also be the axes of a scatter, where different scales are the point.
 
 ### Smoothness: curve or cloud
 
@@ -420,8 +429,8 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 20 inputs → 49 ReLU (ramps)
-→ 14 ReLU (decisions) → 10 ReLU (alternatives) → 47 logits. Each layer
+[`python/chart_net.py`](python/chart_net.py): 21 inputs → 52 ReLU (ramps)
+→ 16 ReLU (decisions) → 12 ReLU (alternatives) → 50 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
@@ -441,11 +450,12 @@ reads all the layers before it. All counts are raw counts.
 | `facet1_nested` | it is a parent of the dimension |
 | `facet2` | a second facet column was found |
 | `ordered_labels` | share of dimension labels that hold a digit or a month word |
-| `negative` | share of cells below zero, in the measures that share the axis |
+| `negative` | share of measure cells below zero |
 | `series_ordered` | share of the colour column's labels that hold a digit or a month word |
 | `measures_ordered` | the same for the names of the measure columns |
 | `cloud` | the first measure does not follow the numeric dimension smoothly |
-| `together` | number of measure columns that share the axis of the first, the first included |
+| `together` | the largest number of measure columns that share one axis |
+| `groups` | number of axes the measure columns need: 1 if they all lie near each other |
 
 - **Layer 1** has 22 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
   and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
@@ -462,16 +472,20 @@ reads all the layers before it. All counts are raw counts.
   - *scatter over names*: at least 12 names that stand once each, and 2 or
     3 measures;
   - *size*: a scatter with a measure to spare (one gate per form);
-  - *wide measures*: 2 to 10 measure columns;
+  - *wide measures*: 2 to 10 measure columns on one axis;
+  - *measures apart*: the measures need several axes, or there are several
+    and the colour is taken by a series (one gate each);
   - *a lone value whose rows repeat*;
   - *facet in columns*: a crossed facet of at most 4 values, on bars, with
     no second facet;
   - *by value*: a categorical dimension whose labels carry no order;
   - two ORs, each a ramp: *something is the colour*, and *the measure is
     split into parts*.
-- **Layer 3** holds the alternatives and the ordered colours. It reads the
+- **Layer 3** holds the alternatives, the ordered colours, and *panels per
+  measure*: the measures are apart, and the chart is neither a single
+  value nor a scatter. It reads the
   decisions, so "a line with colour whose parts add up" is one gate.
-- **The output** writes the logits of nineteen heads, each a softmax over
+- **The output** writes the logits of twenty heads, each a softmax over
   the values that one place in the spec may take. It reads all three
   layers, so no unit exists only to carry a value forward.
 
@@ -492,6 +506,7 @@ them when it fills a slot, and the chart network trusts a filled slot.
 | `size` | `none`, `measure` |
 | `color.scale` | `categorical`, `ordinal` |
 | `measure.scale` | `sequential`, `diverging` |
+| `measure.facet` | `none`, `row`, `column` |
 | `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble` | `no`, `yes` (one head each) |
 
 The fragment is the most probable token of each head, written at its place
@@ -499,6 +514,24 @@ in the spec. `none` means the property is left out. `series` adds a nominal
 colour channel. `measures` adds a `fold` transform, which turns the measure
 columns into the pair (`key`, `value`), and colours by `key`. The measure
 is averaged if several rows fall on one mark.
+
+`measure.facet` draws every measure when they cannot share one axis. The
+panels go down the page if the rows are free. If a facet holds the rows,
+they go side by side, up to four measures and only if the columns are
+free. Each panel has its own measure axis and its name above it. Without
+a colour column, the panels are the axis groups, and measures that share
+a group keep their colours in one panel. With a colour column, each
+measure gets a panel and the colours stay the series:
+
+| Table | Chart |
+| --- | --- |
+| `country, gdp per head, life expectancy` for 8 countries | two panels of bars, one per measure |
+| `month`, two rates near 3.7, two near 0.27, a day count, a percent change | four panels of lines; the paired rates share a panel, in two colours |
+| `month, region, revenue, orders` | a panel per measure, a line per region in each |
+
+A cell without a value is written into the data as `null`. Bars and
+points leave it out; a line breaks there, and a value that stands between
+two gaps is drawn as a point.
 
 ### Scatter
 
@@ -594,7 +627,9 @@ degree it is a slow ramp, so the score falls off near the limit:
 | table | everything but a single value | none | 100%, falling to 95% from 30 to 300 rows |
 
 A pie is refused for averaged values, because means are not parts of a
-whole. It is allowed in panels: one pie per panel.
+whole. It is allowed in panels: one pie per panel. Neither a pie nor a
+heatmap is offered when the measures are in panels: both would need the
+channel that the measures hold.
 
 The alternatives are ranked by score. Among those that work equally well,
 the one that changes least comes first: dots, columns, area, pie, heatmap,
@@ -700,20 +735,20 @@ columns themselves, so the types a database reports are not needed.
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order
-python3 python/chart_net.py        # 94 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 99 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
 cd web && npm test                 # TypeScript against Python, on every visual case
 ```
 
-The visual suite has 51 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 54 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. All 51 come out as expected. Every unit of the
+chart shows in a diff. All 54 come out as expected. Every unit of the
 chart network fires in at least one of them.
 
 | Case | Trap |
@@ -745,7 +780,10 @@ chart network fires in at least one of them.
 | `measure_first` | the dimension is the second column |
 | `response_then_dose` | two numeric columns, the dimension second and shuffled; only the even spacing of the doses tells them apart |
 | `population_by_country` | country names: the geo role |
-| `monthly_with_missing` | one `n/a` among the numbers must not turn the measure into text |
+| `monthly_with_missing` | one `n/a` among the numbers must not turn the measure into text; the line breaks there |
+| `sparse_line` | a value between two gaps is drawn as a point |
+| `countries_two_scales` | income and life expectancy cannot share an axis: a panel of bars for each |
+| `regions_two_measures` | the colour is taken by the regions, so each measure gets a panel |
 | `countries_in_regions` | two nested levels: regions as rows, each with its own countries, largest first |
 | `month_region_product` | a time series crossed with two dimensions: one colours the lines, the other stacks panels |
 | `cities_in_countries_in_regions` | three nested levels: cities as bars, countries as rows, the region as colour |
@@ -764,8 +802,8 @@ chart network fires in at least one of them.
 | `profit_two_units_wide` | two profit columns, one below zero: no stacked columns or area |
 | `semicolon_decimal_comma` | semicolons, and `1.204,50 €`: the numbers are respelled and the unit goes on the axis |
 | `tab_units_nulls` | tabs, weights with `kg` and a thousands comma, `N/A`, a quoted name, and a column of `NULL`, which is dropped |
-| `fx_rates_json_lines` | JSON lines with dates as milliseconds since 1970, three currencies, and six measures on four scales: one line per currency |
-| `fx_one_currency_json_lines` | the same for one currency: only the two rates that share a scale become lines |
+| `fx_rates_json_lines` | JSON lines with dates as milliseconds since 1970, three currencies, and six measures: a panel per measure, a line per currency in each |
+| `fx_one_currency_json_lines` | the same for one currency: four scales, so four panels; rates that share a scale share a panel |
 | `json_lines` | JSON, one object per line; a key that is always null is dropped |
 | `irregular_smooth_curve` | x is irregular and shuffled, but the measure follows it smoothly: still a line |
 
@@ -780,14 +818,14 @@ chart network fires in at least one of them.
 | `src/pipeline.ts` | the plumbing: tokens to a Vega-Lite spec, the specs of the alternatives |
 | `src/useRecommendation.ts` | the React hooks: text in, a clean table out; a clean table in, charts out |
 | `src/App.tsx`, `src/Chart.tsx` | the page, and the fitting of a spec to its width |
-| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 51 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
+| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 54 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 20 inputs and 47 probabilities of the chart network, the tokens,
+slot, the 21 inputs and 50 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
-network. All 67 agree. Numbers may differ in the last digits, since the two languages
+network. All 70 agree. Numbers may differ in the last digits, since the two languages
 add in a different order; nothing else may differ.
 
 What the design sessions decide stays in Python: the rules, the layers,
@@ -855,10 +893,12 @@ Charts:
   parts of a whole, and misleads for measures that do not add up.
 - Measure columns are coloured on one axis if their ranges lie near each
   other, whatever their units. Revenue and a count of the same size share
-  an axis; revenue in thousands and its margin in tens do not, and the
-  margin is then not shown.
-- A missing value is left out, not drawn as zero. A line runs straight
-  across the gap, and nothing marks it.
+  an axis; revenue in thousands and its margin in tens get a panel each.
+- Measures in panels need a free channel. With a facet in the rows and
+  either a second facet or more than four measures, only the largest
+  group is drawn, and the page lists the others as not shown.
+- A missing value is left out, not drawn as zero. A line breaks at the
+  gap. Bars leave an empty place, and nothing else marks it.
 - A chart shows at most four dimensions: bars or line, colour, rows and
   columns. A fifth is averaged over, and so is one with more than 60
   values that is not the dimension.

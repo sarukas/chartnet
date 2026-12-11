@@ -644,18 +644,24 @@ def slots(roles, relate):
     return dict(dim=dim, colour=colour, facet1=facet1, facet2=facet2), measures, rel
 
 
-# Measures that can share an axis. The first measure sets the axis. Another
+# Measures that can share an axis. The first measure sets an axis. Another
 # measure joins it if its values come near the range of the first: within
 # half the size of the first's largest value. Rates around 3.7 and rates
 # around 0.27 do not share an axis, and neither do revenue and a head count.
+# It must also be large enough to be seen there: its largest value at least
+# a tenth of the first's, so that life expectancy does not join income.
+# The measures left over set axes of their own in the same way, so that
+# every measure lands in one group and every group can be drawn.
 NEAR = 0.5
-TOGETHER1 = Layer(["below_top", "above_bottom", "measure"])
+SEEN = 0.1
+TOGETHER1 = Layer(["below_top", "above_bottom", "size", "measure"])
 TOGETHER1.ramp("below_top", {"below_top": 1}, -NEAR, 20.0)          # its lowest value is not far above the first's highest
 TOGETHER1.ramp("above_bottom", {"above_bottom": 1}, -NEAR, 20.0)    # its highest value is not far below the first's lowest
+TOGETHER1.ramp("seen", {"size": 1}, SEEN, 20.0)                     # its largest value is not tiny next to the first's
 TOGETHER1.unit("measure", {"measure": 1})
 TOGETHER1.freeze()
 TOGETHER2 = Layer(TOGETHER1.names)
-TOGETHER2.unit("joins", merge(r("below_top"), r("above_bottom"), {"measure": 1}), -2)
+TOGETHER2.unit("joins", merge(r("below_top"), r("above_bottom"), r("seen"), {"measure": 1}), -3)
 TOGETHER2.freeze()
 
 
@@ -669,8 +675,22 @@ def share_axis(values, counted, first, measure_w):
     lo, hi = np.where(np.isfinite(lo), lo, 0.0), np.where(np.isfinite(hi), hi, 0.0)
     lo1, hi1 = first[:n] @ lo, first[:n] @ hi
     size = max(abs(lo1), abs(hi1), 1e-12)
-    x = np.stack([(hi1 - lo) / size, (hi - lo1) / size, measure_w], axis=1)
+    x = np.stack([(hi1 - lo) / size, (hi - lo1) / size, np.maximum(np.abs(lo), np.abs(hi)) / size, measure_w], axis=1)
     return TOGETHER2(TOGETHER1(x))[:, 0]
+
+
+def axis_groups(values, counted, measure_w):
+    """The measures in groups that share an axis each. The same layers run
+    once per axis: an attention head picks the first measure that has no
+    axis yet, the measures near it join, and they leave the pool."""
+    n = len(measure_w)
+    free, groups = measure_w.copy(), []
+    while free.max(initial=0) > 0.5:
+        lead = attend(free - POSITION * np.arange(n) / max(n, 1), 0.5)
+        joins = share_axis(values, counted, lead, free)
+        groups.append(joins)
+        free = np.maximum(free - joins - lead[:n], 0)
+    return groups
 
 
 # ---- one reading of the table --------------------------------------------
@@ -732,7 +752,8 @@ def read(grid, cells, fp):
     rough = roughness(values @ dim[:n], values @ first[:n], both)
     cloud = CLOUD2(CLOUD1(np.array([rough, dim[:n] @ (rows - distinct), dim[:n] @ rows])))[0]
 
-    together = share_axis(values, weights[:, None] * is_number, first, measure_w)
+    groups = axis_groups(values, weights[:, None] * is_number, measure_w)
+    together = max((g.sum() for g in groups), default=0.0)
 
     x = np.array([
         dim[:n] @ get("date"), dim[:n] @ get("number"), dim[:n] @ (get("text") + get("geo")),
@@ -742,18 +763,19 @@ def read(grid, cells, fp):
         1 - colour[n], colour[:n] @ distinct, key_repeats, measure_w.sum(),
         1 - facet1[n], facet1[:n] @ distinct, facet1[:n] @ rel["parent"], 1 - facet2[n],
         dim[:n] @ ordered,
-        together @ np.array(negative),                     # share of negative cells, over the measures on the axis
+        measure_w @ np.array(negative),                    # share of negative cells, over the measures
         colour[:n] @ ordered,
         p_header[0] * (measure_w @ np.minimum(cells[0, :, CELL_OUT.index("digit")]
                                              + cells[0, :, CELL_OUT.index("word")], 1)) / max(measure_w.sum(), 1.0),
         cloud,
-        together.sum(),                                    # the measures that share the axis of the first
+        together,                                          # the most measures that share one axis
+        len(groups),                                       # the axes the measures need
     ])
     # The measures in order, for the axes and the size of a scatter: each
     # attention is pushed off the columns the ones before it took.
     second = attend(measure_w - 5 * first[:n] - POSITION * np.arange(n) / max(n, 1), 0.5)
     third = attend(measure_w - 5 * first[:n] - 5 * second[:n] - POSITION * np.arange(n) / max(n, 1), 0.5)
-    return dict(p_header=p_header, p_roles=p_roles, measure_w=measure_w, together=together, inputs=x, rows=rows_total, rough=rough,
+    return dict(p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, inputs=x, rows=rows_total, rough=rough,
                 date_order=date_order, measure_slots=[first, second, third],
                 acts=acts, **att)
 

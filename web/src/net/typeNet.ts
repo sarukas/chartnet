@@ -319,7 +319,7 @@ export interface Reading {
   pHeader: number[];
   pRoles: number[][];
   measureW: number[];
-  together: number[]; // the measures that share the axis of the first
+  groups: number[][]; // the measures in groups that share an axis each
   inputs: number[];
   rough: number;
   dateOrder: number[][];
@@ -461,9 +461,11 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
   const repeats = cols.map((c) => rows[c] - distinct[c]);
   const cloud = relu(L.CLOUD2, relu(L.CLOUD1, [rough, over(dim, repeats), over(dim, rows)]))[0];
 
-  // Which measures join the first one on its axis: min and max pooling give
-  // the range of every column, and all ranges are divided by the largest
-  // value of the first measure.
+  // The measures in groups that share an axis each. Min and max pooling give
+  // the range of every column. The same layers run once per axis: an
+  // attention head picks the first measure that has no axis yet, the
+  // measures near it join (all ranges divided by its largest value), and
+  // they leave the pool.
   const range = cols.map((c) => {
     let lo = Infinity;
     let hi = -Infinity;
@@ -474,12 +476,32 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
       }
     return lo === Infinity ? [0, 0] : [lo, hi];
   });
-  const lo1 = over(first, range.map((x) => x[0]));
-  const hi1 = over(first, range.map((x) => x[1]));
-  const size = Math.max(Math.abs(lo1), Math.abs(hi1), 1e-12);
-  const together = cols.map(
-    (c) => relu(L.TOGETHER2, relu(L.TOGETHER1, [(hi1 - range[c][0]) / size, (range[c][1] - lo1) / size, measureW[c]]))[0],
-  );
+  const groups: number[][] = [];
+  let free = [...measureW];
+  while (Math.max(0, ...free) > 0.5) {
+    const lead = attend(
+      cols.map((c) => free[c] - position[c]),
+      0.5,
+    );
+    const lo1 = over(lead, range.map((x) => x[0]));
+    const hi1 = over(lead, range.map((x) => x[1]));
+    const size = Math.max(Math.abs(lo1), Math.abs(hi1), 1e-12);
+    const joins = cols.map(
+      (c) =>
+        relu(
+          L.TOGETHER2,
+          relu(L.TOGETHER1, [
+            (hi1 - range[c][0]) / size,
+            (range[c][1] - lo1) / size,
+            Math.max(Math.abs(range[c][0]), Math.abs(range[c][1])) / size,
+            free[c],
+          ]),
+        )[0],
+    );
+    groups.push(joins);
+    free = cols.map((c) => Math.max(free[c] - joins[c] - lead[c], 0));
+  }
+  const together = Math.max(0, ...groups.map((g) => g.reduce((a, b) => a + b, 0)));
 
   const headerLabels = cols.map((c) => Math.min(cells[0][c][OUT.digit] + cells[0][c][OUT.word], 1));
   const inputs = [
@@ -498,11 +520,12 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     over(facet1, rel("parent")),
     1 - facet2[n],
     over(dim, ordered),
-    over(together, col.map((x) => x.negative)), // share of negative cells, over the measures on the axis
+    over(measureW, col.map((x) => x.negative)), // share of negative cells, over the measures
     over(colour, ordered),
     (pHeader[0] * over(measureW, headerLabels)) / Math.max(measureTotal, 1),
     cloud,
-    together.reduce((a, b) => a + b, 0), // the measures that share the axis of the first
+    together, // the most measures that share one axis
+    groups.length, // the axes the measures need
   ];
 
   // The measures in order, for the axes and the size of a scatter: each
@@ -519,7 +542,7 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     pHeader,
     pRoles: col.map((x) => x.p),
     measureW,
-    together,
+    groups,
     inputs,
     rough,
     dateOrder: col.map((x) => x.dateOrder),
