@@ -103,7 +103,8 @@ def recommend(grid):
     mark, channel, dtype, aggregate, color, facet1, facet2, sort, *_ = chart_net.decode(probs)
     # The score of each alternative is the probability of yes in its head.
     names3 = [f"{head}={token}" for head, tokens in chart_net.HEADS for token in tokens]
-    alt_scores = {a: float(probs[names3.index(f"alt.{a}=yes")]) for a in chart_net.ALTERNATIVES}
+    alt_scores = {a: float(probs[names3.index(f"alt.{a}=yes")]) for a in chart_net.ALTERNATIVES
+                  if a in NEAREST}      # area, heatmap, scatter and bubble are scored but not drawn yet
 
     # From here on, plumbing: make the table the networks decided on, so
     # that the spec writer has concrete rows and columns to take data from.

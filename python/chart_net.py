@@ -65,7 +65,7 @@ INPUTS = [
 ]
 TOLERANCE = 0.005   # 1 repeat per 200 rows is not yet "values repeat"
 
-# Layer 1 (16 -> 41, ReLU): ramps and flags. A ramp is a pair of units,
+# Layer 1 (16 -> 47, ReLU): ramps and flags. A ramp is a pair of units,
 # relu(z + .5) and relu(z - .5), whose difference clamps z + .5 to [0, 1].
 L1 = Layer(INPUTS)
 L1.at_least("enough_dates", {"distinct": 1}, 4)             # dates read as a series from 4 points
@@ -94,6 +94,9 @@ L1.ramp("many_marks", {"rows": 1, "key_repeats": -1}, 165, 1 / 270)   # a table:
 L1.at_least("over4_series", {"series_distinct": 1}, 5)      # stacked columns: at most 4 parts
 L1.at_least("over4_measures", {"measures": 1}, 5)
 L1.ramp("negative", {"negative": 1}, 0.02, 25.0)            # any real share of values below zero
+L1.at_least("over2_measures", {"measures": 1}, 3)           # a scatter needs exactly 2 measures, bubbles 3
+L1.at_least("over3_measures", {"measures": 1}, 4)
+L1.ramp("enough_points", {"distinct": 1}, 4.5, 0.5)         # a cloud: weak at 5 points, full from 6
 L1.freeze()
 
 # Layer 2 (30 -> 15, ReLU): soft AND gates, relu(sum of n terms - (n-1)),
@@ -127,9 +130,21 @@ L2.unit("columns_curve", merge(r("enough_numbers"), {"numeric": 1}, COLUMNS_OK),
 # a pie: 2 to 6 names, parts that are not split again, not averaged, not below zero
 L2.unit("pie", merge({"categorical": 1}, r("several"), r("many_slices", -1), r("several_series", -1),
                      r("several_measures", -1), r("key_repeats", -1), r("negative", -1)), -1)
+# a stacked area: a line that is split by colour, whose parts add up: not averaged, not below zero.
+# One unit per kind of line and kind of colour.
+PARTS = merge(r("key_repeats", -1), r("negative", -1))
+BY_SERIES = merge({"has_series": 1}, r("several_series"), r("many_series", -1))      # 2 terms
+BY_MEASURES = merge(r("several_measures"), r("many_measures", -1))                   # 1 term
+L2.unit("area_time_series", merge(r("enough_dates"), {"temporal": 1}, BY_SERIES, PARTS), -3)
+L2.unit("area_time_wide", merge(r("enough_dates"), {"temporal": 1}, BY_MEASURES, PARTS), -2)
+L2.unit("area_curve_series", merge(r("enough_numbers"), {"numeric": 1}, BY_SERIES, PARTS), -3)
+L2.unit("area_curve_wide", merge(r("enough_numbers"), {"numeric": 1}, BY_MEASURES, PARTS), -2)
+# two measures against each other, one point per value of the dimension; a third gives the size
+L2.unit("scatter", merge(r("several_measures"), r("over2_measures", -1), r("enough_points")), -1)
+L2.unit("bubble", merge(r("over2_measures"), r("over3_measures", -1), r("enough_points"), r("negative", -1)), -1)
 L2.freeze()
 
-# Layer 3 (20 -> 31, linear): logits of the twelve heads.
+# Layer 3 (26 -> 39, linear): logits of the sixteen heads.
 G = 6.0   # a fully-on gate gives a logit margin of 6: about 99.8% for two tokens
 HEADS = [
     ("mark", ["bar", "line", "text"]),
@@ -146,8 +161,12 @@ HEADS = [
     ("alt.columns", ["no", "yes"]),
     ("alt.dots", ["no", "yes"]),
     ("alt.pie", ["no", "yes"]),
+    ("alt.area", ["no", "yes"]),
+    ("alt.heatmap", ["no", "yes"]),
+    ("alt.scatter", ["no", "yes"]),
+    ("alt.bubble", ["no", "yes"]),
 ]
-ALTERNATIVES = ["table", "columns", "dots", "pie"]
+ALTERNATIVES = ["table", "columns", "dots", "pie", "area", "heatmap", "scatter", "bubble"]
 LINE = {"time": G, "curve": G}
 NO_LINE = {"time": -G, "curve": -G}
 ROWS3 = [
@@ -182,13 +201,22 @@ ROWS3 = [
     ({"several": 2 * G}, -G),                           # alt.dots = yes    whenever there is something to split by
     ({}, 0),                                            # alt.pie = no
     ({"pie": 2 * G}, -G),                               # alt.pie = yes
+    ({}, 0),                                            # alt.area = no
+    ({"area_time_series": 2 * G, "area_time_wide": 2 * G,
+      "area_curve_series": 2 * G, "area_curve_wide": 2 * G}, -G),   # alt.area = yes
+    ({}, 0),                                            # alt.heatmap = no
+    ({"series": 2 * G, "wide": 2 * G, "lone": -4 * G}, -G),   # alt.heatmap = yes   wherever there is colour
+    ({}, 0),                                            # alt.scatter = no
+    ({"scatter": 2 * G}, -G),                           # alt.scatter = yes
+    ({}, 0),                                            # alt.bubble = no
+    ({"bubble": 2 * G}, -G),                            # alt.bubble = yes
 ]
 W3 = read_out(L2, [w for w, _ in ROWS3])
 B3 = np.array([b for _, b in ROWS3])
 
 
 def forward(x):
-    """Returns the 31 probabilities: a softmax within each head."""
+    """Returns the 39 probabilities: a softmax within each head."""
     z = W3 @ L2(L1(x)) + B3
     out, i = [], 0
     for _, tokens in HEADS:
@@ -256,7 +284,11 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 line and distinct <= 24 and series <= 4 and measures <= 4,         # columns
                 not lone,                                                          # dots
                 kind == "categorical" and 2 <= distinct <= 6 and series < 2 and measures < 2
-                and one_per_mark and not negative)))                               # pie
+                and one_per_mark and not negative,                                 # pie
+                line and color != "none" and one_per_mark and not negative,        # area
+                color != "none",                                                   # heatmap
+                measures == 2 and distinct >= 5,                                   # scatter
+                measures == 3 and distinct >= 5 and not negative)))                # bubble
 
 
 # Cases labelled by judgement, not by the rule:
@@ -354,6 +386,24 @@ JUDGED = [
     ("12 months x 8 regions",             "temporal",  12,  96, L, "temporal", "none", "series", dict(series=8, keys=96),
      {"alt.columns": "no", "alt.dots": "yes"}),
     ("dose-response at 15 doses",         "numeric",   15,  15, L, "quantitative", "none", "none", dict(), {"alt.columns": "yes"}),
+    ("monthly revenue x 4 regions, stacked", "temporal", 24, 96, L, "temporal", "none", "series", dict(series=4, keys=96),
+     {"alt.area": "yes", "alt.heatmap": "yes", "alt.scatter": "no"}),
+    ("monthly, one line",                 "temporal",  24,  24, L, "temporal", "none", "none", dict(),
+     {"alt.area": "no", "alt.heatmap": "no"}),
+    ("monthly profit x 3 units, some losses", "temporal", 24, 72, L, "temporal", "none", "series",
+     dict(series=3, keys=72, negative=True), {"alt.area": "no", "alt.heatmap": "yes"}),
+    ("monthly mean ticket x 3 regions, raw", "temporal", 24, 4000, L, "temporal", "mean", "series",
+     dict(series=3, keys=72), {"alt.area": "no", "alt.heatmap": "yes"}),
+    ("5 regions x 3 products, grid",      "categorical", 5,  15, B, "nominal", "none", "series", dict(series=3, keys=15),
+     {"alt.heatmap": "yes", "alt.area": "no"}),
+    ("30 countries: gdp and life expectancy", "categorical", 30, 30, B, "nominal", "none", "measures", dict(measures=2),
+     {"alt.scatter": "yes", "alt.bubble": "no", "alt.heatmap": "yes"}),
+    ("30 countries: gdp, life expectancy, population", "categorical", 30, 30, B, "nominal", "none", "measures",
+     dict(measures=3), {"alt.scatter": "no", "alt.bubble": "yes"}),
+    ("3 products: price and units",       "categorical", 3,   3, B, "nominal", "none", "measures", dict(measures=2),
+     {"alt.scatter": "no"}),
+    ("24 months: spend and signups",      "temporal",  24,  24, L, "temporal", "none", "measures", dict(measures=2),
+     {"alt.scatter": "yes", "alt.area": "yes"}),
     ("one number",                        "categorical", 1,   1, T, "nominal", "none", "none", dict(),
      {"alt.table": "no", "alt.dots": "no", "alt.pie": "no", "alt.columns": "no"}),
 ]
@@ -388,9 +438,10 @@ def main():
         splits.append(dict(measures=m))
     for sd in (1, 2, 4, 5, 10, 11):
         splits.append(dict(series=sd))
-    for m in (4, 5):
+    for m in (3, 4, 5):
         splits.append(dict(measures=m))
-    splits.append(dict(negative=True))
+    splits += [dict(negative=True), dict(negative=True, series=3), dict(negative=True, measures=2),
+               dict(negative=True, measures=3)]
     for f1, nested, f2, ordered in itertools.product((0, 3, 4, 5, 40), (False, True), (0, 3), (False, True)):
         splits.append(dict(facet1=f1, nested=nested and f1 > 0, facet2=f2 if f1 else 0, ordered=ordered,
                            series=3 if f2 else 0))
@@ -411,7 +462,7 @@ def main():
 
 
 def dump():
-    """Parity fixture for a port: the 16 inputs, then the 31 probabilities."""
+    """Parity fixture for a port: the 16 inputs, then the 39 probabilities."""
     for _, base, extra, _ in judged():
         x = features(*base, **extra)
         print("\t".join(f"{v:.12f}" for v in [*x, *forward(x)]))
