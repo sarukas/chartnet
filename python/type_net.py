@@ -103,8 +103,10 @@ for word in vocab.MONTHS + vocab.QUARTERS:
     taps = {i + 1: {DIGIT_NAMES.get(ch, ch): 1} for i, ch in enumerate(word)}
     taps[0], taps[len(word) + 1] = NO_ALNUM, NO_ALNUM
     conv_filter("period_word", taps, -(len(word) - 1))
+# the cell opens with a 1: with ten or thirteen digits and nothing else, a timestamp
+conv_filter("lead_one", {0: START, 1: {"one": 1}}, 0)
 FILTERS, FILTER_BIAS = np.array(FILTERS), np.array(FILTER_BIAS)
-CONV_OUT = ["groups", "years", "late_sign", "period_word", "lead_minus", "first_big", "second_big"]
+CONV_OUT = ["groups", "years", "late_sign", "period_word", "lead_minus", "first_big", "second_big", "lead_one"]
 CONV_POOL = np.array([[out == name for out in FILTER_OUT] for name in CONV_OUT], dtype=float)
 
 
@@ -174,6 +176,9 @@ C1.at_least("place", {"place": 1}, 1)
 C1.at_least("lead_minus", {"lead_minus": 1}, 1)
 C1.at_least("first_big", {"first_big": 1}, 1)
 C1.at_least("second_big", {"second_big": 1}, 1)
+C1.at_least("lead_one", {"lead_one": 1}, 1)
+for k in (10, 11, 13, 14):
+    C1.at_least(f"digits{k}", {"digit": 1}, k)
 C1.freeze()
 
 C2 = Layer(C1.names)                               # layer 2: AND gates
@@ -197,20 +202,27 @@ C2.unit("minus", r("lead_minus"))
 C2.unit("day_first", r("first_big"))               # 25/3/2024: the first part is no month
 C2.unit("month_first", r("second_big"))            # 3/25/2024
 C2.unit("slashed", r("slashes2"))
+# Seconds or milliseconds since 1970, as databases and JSON write a date: ten
+# or thirteen digits that open with a 1, which is 2001 to 2033.   1136073600000
+C2.unit("epoch_s", merge(r("digits10"), r("lead_one"), r("digits11", -1), r("non_digit", -1)), -1)
+C2.unit("epoch_ms", merge(r("digits13"), r("lead_one"), r("digits14", -1), r("non_digit", -1)), -1)
 C2.freeze()
 
 C3 = Layer(C2.names)                               # layer 3: OR of the dates, clamped to 1
-for name in ["nonempty", "number", "year", "geo", "digit", "word", "day_first", "month_first", "slashed"]:
+for name in ["nonempty", "year", "geo", "digit", "word", "day_first", "month_first", "slashed", "epoch_s", "epoch_ms"]:
     C3.unit(name, {name: 1})
+C3.unit("number", {"number": 1, "epoch_s": -1, "epoch_ms": -1})     # a timestamp is a date, not a number
 C3.unit("negative", {"number": 1, "minus": 1}, -1)  # a number below zero: no slice of a pie
-C3.unit("date+", {"date_a": 1, "date_b": 1, "date_c": 1})
-C3.unit("date-", {"date_a": 1, "date_b": 1, "date_c": 1}, -1)
+DATES = {"date_a": 1, "date_b": 1, "date_c": 1, "epoch_s": 1, "epoch_ms": 1}
+C3.unit("date+", DATES)
+C3.unit("date-", DATES, -1)
 C3.freeze()
 CELL_OUT = ["nonempty", "number", "date", "year", "geo", "digit", "word", "negative",
-            "day_first", "month_first", "slashed"]
+            "day_first", "month_first", "slashed", "epoch_s", "epoch_ms"]
 C4 = read_out(C3, [{"nonempty": 1}, {"number": 1}, r("date"), {"year": 1}, {"geo": 1},
                    {"digit": 1}, {"word": 1}, {"negative": 1},
-                   {"day_first": 1}, {"month_first": 1}, {"slashed": 1}])     # layer 4: linear
+                   {"day_first": 1}, {"month_first": 1}, {"slashed": 1},
+                   {"epoch_s": 1}, {"epoch_ms": 1}])                          # layer 4: linear
 
 
 def encode_cell(text):
@@ -304,6 +316,15 @@ def number_value(text):
     if cell[CELL_OUT.index("number")] < 0.5:
         return None
     return read_number(text) * (1 - 2 * round(cell[CELL_OUT.index("negative")]))
+
+
+def epoch_seconds(text):
+    """Seconds since 1970 if the cell encoder calls the cell a timestamp,
+    else None. The number reader reads the digits; the cell encoder says
+    whether they count seconds or milliseconds."""
+    cell, _ = encode_cell(text)
+    s, ms = cell[CELL_OUT.index("epoch_s")], cell[CELL_OUT.index("epoch_ms")]
+    return read_number(text) * (s + ms / 1000) if s + ms > 0.5 else None
 
 
 def read_values(grid, cells):
@@ -623,6 +644,35 @@ def slots(roles, relate):
     return dict(dim=dim, colour=colour, facet1=facet1, facet2=facet2), measures, rel
 
 
+# Measures that can share an axis. The first measure sets the axis. Another
+# measure joins it if its values come near the range of the first: within
+# half the size of the first's largest value. Rates around 3.7 and rates
+# around 0.27 do not share an axis, and neither do revenue and a head count.
+NEAR = 0.5
+TOGETHER1 = Layer(["below_top", "above_bottom", "measure"])
+TOGETHER1.ramp("below_top", {"below_top": 1}, -NEAR, 20.0)          # its lowest value is not far above the first's highest
+TOGETHER1.ramp("above_bottom", {"above_bottom": 1}, -NEAR, 20.0)    # its highest value is not far below the first's lowest
+TOGETHER1.unit("measure", {"measure": 1})
+TOGETHER1.freeze()
+TOGETHER2 = Layer(TOGETHER1.names)
+TOGETHER2.unit("joins", merge(r("below_top"), r("above_bottom"), {"measure": 1}), -2)
+TOGETHER2.freeze()
+
+
+def share_axis(values, counted, first, measure_w):
+    """Which measures join the first one on its axis. Min and max pooling
+    give the range of every column; the attention `first` reads the range
+    of the first measure, and all ranges are divided by its largest value."""
+    n = values.shape[1]
+    lo = np.array([values[counted[:, c] > 0.5, c].min(initial=np.inf) for c in range(n)])
+    hi = np.array([values[counted[:, c] > 0.5, c].max(initial=-np.inf) for c in range(n)])
+    lo, hi = np.where(np.isfinite(lo), lo, 0.0), np.where(np.isfinite(hi), hi, 0.0)
+    lo1, hi1 = first[:n] @ lo, first[:n] @ hi
+    size = max(abs(lo1), abs(hi1), 1e-12)
+    x = np.stack([(hi1 - lo) / size, (hi - lo1) / size, measure_w], axis=1)
+    return TOGETHER2(TOGETHER1(x))[:, 0]
+
+
 # ---- one reading of the table --------------------------------------------
 KEY = Layer(["dimension", "colour", "facet1", "facet2"])
 KEY.unit("all", {"dimension": 1, "colour": 1, "facet1": 1, "facet2": 1}, -3)   # a row counts if no key cell is missing
@@ -682,6 +732,8 @@ def read(grid, cells, fp):
     rough = roughness(values @ dim[:n], values @ first[:n], both)
     cloud = CLOUD2(CLOUD1(np.array([rough, dim[:n] @ (rows - distinct), dim[:n] @ rows])))[0]
 
+    together = share_axis(values, weights[:, None] * is_number, first, measure_w)
+
     x = np.array([
         dim[:n] @ get("date"), dim[:n] @ get("number"), dim[:n] @ (get("text") + get("geo")),
         dim[:n] @ distinct + dim[n],                       # no dimension: one group
@@ -690,17 +742,18 @@ def read(grid, cells, fp):
         1 - colour[n], colour[:n] @ distinct, key_repeats, measure_w.sum(),
         1 - facet1[n], facet1[:n] @ distinct, facet1[:n] @ rel["parent"], 1 - facet2[n],
         dim[:n] @ ordered,
-        measure_w @ np.array(negative),                    # share of negative cells, over the measures
+        together @ np.array(negative),                     # share of negative cells, over the measures on the axis
         colour[:n] @ ordered,
         p_header[0] * (measure_w @ np.minimum(cells[0, :, CELL_OUT.index("digit")]
                                              + cells[0, :, CELL_OUT.index("word")], 1)) / max(measure_w.sum(), 1.0),
         cloud,
+        together.sum(),                                    # the measures that share the axis of the first
     ])
     # The measures in order, for the axes and the size of a scatter: each
     # attention is pushed off the columns the ones before it took.
     second = attend(measure_w - 5 * first[:n] - POSITION * np.arange(n) / max(n, 1), 0.5)
     third = attend(measure_w - 5 * first[:n] - 5 * second[:n] - POSITION * np.arange(n) / max(n, 1), 0.5)
-    return dict(p_header=p_header, p_roles=p_roles, measure_w=measure_w, inputs=x, rows=rows_total, rough=rough,
+    return dict(p_header=p_header, p_roles=p_roles, measure_w=measure_w, together=together, inputs=x, rows=rows_total, rough=rough,
                 date_order=date_order, measure_slots=[first, second, third],
                 acts=acts, **att)
 
@@ -725,6 +778,7 @@ JUDGED_CELLS = [
     ("2024-03-05", DT), ("2024/03/05", DT), ("05.03.2024", DT), ("3/5/2024", DT), ("3/5/24", DT),
     ("2024-03", DT), ("2024-Q1", DT), ("Q3 2024", DT), ("Mar 2024", DT), ("March 5, 2024", DT),
     ("5 Mar 2024", DT), ("2024-03-05T10:00:00Z", DT), ("2024-03-05 10:00", DT), ("1 Sept 1999", DT),
+    ("1136073600000", DT), ("1136073600", DT), ("2136073600000", N), ("113607360000", N), ("1136073600.5", N),
     ("north", TX), ("Q1", TX), ("March", TX), ("18-24", TX), ("65+", TX), ("ORD-1007", TX),
     ("ORD-2024", TX), ("2024 plan", TX), ("v1.2.3", TX), ("A-12", TX), ("10:30", TX), ("n/a", TX),
     ("1/2", TX), ("555-123-4567", TX), ("12 kg", TX), ("-", TX), ("#REF!", TX), ("Šiauliai", TX),

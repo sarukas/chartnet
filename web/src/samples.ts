@@ -8,6 +8,7 @@ import regions from "../../tests/visual/cases/revenue_by_region_product.csv?raw"
 import single from "../../tests/visual/cases/single_number_header.csv?raw";
 import messy from "../../tests/visual/cases/semicolon_decimal_comma.csv?raw";
 import units from "../../tests/visual/cases/tab_units_nulls.csv?raw";
+import fx from "../../tests/visual/cases/fx_rates_json_lines.csv?raw";
 import jsonLines from "../../tests/visual/cases/json_lines.csv?raw";
 import turned from "../../tests/visual/cases/transposed_monthly.csv?raw";
 
@@ -23,4 +24,5 @@ export const SAMPLES: [string, string][] = [
   ["Messy: semicolons, 1.204,50 €", messy],
   ["Messy: tabs, units, NULL, quotes", units],
   ["JSON, one object per line", jsonLines],
+  ["JSON: exchange rates, dates as timestamps", fx],
 ];

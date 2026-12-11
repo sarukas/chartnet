@@ -61,7 +61,7 @@ def input_weights():
 def weights():
     t, c = type_net, chart_net
     type_layers = ["C1", "C2", "C3", "PURITY", "PURE", "HEAD1", "HEAD2", "ROWS2", "R1", "R2", "ORDER1", "MULTI",
-                   "SLOT1", "REL1", "REL2", "REL3", "KEY", "CLOUD1", "CLOUD2"]
+                   "SLOT1", "REL1", "REL2", "REL3", "KEY", "CLOUD1", "CLOUD2", "TOGETHER1", "TOGETHER2"]
     filters = sparse(t.FILTERS)
     return {
         "type": {
@@ -97,7 +97,7 @@ def parity():
         out.append({
             "case": c["case"], "csv": path.read_text(encoding="utf-8-sig"), "clean": grid, "input": info,
             "orientation": r["orientation"], "header": r["header"], "roles": r["roles"], "names": r["names"],
-            "slots": [r["di"], r["si"], r["f1"], r["f2"]], "measures": r["measures"],
+            "slots": [r["di"], r["si"], r["f1"], r["f2"]], "measures": r["measures"], "together": r["together"],
             "inputs": r["inputs"], "probs": r["probs"], "tokens": chart_net.decode(r["probs"]),
             "spec": pipeline.full_spec(r),
             "alternatives": [[name, p, spec] for name, p, spec in pipeline.alternatives(r)],

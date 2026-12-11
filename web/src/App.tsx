@@ -113,6 +113,9 @@ export function App() {
 function Reading({ r, ms }: { r: Recommendation; ms: number }) {
   const pick = (i: number | null) => (i === null ? "none" : r.titles[i]);
   const top = (p: number[]) => percent(Math.max(...p));
+  // Measures on a scale of their own stay off the axis; further columns have no slot.
+  const shown = new Set([r.di, r.si, r.f1, r.f2, ...(r.color === "measures" ? r.together : r.measures.slice(0, 1))]);
+  const hidden = r.mark === "point" || r.mark === "text" ? [] : r.titles.filter((_, i) => !shown.has(i));
   return (
     <section className="reading" aria-label="How the networks read this table">
       <dl>
@@ -146,6 +149,12 @@ function Reading({ r, ms }: { r: Recommendation; ms: number }) {
           dimension = {pick(r.di)}; colour = {pick(r.si)}; panels = {pick(r.f1)}, {pick(r.f2)}; measures ={" "}
           {r.measures.map((i) => r.titles[i]).join(", ") || "none"}
         </dd>
+        {hidden.length > 0 && (
+          <>
+            <dt>Not shown</dt>
+            <dd>{hidden.join(", ")}</dd>
+          </>
+        )}
         <dt>Not offered</dt>
         <dd>
           {Object.entries(r.altScores)

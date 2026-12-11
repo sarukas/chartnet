@@ -18,6 +18,7 @@ attention points at.
 """
 import argparse
 import csv
+import datetime
 import json
 import re
 import sys
@@ -37,6 +38,9 @@ def to_iso(s, day_first=None):
     """Rewrites a date as ISO local time, which is what Vega reads. The
     network has already decided that the column holds dates; this only
     changes the spelling. Returns None for a spelling it does not know."""
+    seconds = type_net.epoch_seconds(s)
+    if seconds is not None:                      # a timestamp: the same moment, spelled in UTC
+        return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
     time = "00:00:00"
     m = re.fullmatch(r"(.+?)[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?", s)
     if m:
@@ -131,6 +135,7 @@ def recommend(grid, info=None):
                 di=pointed(rd["dim"]), si=pointed(rd["colour"]),
                 f1=pointed(rd["facet1"]), f2=pointed(rd["facet2"]),
                 measures=[c for c in range(n) if rd["measure_w"][c] > 0.5],
+                together=[c for c in range(n) if rd["together"][c] > 0.5],    # the measures on one axis
                 scatter_measures=[pointed(a) for a in rd["measure_slots"] if pointed(a) is not None],
                 day_first=[bool(p[1] > 0.5) for p in rd["date_order"]],
                 inputs=rd["inputs"], probs=probs,
@@ -236,7 +241,7 @@ def full_spec(r):
             extra[field] = ("row" if "row" in token else "column", index)
 
     safe = {}
-    for i in r["measures"]:
+    for i in r["together"]:
         name = re.sub(r"[^\w ]", "_", r["names"][i])
         safe[i] = name if name not in safe.values() and name != "dim" else f"{name} ({i + 1})"
     values = []
@@ -250,7 +255,7 @@ def full_spec(r):
             continue
         v = {"dim": dv}
         if wide:
-            v.update({safe[i]: parse_number(row[i]) for i in r["measures"]})
+            v.update({safe[i]: parse_number(row[i]) for i in r["together"]})
         else:
             v["value"] = parse_number(row[first])
             if v["value"] is None:
@@ -261,7 +266,7 @@ def full_spec(r):
 
     enc[r["channel"]].update(field="dim", title=names[di])
     m = enc.setdefault("x" if r["channel"] == "y" else "y", {})
-    shared = {r["units"][i] for i in r["measures"]}        # measure columns in one unit: it goes on their axis
+    shared = {r["units"][i] for i in r["together"]}        # measure columns in one unit: it goes on their axis
     name = names[first] if not wide else f"value ({shared.pop()})" if len(shared) == 1 and "" not in shared else "value"
     m.update(field="value", type="quantitative",
              title=f"{m['aggregate']} of {name}" if "aggregate" in m else name)
@@ -453,10 +458,11 @@ def report(r):
     lines.append(f"slots      dimension = {pick(r['di'])}; colour = {pick(r['si'])}; "
                  f"facets = {pick(r['f1'])}, {pick(r['f2'])}; "
                  f"measures = {', '.join(r['names'][i] for i in r['measures']) or 'none'}")
-    used = {r["di"], r["si"], r["f1"], r["f2"], *r["measures"]}
-    left = [name for i, name in enumerate(r["names"]) if i not in used]
+    shown = r["together"] if r["color"] == "measures" else r["measures"][:1]
+    used = {r["di"], r["si"], r["f1"], r["f2"], *shown}
+    left = [name for i, name in enumerate(r["titles"]) if i not in used]
     if left:
-        lines.append(f"           not shown, averaged over: {', '.join(left)}")
+        lines.append(f"           not shown: {', '.join(left)}")
     conf, i = [], 0
     for name, tokens in chart_net.HEADS:
         p = r["probs"][i:i + len(tokens)]

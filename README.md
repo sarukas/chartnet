@@ -89,7 +89,7 @@ typed a second time, and a test holds the two to the same answers.
    two on every visual case. A tweak in Python reaches the browser by
    running the export again.
 
-Judging has changed the networks fourteen times so far (the move of data
+Judging has changed the networks sixteen times so far (the move of data
 preparation from code into the networks, described below, changed no
 decision and is not counted):
 
@@ -127,6 +127,12 @@ decision and is not counted):
 - A heatmap was offered inside a hierarchy, where the colour is a parent
   of the bars and the grid would be nearly empty. It is no longer offered
   there.
+- Dates written as milliseconds since 1970, as JSON and databases write
+  them, were read as a measure, and a table of exchange rates came out as
+  one averaged number. The cell encoder now knows a timestamp.
+- Six measures on four scales were drawn as six colours on one axis, where
+  only the largest shows. A measure now joins the axis of the first only
+  if its values come near the first's range.
 - Doses for three compounds came out as three averaged bars, with the dose
   as a second measure: the text column had beaten the scale for the
   dimension slot. A scale now beats a text column that has little detail.
@@ -195,7 +201,9 @@ fingerprint, used only to tell whether two cells hold the same text.
      second: in `25/3/2024` the first part cannot be a month (three
      filters);
    - one filter per month and quarter word, matched as a whole word
-     (`mar`, `march`, `q1`; 29 filters).
+     (`mar`, `march`, `q1`; 29 filters);
+   - the cell opens with a `1`, which with ten or thirteen digits and
+     nothing else makes a timestamp.
 3. **Place memory.** The fingerprints of every country, two-letter country
    code and US state ([`python/vocab.py`](python/vocab.py)) are stored as
    a table. A cell attends to it with the equality score that counts
@@ -214,8 +222,10 @@ fingerprint, used only to tell whether two cells hold the same text.
      | date C | three digit groups around two slashes | `3/5/24` |
      | year | a year and nothing else | `2024` |
      | geo | the place bit is on | `France` `LT` `Texas` |
+     | timestamp | ten or thirteen digits that open with a 1, and nothing else: seconds or milliseconds since 1970, for 2001 to 2033 | `1136073600` `1136073600000` |
 
-   - layer 3 joins the three date gates. `digit` and `word` pass through:
+   - layer 3 joins the three date gates and the timestamp into `date`,
+     and takes the timestamp out of `number`. `digit` and `word` pass through:
      a label that holds a digit or a month word, such as `18-24` or `Jan`,
      has an order of its own.
 5. **Fingerprint.** Each character adds the product of a vector for the
@@ -365,6 +375,19 @@ The inputs of the chart network are what the attention reads off the
 chosen columns. The number of distinct keys (dimension, colour and both
 facets together) is counted with the same equality attention.
 
+### Measures that share an axis
+
+Several measure columns can be drawn as colours on one axis only if their
+values lie near each other. Rates around 3.7 next to rates around 0.27, a
+day count and a percent change would give one visible line and three flat
+ones. The first measure sets the axis. Min and max pooling give the range
+of every column, an attention reads the range of the first measure, and
+all ranges are divided by its largest value. Another measure joins if its
+range comes within half of that value of the first's range. The chart
+network gets the number that join as `together`. The others stay
+measures: they can still be the axes of a scatter, where different scales
+are the point, and the page lists them as not shown.
+
 ### Smoothness: curve or cloud
 
 When the dimension is a number, a line claims that the measure is a
@@ -397,7 +420,7 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 19 inputs → 46 ReLU (ramps)
+[`python/chart_net.py`](python/chart_net.py): 20 inputs → 49 ReLU (ramps)
 → 14 ReLU (decisions) → 10 ReLU (alternatives) → 47 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
@@ -418,12 +441,13 @@ reads all the layers before it. All counts are raw counts.
 | `facet1_nested` | it is a parent of the dimension |
 | `facet2` | a second facet column was found |
 | `ordered_labels` | share of dimension labels that hold a digit or a month word |
-| `negative` | share of measure cells below zero |
+| `negative` | share of cells below zero, in the measures that share the axis |
 | `series_ordered` | share of the colour column's labels that hold a digit or a month word |
 | `measures_ordered` | the same for the names of the measure columns |
 | `cloud` | the first measure does not follow the numeric dimension smoothly |
+| `together` | number of measure columns that share the axis of the first, the first included |
 
-- **Layer 1** has 21 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
+- **Layer 1** has 22 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
   and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
   are steps between two whole numbers, and neighbouring steps on one count
   share a unit: the upper unit of "at least 2 measures" is the lower unit
@@ -676,20 +700,20 @@ columns themselves, so the types a database reports are not needed.
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order
-python3 python/chart_net.py        # 91 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 94 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
 cd web && npm test                 # TypeScript against Python, on every visual case
 ```
 
-The visual suite has 49 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 51 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. All 49 come out as expected. Every unit of the
+chart shows in a diff. All 51 come out as expected. Every unit of the
 chart network fires in at least one of them.
 
 | Case | Trap |
@@ -740,6 +764,8 @@ chart network fires in at least one of them.
 | `profit_two_units_wide` | two profit columns, one below zero: no stacked columns or area |
 | `semicolon_decimal_comma` | semicolons, and `1.204,50 €`: the numbers are respelled and the unit goes on the axis |
 | `tab_units_nulls` | tabs, weights with `kg` and a thousands comma, `N/A`, a quoted name, and a column of `NULL`, which is dropped |
+| `fx_rates_json_lines` | JSON lines with dates as milliseconds since 1970, three currencies, and six measures on four scales: one line per currency |
+| `fx_one_currency_json_lines` | the same for one currency: only the two rates that share a scale become lines |
 | `json_lines` | JSON, one object per line; a key that is always null is dropped |
 | `irregular_smooth_curve` | x is irregular and shuffled, but the measure follows it smoothly: still a line |
 
@@ -754,14 +780,14 @@ chart network fires in at least one of them.
 | `src/pipeline.ts` | the plumbing: tokens to a Vega-Lite spec, the specs of the alternatives |
 | `src/useRecommendation.ts` | the React hooks: text in, a clean table out; a clean table in, charts out |
 | `src/App.tsx`, `src/Chart.tsx` | the page, and the fitting of a spec to its width |
-| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 49 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
+| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 51 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 19 inputs and 47 probabilities of the chart network, the tokens,
+slot, the 20 inputs and 47 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
-network. All 65 agree. Numbers may differ in the last digits, since the two languages
+network. All 67 agree. Numbers may differ in the last digits, since the two languages
 add in a different order; nothing else may differ.
 
 What the design sessions decide stays in Python: the rules, the layers,
@@ -790,8 +816,6 @@ Input:
   single `12 kg` under a name stays text.
 - **Multipliers are not units.** `12k` becomes 12 with the unit `k`.
 - **Apostrophes as thousands** (`1'204`) are not read.
-- **Epoch timestamps are numbers.** `1136073600000` in JSON is a date in
-  milliseconds; the type network takes it for a measure.
 - **A line break inside a quoted cell** is counted as two lines by the
   format head, and JSON keys that look like whole numbers come out in
   numeric order in the browser.
@@ -810,6 +834,9 @@ Type detection:
   a date and its row is then dropped when the spec is written.
 - **A place is matched as a whole cell.** Two spaces inside `New  York`
   make it a different text.
+- **Ten or thirteen digits that open with a 1 are a timestamp.** A column
+  of such identifiers, or of amounts between one and two billion, is
+  taken for dates. Timestamps are shown in UTC.
 - **Years are 1900 to 2099.** A measure whose values all lie in that range
   is taken for a column of years.
 - **An evenly spaced measure of 5 or more values looks like a scale.** It
@@ -826,7 +853,12 @@ Charts:
 
 - Bars with colour are stacked, which is Vega-Lite's default. That suits
   parts of a whole, and misleads for measures that do not add up.
-- Colour by measure column assumes the columns share a unit.
+- Measure columns are coloured on one axis if their ranges lie near each
+  other, whatever their units. Revenue and a count of the same size share
+  an axis; revenue in thousands and its margin in tens do not, and the
+  margin is then not shown.
+- A missing value is left out, not drawn as zero. A line runs straight
+  across the gap, and nothing marks it.
 - A chart shows at most four dimensions: bars or line, colour, rows and
   columns. A fifth is averaged over, and so is one with more than 60
   values that is not the dimension.
@@ -854,8 +886,6 @@ Scatter:
   better as two colours.
 - Names with 2 or 3 measures always give a scatter from 12 rows on, also
   where the measures share a unit and stacked bars would do.
-- The number reader takes the point as the decimal sign. `1.204,50` is
-  misread.
 - The neighbour attention is quadratic in rows; it is cut at 4,000 rows.
 
 Colour:

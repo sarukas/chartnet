@@ -26,6 +26,8 @@ const parseNumber = typeNet.numberValue; // the network's own reader: one readin
  *  has already decided that the column holds dates; this only changes the
  *  spelling. Returns null for a spelling it does not know. */
 export function toIso(text: string, dayFirst: boolean | null = null): string | null {
+  const seconds = typeNet.epochSeconds(text);
+  if (seconds !== null) return new Date(seconds * 1000).toISOString().slice(0, 19); // a timestamp: the same moment, spelled in UTC
   let s = text;
   let time = "00:00:00";
   const m = /^(.+?)[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(s);
@@ -85,6 +87,7 @@ export interface Recommendation {
   f1: number | null; // the facet columns
   f2: number | null;
   measures: number[];
+  together: number[]; // the measures that share one axis
   scatterMeasures: number[];
   dayFirst: boolean[];
   inputs: number[];
@@ -163,6 +166,7 @@ export function recommend(input: Grid, info: InputInfo | null = null): Recommend
     f1: pointed(rd.facet1),
     f2: pointed(rd.facet2),
     measures: [...Array(n).keys()].filter((c) => rd.measureW[c] > 0.5),
+    together: [...Array(n).keys()].filter((c) => rd.together[c] > 0.5),
     scatterMeasures: rd.measureSlots.map(pointed).filter((i): i is number => i !== null),
     dayFirst: rd.dateOrder.map((p) => p[1] > 0.5),
     inputs: rd.inputs,
@@ -287,7 +291,7 @@ export function fullSpec(r: Recommendation): Spec {
   const extra = extraFields(r);
 
   const safe = new Map<number, string>();
-  for (const i of r.measures) {
+  for (const i of r.together) {
     const name = r.names[i].replace(/[^\p{L}\p{N}_ ]/gu, "_");
     safe.set(i, ![...safe.values()].includes(name) && name !== "dim" ? name : `${name} (${i + 1})`);
   }
@@ -299,7 +303,7 @@ export function fullSpec(r: Recommendation): Spec {
     if (dv === null || dv === "") continue;
     const v: Spec = { dim: dv };
     if (wide) {
-      for (const i of r.measures) v[safe.get(i)!] = parseNumber(row[i]);
+      for (const i of r.together) v[safe.get(i)!] = parseNumber(row[i]);
     } else {
       v.value = parseNumber(row[first]);
       if (v.value === null) continue;
@@ -311,7 +315,7 @@ export function fullSpec(r: Recommendation): Spec {
   Object.assign(enc[r.channel], { field: "dim", title: names[di] });
   const measureChannel = r.channel === "y" ? "x" : "y";
   const m: Spec = (enc[measureChannel] ??= {});
-  const shared = new Set(r.measures.map((i) => r.units[i])); // measure columns in one unit: it goes on their axis
+  const shared = new Set(r.together.map((i) => r.units[i])); // measure columns in one unit: it goes on their axis
   const name = !wide ? names[first] : shared.size === 1 && !shared.has("") ? `value (${[...shared][0]})` : "value";
   Object.assign(m, { field: "value", type: "quantitative", title: "aggregate" in m ? `${m.aggregate} of ${name}` : name });
   if (wide) {

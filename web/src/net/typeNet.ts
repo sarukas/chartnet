@@ -150,6 +150,16 @@ export function numberValue(text: string): number | null {
   return readNumber(text) * (1 - 2 * Math.round(out[OUT.negative]));
 }
 
+/** Seconds since 1970 if the cell encoder calls the cell a timestamp, else
+ *  null. The number reader reads the digits; the cell encoder says whether
+ *  they count seconds or milliseconds. */
+export function epochSeconds(text: string): number | null {
+  const { out } = encodeCell(text);
+  const s = out[OUT.epoch_s];
+  const ms = out[OUT.epoch_ms];
+  return s + ms > 0.5 ? readNumber(text) * (s + ms / 1000) : null;
+}
+
 // ---- neighbour attention: spacing and smoothness ---------------------------
 function layerNorm(v: Vec, w: Vec): Vec {
   let total = 0;
@@ -309,6 +319,7 @@ export interface Reading {
   pHeader: number[];
   pRoles: number[][];
   measureW: number[];
+  together: number[]; // the measures that share the axis of the first
   inputs: number[];
   rough: number;
   dateOrder: number[][];
@@ -450,6 +461,26 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
   const repeats = cols.map((c) => rows[c] - distinct[c]);
   const cloud = relu(L.CLOUD2, relu(L.CLOUD1, [rough, over(dim, repeats), over(dim, rows)]))[0];
 
+  // Which measures join the first one on its axis: min and max pooling give
+  // the range of every column, and all ranges are divided by the largest
+  // value of the first measure.
+  const range = cols.map((c) => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const i of rowsI)
+      if (weights[i] * isNumber[i][c] > 0.5) {
+        lo = Math.min(lo, values[i][c]);
+        hi = Math.max(hi, values[i][c]);
+      }
+    return lo === Infinity ? [0, 0] : [lo, hi];
+  });
+  const lo1 = over(first, range.map((x) => x[0]));
+  const hi1 = over(first, range.map((x) => x[1]));
+  const size = Math.max(Math.abs(lo1), Math.abs(hi1), 1e-12);
+  const together = cols.map(
+    (c) => relu(L.TOGETHER2, relu(L.TOGETHER1, [(hi1 - range[c][0]) / size, (range[c][1] - lo1) / size, measureW[c]]))[0],
+  );
+
   const headerLabels = cols.map((c) => Math.min(cells[0][c][OUT.digit] + cells[0][c][OUT.word], 1));
   const inputs = [
     over(dim, acts.map((a) => a.date)),
@@ -467,10 +498,11 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     over(facet1, rel("parent")),
     1 - facet2[n],
     over(dim, ordered),
-    over(measureW, col.map((x) => x.negative)), // share of negative cells, over the measures
+    over(together, col.map((x) => x.negative)), // share of negative cells, over the measures on the axis
     over(colour, ordered),
     (pHeader[0] * over(measureW, headerLabels)) / Math.max(measureTotal, 1),
     cloud,
+    together.reduce((a, b) => a + b, 0), // the measures that share the axis of the first
   ];
 
   // The measures in order, for the axes and the size of a scatter: each
@@ -487,6 +519,7 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     pHeader,
     pRoles: col.map((x) => x.p),
     measureW,
+    together,
     inputs,
     rough,
     dateOrder: col.map((x) => x.dateOrder),
