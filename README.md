@@ -805,6 +805,13 @@ next to its alternatives. The PNG files are committed, so a change in a
 chart shows in a diff. All 57 come out as expected. Every unit of the
 chart network fires in at least one of them.
 
+The suite accumulates. A table that came out wrong becomes a case: its
+file goes into `tests/visual/cases/`, and a line in `cases.tsv` says what
+the right answer is and why. `python/export.py` then carries it to the
+page as well, where the sample picker lists every case under its number
+and shows its trap above the data, so that the whole suite can be looked
+through in the browser, chart by chart and alternative by alternative.
+
 | Case | Trap |
 | --- | --- |
 | `monthly_revenue`, `revenue_by_region` | none: two plain cases |
@@ -875,6 +882,7 @@ chart network fires in at least one of them.
 | `src/pipeline.ts` | the plumbing: tokens to a Vega-Lite spec, the specs of the alternatives |
 | `src/useRecommendation.ts` | the React hooks: text in, a clean table out; a clean table in, charts out |
 | `src/App.tsx`, `src/Chart.tsx` | the page, and the fitting of a spec to its width |
+| `src/samples.json` | every visual case with its trap, for the sample picker of the page, written by `python/export.py` |
 | `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 57 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 

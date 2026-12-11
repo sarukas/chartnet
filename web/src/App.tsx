@@ -8,7 +8,8 @@ import { useRecommendation, useTextTable } from "./useRecommendation";
 const percent = (p: number) => `${Math.round(p * 100)}%`;
 
 export function App() {
-  const [text, setText] = useState(SAMPLES[0][1]);
+  const [text, setText] = useState(SAMPLES[0].text);
+  const [sample, setSample] = useState<number | null>(0); // the sample on show, until the text is edited
   const [open, setOpen] = useState(true);
   const [chosen, setChosen] = useState("recommended");
   const [info, setInfo] = useState(false);
@@ -43,27 +44,32 @@ export function App() {
           </button>
           <span className="quiet">{size}</span>
           <select
-            value=""
+            value={sample ?? ""}
             onChange={(e) => {
-              setText(SAMPLES[+e.target.value][1]);
+              setSample(+e.target.value);
+              setText(SAMPLES[+e.target.value].text);
               setChosen("recommended");
             }}
             aria-label="Load a sample table"
           >
             <option value="" disabled>
-              Load a sample…
+              Load a sample ({SAMPLES.length})…
             </option>
-            {SAMPLES.map(([name], i) => (
+            {SAMPLES.map(({ name }, i) => (
               <option key={name} value={i}>
-                {name}
+                {i + 1}. {name}
               </option>
             ))}
           </select>
         </header>
+        {sample !== null && <p className="why">{SAMPLES[sample].why}</p>}
         {open && (
           <textarea
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              setSample(null);
+            }}
             spellCheck={false}
             placeholder="Paste a table here: commas, semicolons or tabs, or JSON with one object per line"
             aria-label="Table data"

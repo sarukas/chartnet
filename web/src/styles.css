@@ -74,3 +74,4 @@ button { touch-action: manipulation; }
   .reading dt { margin-top: 6px; }
   .column { display: block; }
 }
+.why { margin: 2px 2px 8px; color: var(--quiet); font-size: 13px; }

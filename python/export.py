@@ -115,4 +115,11 @@ if __name__ == "__main__":
     (ROOT / "web/test/input.json").write_text(json.dumps(clean(dirty()), separators=(",", ":")))
     (ROOT / "web/src/net/weights.json").write_text(json.dumps(clean(weights()), separators=(",", ":")))
     (ROOT / "web/test/parity.json").write_text(json.dumps(clean(parity()), separators=(",", ":")))
-    print("wrote web/src/net/weights.json, web/test/parity.json and web/test/input.json")
+    # Every visual case is a sample of the page: the list grows with the suite.
+    cases = csv.DictReader(open(ROOT / "tests/visual/cases.tsv", encoding="utf-8"), delimiter="\t",
+                           quoting=csv.QUOTE_NONE)
+    samples = [{"name": c["case"].replace("_", " "), "why": c["why"],
+                "text": (ROOT / "tests/visual/cases" / f"{c['case']}.csv").read_text(encoding="utf-8-sig")}
+               for c in cases]
+    (ROOT / "web/src/samples.json").write_text(json.dumps(samples, ensure_ascii=False, separators=(",", ":")))
+    print("wrote web/src/net/weights.json, web/src/samples.json, web/test/parity.json and web/test/input.json")
