@@ -569,6 +569,7 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     (pHeader[0] * over(measureW, cols.map((c) => rateBit(grid[0][c])))) / Math.max(measureTotal, 1),
     square, // the dimension and the colour hold the same values
     orders, // powers of ten between the smallest and largest value
+    span.length ? span.filter((v) => v < 1).length / span.length : 0, // share of the first measure's values below 1
   ];
 
   // The measures in order, for the axes and the size of a scatter: each

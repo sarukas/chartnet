@@ -418,7 +418,7 @@ do in a table of exchange rates: the values of both columns in one line
 have as many distinct values as each column alone, counted by the
 equality attention. `orders` is the number of powers of ten between the
 smallest and the largest value of the first measure, and 0 if any value
-is not above zero.
+is not above zero. `below_one` is the share of its values below 1.
 
 ### Smoothness: curve or cloud
 
@@ -452,8 +452,8 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 24 inputs → 58 ReLU (ramps)
-→ 17 ReLU (decisions) → 12 ReLU (alternatives) → 58 logits. Each layer
+[`python/chart_net.py`](python/chart_net.py): 25 inputs → 62 ReLU (ramps)
+→ 17 ReLU (decisions) → 12 ReLU (alternatives) → 59 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
@@ -482,6 +482,7 @@ reads all the layers before it. All counts are raw counts.
 | `rates` | share of the measure columns whose name says the values do not add up (`avg`, `pct`, `rate`) |
 | `square` | the dimension and the colour hold the same set of values: a cross table |
 | `orders` | powers of ten between the smallest and the largest value of the first measure |
+| `below_one` | share of the values of the first measure that lie below 1 |
 
 - **Layer 1** has 22 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
   and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
@@ -533,7 +534,7 @@ them when it fills a slot, and the chart network trusts a filled slot.
 | `sort` | `none`, `ascending`, `-measure` |
 | `size` | `none`, `measure` |
 | `color.scale` | `categorical`, `ordinal` |
-| `measure.scale` | `sequential`, `diverging`, `log` |
+| `measure.scale` | `sequential`, `diverging`, `log`, `ratio` |
 | `measure.facet` | `none`, `row`, `column` |
 | `stack` | `stacked`, `grouped` |
 | `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid`, `alt.bars` | `no`, `yes` (one head each) |
@@ -575,14 +576,23 @@ A table of names against the same names, such as currencies against
 currencies or teams against teams, is a matrix, and bars cannot show it:
 49 bars in 7 groups say less than 49 cells. The mark is `rect`: the
 dimension on y, the colour column on x, both in the order of the table,
-and the measure as the colour of the cell. The bars stay available as an
-alternative.
+and the measure as the colour of the cell. Each cell also says its value,
+and the colours are kept light enough to read it. The bars stay
+available as an alternative.
 
 `measure.scale` picks the colours of a measure shown as colour, here and
-in the heatmap alternative: two hues that meet at zero if values lie on
-both sides of it, a log scale if the values span a factor of 100 or more,
-else a plain ramp. Cross rates from 0.005 to 200 would otherwise show one
-dark column and nothing else.
+in the heatmap alternative:
+
+| Token | When | Colours |
+| --- | --- | --- |
+| `diverging` | values on both sides of zero | two hues that meet at zero |
+| `ratio` | a factor of 100 or more between the values, and a good part of them on each side of 1 | a log scale with two hues that meet at 1 |
+| `log` | a factor of 100 or more, all on one side of 1 | a log scale of one hue |
+| `sequential` | otherwise | a plain ramp |
+
+Cross rates from 0.005 to 200 on a plain ramp show one dark column and
+nothing else. As ratios they show what the table is: the rate from A to B
+in one hue, its inverse from B to A in the other, and 1 on the diagonal.
 
 ### Scatter
 
@@ -789,7 +799,7 @@ columns themselves, so the types a database reports are not needed.
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order
-python3 python/chart_net.py        # 109 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 110 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
@@ -844,7 +854,7 @@ through in the browser, chart by chart and alternative by alternative.
 | `monthly_with_missing` | one `n/a` among the numbers must not turn the measure into text; the line breaks there |
 | `sparse_line` | a value between two gaps is drawn as a point |
 | `regions_gdp_stocks` | two kinds of growth in percent, named in a column: bars side by side, since rates do not add up; counts in brackets after the names are no order |
-| `fx_cross_matrix` | currencies against the same currencies: a heatmap on a log scale; a label column that repeats the rate is no second measure |
+| `fx_cross_matrix` | currencies against the same currencies: a heatmap with two hues that meet at a rate of 1, on a log scale; a label column that repeats the rate is no second measure |
 | `energy_cost_microseconds` | months as microseconds since 1970; three costs share a panel, the kilowatt-hours get their own |
 | `countries_two_scales` | income and life expectancy cannot share an axis: a panel of bars for each |
 | `regions_two_measures` | the colour is taken by the regions, so each measure gets a panel |
@@ -887,7 +897,7 @@ through in the browser, chart by chart and alternative by alternative.
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 24 inputs and 58 probabilities of the chart network, the tokens,
+slot, the 25 inputs and 59 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
 network. All 73 agree. Numbers may differ in the last digits, since the two languages

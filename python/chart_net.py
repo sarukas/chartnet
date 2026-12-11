@@ -70,6 +70,7 @@ INPUTS = [
     "rates",            # share of the measure columns whose name says the values do not add up (avg, pct, rate)
     "square",           # the dimension and the colour hold the same set of values: a cross table
     "orders",           # powers of ten between the smallest and the largest value of the first measure; 0 if any is not above zero
+    "below_one",        # share of the values of the first measure that lie below 1
 ]
 TOLERANCE = 0.005   # 1 repeat per 200 rows is not yet "values repeat"
 
@@ -109,6 +110,8 @@ L1.ramp("series_ordered", {"series_ordered": 1}, 0.5, 20.0)     # the colours ha
 L1.ramp("measures_ordered", {"measures_ordered": 1}, 0.5, 20.0)
 L1.ramp("square", {"square": 1}, 0.5, 20.0)
 L1.ramp("wide_range", {"orders": 1}, 2.0, 5.0)              # a factor of 100 or more: a linear colour would show one cell
+L1.ramp("some_below", {"below_one": 1}, 0.1, 20.0)          # ratios: a good part of the values on each side of 1
+L1.ramp("some_above", {"below_one": -1}, -0.9, 20.0)
 L1.ramp("rates", {"rates": 1}, 0.5, 20.0)                   # means, shares, rates: values that are no parts of a whole
 L1.ramp("negative", {"negative": 1}, 0.02, 25.0)            # any real share of values below zero
 # Conditions for the alternatives. These are slow ramps, so that the score
@@ -193,7 +196,7 @@ HEADS = [
     ("sort", ["none", "ascending", "-measure"]),
     ("size", ["none", "measure"]),
     ("color.scale", ["categorical", "ordinal"]),          # for names as colours
-    ("measure.scale", ["sequential", "diverging", "log"]),       # for the measure as colour, as in a heatmap
+    ("measure.scale", ["sequential", "diverging", "log", "ratio"]),       # for the measure as colour, as in a heatmap
     ("measure.facet", ["none", "row", "column"]),         # panels per measure, each with an axis of its own
     ("stack", ["stacked", "grouped"]),                    # bars of several colours: on top of each other, or side by side
     # Alternatives. Each is a head of its own, since several can hold at once;
@@ -264,6 +267,7 @@ ROWS_OUT = [
     ({}, 0),                                            # measure.scale = sequential
     (r("negative", 2 * G), -G),                         # measure.scale = diverging   values on both sides of zero
     (r("wide_range", 2 * G), -G),                       # measure.scale = log         values above zero over a wide range
+    (merge(r("wide_range", 2 * G), r("some_below", 2 * G), r("some_above", 2 * G)), -4.5 * G),   # measure.scale = ratio   a wide range on both sides of 1: two hues that meet at 1
     ({}, G / 2),                                        # measure.facet = none
     ({"panels": 2 * G, "rows_taken": -2 * G}, 0),       # measure.facet = row      down the page, if the rows are free
     (merge({"panels": 2 * G, "rows_taken": G, "facet2": -2 * G}, r("over4_measures", -2 * G)), -G),   # measure.facet = column   else side by side, up to 4
@@ -296,7 +300,7 @@ B_OUT = np.array([b for _, b in ROWS_OUT])
 
 
 def forward(x):
-    """Returns the 58 probabilities: a softmax within each head."""
+    """Returns the 59 probabilities: a softmax within each head."""
     a1 = L1(x)
     a2 = L2(a1)
     a3 = L3(np.concatenate([a1, a2]))
@@ -321,7 +325,7 @@ def decode(p):
 
 def features(kind, distinct, rows, series=0, keys=None, measures=1,
              facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
-             series_ordered=False, measures_ordered=False, together=None, groups=None, rates=False, square=False, orders=0.0):
+             series_ordered=False, measures_ordered=False, together=None, groups=None, rates=False, square=False, orders=0.0, below_one=0.0):
     """Inputs for a table described by counts, for the judging harness.
     series, facet1, facet2: distinct values of that column, 0 if there is none.
     keys: distinct (dimension, colour, facets) keys; the dimension's own if not given.
@@ -335,13 +339,13 @@ def features(kind, distinct, rows, series=0, keys=None, measures=1,
         distinct, rows - distinct, rows,
         series > 0, series, rows - keys, measures,
         facet1 > 0, facet1, nested, facet2 > 0, ordered, negative, series_ordered, measures_ordered, cloud,
-        together, groups, rates, square, orders,
+        together, groups, rates, square, orders, below_one,
     ], dtype=float)
 
 
 def reference(kind, distinct, rows, series=0, keys=None, measures=1,
               facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
-              series_ordered=False, measures_ordered=False, together=None, groups=None, rates=False, square=False, orders=0.0):
+              series_ordered=False, measures_ordered=False, together=None, groups=None, rates=False, square=False, orders=0.0, below_one=0.0):
     """The crisp rule the network was compiled from."""
     keys = distinct if keys is None else keys
     together = measures if together is None else together
@@ -386,7 +390,8 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
             "none" if one_per_mark else "mean", color, f1, f2, sort, "measure" if size else "none",
             "ordinal" if (series_ordered if series else measures_ordered and 2 <= together <= 10)
             else "categorical",
-            "diverging" if negative else "log" if orders >= 2 else "sequential", measure_facet,
+            "diverging" if negative else "sequential" if orders < 2 else "ratio" if 0.1 < below_one < 0.9 else "log",
+            measure_facet,
             "grouped" if rates or not one_per_mark else "stacked",
             *("yes" if ok else "no" for ok in (
                 not lone,                                                          # table
@@ -539,8 +544,10 @@ JUDGED = [
     ("market share of 5 brands, one row each", "categorical", 5, 5, B, "nominal", "none", "none",
      dict(rates=True), {"alt.pie": "no"}),
     ("7 currencies x 7 currencies, cross rates from 0.005 to 200", "categorical", 7, 49, "rect", "nominal", "none", "series",
-     dict(series=7, keys=49, square=True, orders=4.6, rates=True),
-     {"measure.scale": "log", "alt.heatmap": "no", "alt.bars": "yes", "alt.grid": "yes", "alt.dots": "no"}),
+     dict(series=7, keys=49, square=True, orders=4.6, rates=True, below_one=0.43),
+     {"measure.scale": "ratio", "alt.heatmap": "no", "alt.bars": "yes", "alt.grid": "yes", "alt.dots": "no"}),
+    ("6 cities x 6 cities, distances from 3 to 9000 km", "categorical", 6, 36, "rect", "nominal", "none", "series",
+     dict(series=6, keys=36, square=True, orders=3.5), {"measure.scale": "log"}),
     ("5 teams x 5 teams, goals scored against each other", "categorical", 5, 25, "rect", "nominal", "none", "series",
      dict(series=5, keys=25, square=True), {"measure.scale": "sequential", "alt.bars": "yes"}),
     ("4 regions x 4 products: not the same names", "categorical", 4, 16, B, "nominal", "none", "series",
@@ -631,7 +638,9 @@ def main():
                dict(measures=2, series=3), dict(measures=5, series=3), dict(measures=4, together=1, cloud=True),
                dict(rates=True), dict(rates=True, series=3), dict(rates=True, measures=3),
                dict(series=3, square=True), dict(series=3, square=True, measures=2), dict(series=3, square=True, negative=True),
-               dict(orders=3.0), dict(orders=3.0, series=3, square=True), dict(orders=1.0, series=3)]
+               dict(orders=3.0), dict(orders=3.0, series=3, square=True), dict(orders=1.0, series=3),
+               dict(orders=3.0, below_one=0.5), dict(orders=3.0, below_one=1.0), dict(orders=1.0, below_one=0.5),
+               dict(orders=3.0, below_one=0.5, series=3, square=True)]
     for f1, nested, f2, ordered in itertools.product((0, 3, 4, 5, 40), (False, True), (0, 3), (False, True)):
         splits.append(dict(facet1=f1, nested=nested and f1 > 0, facet2=f2 if f1 else 0, ordered=ordered,
                            series=3 if f2 else 0))

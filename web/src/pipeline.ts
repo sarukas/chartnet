@@ -300,7 +300,19 @@ export function fullSpec(r: Recommendation): Spec {
   if (r.mark === "rect") {
     // a cross table: the heatmap of its bars, both axes in the order of the table
     const spec = alternativeSpec(r, "heatmap");
-    spec.encoding.y.sort = null;
+    const enc = spec.encoding;
+    enc.y.sort = null;
+    // Each cell says its value; the colours are kept light enough to read it.
+    const { color: colour, ...rest } = enc;
+    spec.encoding = rest;
+    if (!colour.scale?.range) colour.scale = { ...colour.scale, range: ["#f7fbff", "#6baed6"] };
+    delete spec.mark;
+    spec.layer = [
+      { mark: "rect", encoding: { color: colour } },
+      { mark: { type: "text", fontSize: 10 }, encoding: { text: { field: "value", type: "quantitative", format: ".3~g" } } },
+    ];
+    spec.width = { step: 48 };
+    spec.height = { step: 26 };
     return { ...SCHEMA, ...spec };
   }
   if (r.mark === "point" && r.channel === "detail")
@@ -528,6 +540,8 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
     enc.color = { ...measure, type: "quantitative" };
     if (r.measureScale === "diverging") enc.color.scale = { scheme: "redblue", domainMid: 0 }; // two hues that meet at zero
     else if (r.measureScale === "log") enc.color.scale = { type: "log" }; // equal steps for equal factors
+    else if (r.measureScale === "ratio")
+      enc.color.scale = { type: "log", domainMid: 1, range: ["#f1a340", "#f7f7f7", "#998ec3"] }; // two hues that meet at 1
     if (spec.title && typeof spec.title === "object") {
       enc.color.title = spec.title.text; // the measure's name had moved to the title
       delete spec.title;

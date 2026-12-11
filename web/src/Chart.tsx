@@ -19,7 +19,7 @@ function panelsAcross(spec: Spec): number {
 function fitted(spec: Spec, narrow: boolean, panelWidth: number | null): Spec {
   const out: Spec = { ...spec };
   if (narrow) out.config = { ...spec.config, legend: { orient: "bottom", direction: "horizontal", columns: 3, ...spec.config?.legend } };
-  if (spec.layer) return out; // the table keeps its column step
+  if (spec.layer && spec.layer[0].mark !== "rect") return out; // the table keeps its column step; a matrix fills the width
   if (panelWidth !== null) out.width = panelWidth;
   else out.width = "container";
   return out;

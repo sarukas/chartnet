@@ -63,13 +63,13 @@ def main():
             print(f"       {c['why']}")
 
         panel = {k: v for k, v in spec.items() if k not in ("$schema", "config")}
-        if panel["mark"] == "text":
+        if panel.get("mark") == "text":
             panel["mark"] = {"type": "text", "fontSize": 30}
         tag = "" if verdict == "ok" else f"  [{verdict.split()[0]}]"
         enc = panel.get("encoding", {})
         if "row" in enc or "column" in enc:        # small panels, so the sheet stays a sheet
             size = dict(width=60 if "column" in enc else 220,
-                        height=28 if panel["mark"] == "line" else {"step": 10})
+                        height=28 if panel.get("mark") == "line" else {"step": 10})
         else:
             size = dict(width=220, height=140)
         # The sheet puts its own title on the panel; keep a measure title as a last line.

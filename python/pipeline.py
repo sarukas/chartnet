@@ -246,7 +246,17 @@ def full_spec(r):
     first = r["measures"][0]
     if r["mark"] == "rect":                      # a cross table: the heatmap of its bars, both axes in the order of the table
         spec = alternative_spec(r, "heatmap")
-        spec["encoding"]["y"]["sort"] = None
+        enc = spec["encoding"]
+        enc["y"]["sort"] = None
+        # Each cell says its value; the colours are kept light enough to read it.
+        colour = enc.pop("color")
+        if "range" not in colour.get("scale", {}):
+            colour.setdefault("scale", {})["range"] = ["#f7fbff", "#6baed6"]
+        del spec["mark"]
+        spec["layer"] = [{"mark": "rect", "encoding": {"color": colour}},
+                         {"mark": {"type": "text", "fontSize": 10},
+                          "encoding": {"text": {"field": "value", "type": "quantitative", "format": ".3~g"}}}]
+        spec["width"], spec["height"] = {"step": 48}, {"step": 26}
         return {**schema, **spec}
     if r["mark"] == "point" and r["channel"] == "detail":
         return {**schema, **scatter_spec(r, *r["scatter_measures"][:3 if r["size"] == "measure" else 2], label=di)}
@@ -446,6 +456,8 @@ def alternative_spec(r, name):
             enc["color"]["scale"] = {"scheme": "redblue", "domainMid": 0}
         elif r["measure_scale"] == "log":                        # values over a wide range: equal steps for equal factors
             enc["color"]["scale"] = {"type": "log"}
+        elif r["measure_scale"] == "ratio":                      # a log scale with two hues that meet at 1
+            enc["color"]["scale"] = {"type": "log", "domainMid": 1, "range": ["#f1a340", "#f7f7f7", "#998ec3"]}
         if isinstance(spec.get("title"), dict):                  # the measure's name had moved to the title
             enc["color"]["title"] = spec.pop("title")["text"]
         if d == "x":

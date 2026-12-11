@@ -812,6 +812,7 @@ def read(grid, cells, fp):
     # How many powers of ten the first measure spans, if all its values are above zero.
     span = (values @ first[:n])[both_first := weights * (is_number @ first[:n]) > 0.5]
     orders = float(np.log10(span.max() / span.min())) if len(span) and span.min() > 0 else 0.0
+    below_one = float((span < 1).mean()) if len(span) else 0.0
 
     groups = axis_groups(values, weights[:, None] * is_number, measure_w)
     together = max((g.sum() for g in groups), default=0.0)
@@ -834,6 +835,7 @@ def read(grid, cells, fp):
         p_header[0] * (measure_w @ np.array([rate_bit(t) for t in grid[0]])) / max(measure_w.sum(), 1.0),
         square,                                            # the dimension and the colour hold the same values
         orders,                                            # powers of ten between the smallest and largest value
+        below_one,                                         # share of the first measure's values below 1
     ])
     # The measures in order, for the axes and the size of a scatter: each
     # attention is pushed off the columns the ones before it took.
