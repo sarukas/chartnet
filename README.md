@@ -599,13 +599,22 @@ npm run dev            # the page, on localhost
 npm run build          # a static page in web/dist
 ```
 
-The page has two parts. **Data**, on top, is a text field that folds away:
-paste comma separated text, or cells copied from a sheet. **Output**,
-below, scrolls: the recommended chart, and above it a `‹ ›` toggle that
-steps through the workable alternatives, each with the network's score
-(the arrow keys do the same). A choice of alternative is kept while the
-data changes, for as long as the network still calls it workable. A fold
-under the chart shows how the networks read the table.
+The page has two parts and works on a phone as on a desk. **Data**, on
+top, is a text field that folds away: paste comma separated text, or cells
+copied from a sheet. **Output**, below, scrolls. A bar above the chart
+holds a `‹ ›` toggle that steps through the recommended chart and its
+workable alternatives, each with the network's score (the arrow keys do
+the same), and an **i** button that shows how the networks read the
+table: orientation, header, the role of every column, the slots, and the
+alternatives that were not offered. A choice of alternative is kept while
+the data changes, for as long as the network still calls it workable.
+
+The chart takes the full width of the page. The networks decide what the
+chart is, and the page only fits it: a single view follows the width of
+its container, panels share the width between them, and on a narrow
+screen the legend moves below the chart. Panels side by side do not
+shrink below 90 pixels and the table keeps its column width; those two
+scroll sideways inside the chart's card instead.
 
 There is no button: the page is a function of the data. The hook
 `useRecommendation(grid)` in [`web/src/useRecommendation.ts`](web/src/useRecommendation.ts)
@@ -694,7 +703,7 @@ chart network fires in at least one of them.
 | `src/net/typeNet.ts`, `src/net/chartNet.ts` | the forward passes: the same operations in the same order as the Python files, with no weight of their own |
 | `src/pipeline.ts` | the plumbing: text to a rectangle, tokens to a Vega-Lite spec, the specs of the alternatives |
 | `src/useRecommendation.ts` | the React hook: a rectangle of text in, charts out |
-| `src/App.tsx`, `src/Chart.tsx` | the page |
+| `src/App.tsx`, `src/Chart.tsx` | the page, and the fitting of a spec to its width |
 | `test/parity.json` | what Python decides and draws for each of the 46 visual cases, written by `python/export.py` |
 | `test/parity.test.ts` | runs the TypeScript networks on the same 46 tables and compares |
 

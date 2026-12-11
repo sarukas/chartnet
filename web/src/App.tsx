@@ -10,6 +10,7 @@ export function App() {
   const [text, setText] = useState(SAMPLES[0][1]);
   const [open, setOpen] = useState(true);
   const [chosen, setChosen] = useState("recommended");
+  const [info, setInfo] = useState(false);
   const grid = useTextGrid(text);
   const result = useRecommendation(grid);
 
@@ -88,20 +89,18 @@ export function App() {
               <button onClick={() => step(1)} disabled={charts.length < 2} aria-label="Next chart">
                 ›
               </button>
-              <div className="dots">
-                {charts.map((c, i) => (
-                  <button
-                    key={c.name}
-                    className={i === index ? "dot on" : "dot"}
-                    onClick={() => setChosen(c.name)}
-                    title={c.score === null ? `${c.label} (recommended)` : `${c.label} ${percent(c.score)}`}
-                    aria-label={c.label}
-                  />
-                ))}
-              </div>
+              <button
+                className={info ? "info on" : "info"}
+                onClick={() => setInfo(!info)}
+                aria-expanded={info}
+                aria-label="How the networks read this table"
+                title="How the networks read this table"
+              >
+                i
+              </button>
             </nav>
+            {info && <Reading r={result.recommendation} ms={result.ms} />}
             <Chart spec={chart.spec} />
-            <Reading r={result.recommendation} ms={result.ms} />
           </>
         )}
       </section>
@@ -114,8 +113,7 @@ function Reading({ r, ms }: { r: Recommendation; ms: number }) {
   const pick = (i: number | null) => (i === null ? "none" : r.names[i]);
   const top = (p: number[]) => percent(Math.max(...p));
   return (
-    <details className="reading">
-      <summary>How the networks read this table</summary>
+    <section className="reading" aria-label="How the networks read this table">
       <dl>
         <dt>Table</dt>
         <dd>
@@ -145,6 +143,6 @@ function Reading({ r, ms }: { r: Recommendation; ms: number }) {
         <dt>Time</dt>
         <dd>{ms.toFixed(0)} ms for both networks and every spec</dd>
       </dl>
-    </details>
+    </section>
   );
 }
