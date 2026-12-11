@@ -1,18 +1,30 @@
-case	mark	channel	type	aggregate	color	status	why
-monthly_revenue	line	x	temporal	none	none	pass	baseline: a time series of 12 months
-revenue_by_region	bar	y	nominal	none	none	pass	baseline: one result split by 5 categories
-dose_response_shuffled	line	x	quantitative	none	none	pass	rows are in random order; the line must follow the dose, not the file
-store_ids	line	x	quantitative	none	none	pass	numbers that may be identifiers or a scale: the type is unclear, so a line is accepted
-year_totals	bar	y	ordinal	none	none	pass	years parse as numbers and as dates; three of them are a comparison, not a series
-ratings_raw	bar	y	ordinal	mean	none	pass	numeric dimension with 5 values over 80 raw rows in random order
-quarterly_signups	line	x	temporal	none	none	pass	"Q1 2024" is a date that Vega cannot parse unless it is normalised
-age_bands	bar	y	nominal	none	none	pass	labels made of digits and dashes, quoted "1,204" numbers, a blank row, brackets in a header
-daily_readings	line	x	temporal	mean	none	pass	4 readings per day, D.M.YYYY dates, a dot in a header
-customer_ages	line	x	quantitative	mean	none	pass	53 ages over 600 raw rows in random order: only the means form a curve
-revenue_by_month_region_long	line	x	temporal	none	series	pass	long format: 12 months x 4 regions, one row per pair; each region is its own line
-revenue_by_month_region_wide	line	x	temporal	none	measures	pass	wide format: one column per region; each column is its own line
-invoices_by_month_region	line	x	temporal	mean	series	pass	several invoices per month and region, shuffled: one averaged line per region
-revenue_by_region_product	bar	y	nominal	none	series	pass	a snapshot with a second dimension: bars split by product
-orders_log	line	x	temporal	mean	none	pass	the text column is an identifier with one value per row, not a series
-monthly_with_quarter_label	line	x	temporal	none	none	pass	a label column on unique dates: colouring by it would cut the line into pieces
-revenue_by_month_12_countries	line	x	temporal	mean	none	pass	12 series are too many colours: the network falls back to one averaged line
+case	orientation	header	roles	chart	status	why
+monthly_revenue	tall	header	date,measure	line/x/temporal/none/none	pass	baseline: a time series of 12 months
+revenue_by_region	tall	header	dimension,measure	bar/y/nominal/none/none	pass	baseline: one result split by 5 categories
+dose_response_shuffled	tall	header	dimension,measure	line/x/quantitative/none/none	pass	rows are in random order; the line must follow the dose, not the file
+store_ids	tall	header	dimension,measure	line/x/quantitative/none/none	pass	numbers that may be identifiers or a scale: the type is unclear, so a line is accepted
+year_totals	tall	header	date,measure	bar/y/ordinal/none/none	pass	years parse as numbers and as dates; three of them are a comparison, not a series
+ratings_raw	tall	header	dimension,measure	bar/y/ordinal/mean/none	pass	numeric dimension with 5 values over 80 raw rows in random order
+quarterly_signups	tall	header	date,measure	line/x/temporal/none/none	pass	"Q1 2024" is a date that Vega cannot parse unless it is normalised
+age_bands	tall	header	dimension,measure	bar/y/nominal/none/none	pass	labels made of digits and dashes, quoted "1,204" numbers, a blank row, brackets in a header
+daily_readings	tall	header	date,measure	line/x/temporal/mean/none	pass	4 readings per day, D.M.YYYY dates, a dot in a header
+customer_ages	tall	header	dimension,measure	line/x/quantitative/mean/none	pass	53 ages over 600 raw rows in random order: only the means form a curve
+revenue_by_month_region_long	tall	header	date,dimension,measure	line/x/temporal/none/series	pass	long format: 12 months x 4 regions, one row per pair; each region is its own line
+revenue_by_month_region_wide	tall	header	date,measure,measure,measure,measure	line/x/temporal/none/measures	pass	wide format: one column per region; each column is its own line
+invoices_by_month_region	tall	header	date,dimension,measure	line/x/temporal/mean/series	pass	several invoices per month and region, shuffled: one averaged line per region
+revenue_by_region_product	tall	header	dimension,dimension,measure	bar/y/nominal/none/series	pass	a snapshot with a second dimension: bars split by product
+orders_log	tall	header	date,dimension,measure	line/x/temporal/mean/none	pass	the text column is an identifier with one value per row, not a series
+monthly_with_quarter_label	tall	header	date,dimension,measure	line/x/temporal/none/none	pass	a label column on unique dates: colouring by it would cut the line into pieces
+revenue_by_month_12_countries	tall	header	date,geo,measure	line/x/temporal/mean/none	pass	12 series are too many colours: the network falls back to one averaged line
+single_number_bare	tall	no header	measure	text/none	pass	one cell: it is data, not a header, and there is nothing to split it by
+single_number_header	tall	header	measure	text/none	pass	a name over one number
+label_and_number	tall	header	dimension,measure	text/none	pass	a dimension with a single value does not make a bar chart
+transposed_monthly	wide	header	date,measure	line/x/temporal/none/none	pass	records in columns: 2 rows of 13 cells
+transposed_regions_headerless	wide	no header	dimension,measure	bar/y/nominal/none/none	pass	records in columns and no names at all
+pivot_regions_by_month	wide	header	date,measure,measure,measure,measure,measure	line/x/temporal/none/measures	pass	a pivot: months along the header, one row per region; read as it lies it has 12 measures and no time axis
+years_in_header	wide	header	date,measure,measure,measure,measure,measure	bar/y/ordinal/none/measures	pass	years as column names: numbers over numbers, but a header all the same
+headerless_monthly	tall	no header	date,measure	line/x/temporal/none/none	pass	no header: the first row is a date over dates and a number over numbers
+measure_first	tall	header	measure,date	line/x/temporal/none/none	pass	the dimension is the second column: roles must come from the values, not the position
+response_then_dose	tall	header	measure,dimension	line/x/quantitative/none/none	pass	two numeric columns, the dimension second and shuffled: only the even spacing of the doses tells them apart
+population_by_country	tall	header	geo,measure	bar/y/nominal/none/none	pass	country names: the geo role, drawn as a dimension
+monthly_with_missing	tall	header	date,measure	line/x/temporal/none/none	pass	one n/a among the numbers must not turn the measure into text

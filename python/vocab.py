@@ -1,0 +1,54 @@
+"""The lexicon of the type network.
+
+These lists become the rows of two embedding tables in type_net.py: a
+word table (months and quarters) and a cell table (places). A word or a
+cell that is not listed has an all-zero embedding.
+"""
+
+MONTHS = """jan feb mar apr may jun jul aug sep sept oct nov dec january february march april
+june july august september october november december""".split()
+
+QUARTERS = "q1 q2 q3 q4".split()
+
+COUNTRIES = [c.strip() for c in """
+afghanistan, albania, algeria, andorra, angola, argentina, armenia, australia, austria,
+azerbaijan, bahamas, bahrain, bangladesh, barbados, belarus, belgium, belize, benin, bhutan,
+bolivia, bosnia and herzegovina, botswana, brazil, brunei, bulgaria, burkina faso, burundi,
+cambodia, cameroon, canada, cape verde, central african republic, chad, chile, china, colombia,
+comoros, congo, costa rica, croatia, cuba, cyprus, czech republic, czechia, denmark, djibouti,
+dominica, dominican republic, ecuador, egypt, el salvador, equatorial guinea, eritrea, estonia,
+eswatini, ethiopia, fiji, finland, france, gabon, gambia, georgia, germany, ghana, greece,
+grenada, guatemala, guinea, guinea-bissau, guyana, haiti, honduras, hong kong, hungary, iceland,
+india, indonesia, iran, iraq, ireland, israel, italy, ivory coast, jamaica, japan, jordan,
+kazakhstan, kenya, kiribati, kosovo, kuwait, kyrgyzstan, laos, latvia, lebanon, lesotho,
+liberia, libya, liechtenstein, lithuania, luxembourg, madagascar, malawi, malaysia, maldives,
+mali, malta, mauritania, mauritius, mexico, moldova, monaco, mongolia, montenegro, morocco,
+mozambique, myanmar, namibia, nepal, netherlands, new zealand, nicaragua, niger, nigeria,
+north korea, north macedonia, norway, oman, pakistan, palestine, panama, papua new guinea,
+paraguay, peru, philippines, poland, portugal, puerto rico, qatar, romania, russia, rwanda,
+saudi arabia, senegal, serbia, seychelles, sierra leone, singapore, slovakia, slovenia,
+somalia, south africa, south korea, south sudan, spain, sri lanka, sudan, suriname, sweden,
+switzerland, syria, taiwan, tajikistan, tanzania, thailand, togo, tonga, trinidad and tobago,
+tunisia, turkey, turkmenistan, uganda, ukraine, united arab emirates, uae, united kingdom, uk,
+great britain, united states, united states of america, usa, uruguay, uzbekistan, vanuatu,
+venezuela, vietnam, yemen, zambia, zimbabwe
+""".split(",")]
+
+ISO2 = """ad ae af ag al am ao ar at au az ba bb bd be bf bg bh bi bj bn bo br bs bt bw by bz
+ca cd cf cg ch ci cl cm cn co cr cu cv cy cz de dj dk dm do dz ec ee eg er es et fi fj fr ga
+gb gd ge gh gm gn gq gr gt gw gy hk hn hr ht hu id ie il in iq ir is it jm jo jp ke kg kh ki
+km kp kr kw kz la lb li lk lr ls lt lu lv ly ma mc md me mg mk ml mm mn mr mt mu mv mw mx my
+mz na ne ng ni nl no np nz om pa pe pg ph pk pl pr ps pt py qa ro rs ru rw sa sc sd se sg si
+sk sl sn so sr ss sv sy sz td tg th tj tm tn to tr tt tw tz ua ug us uy uz ve vn vu ye za zm
+zw""".split()
+
+US_STATES = [c.strip() for c in """
+alabama, alaska, arizona, arkansas, california, colorado, connecticut, delaware, florida,
+hawaii, idaho, illinois, indiana, iowa, kansas, kentucky, louisiana, maine, maryland,
+massachusetts, michigan, minnesota, mississippi, missouri, montana, nebraska, nevada,
+new hampshire, new jersey, new mexico, new york, north carolina, north dakota, ohio, oklahoma,
+oregon, pennsylvania, rhode island, south carolina, south dakota, tennessee, texas, utah,
+vermont, virginia, washington, west virginia, wisconsin, wyoming
+""".split(",")]
+
+PLACES = COUNTRIES + ISO2 + US_STATES
