@@ -40,3 +40,8 @@ price_rating_units	tall	header	measure,measure,measure	point/x/quantitative/none
 irregular_smooth_curve	tall	header	measure,measure	line/x/quantitative/mean/none/none/none/-	dots,table	pass	x is irregular and shuffled, but the measure follows it smoothly: still a line
 spend_by_month_age_band	tall	header	date,dimension,measure	line/x/temporal/none/series ordinal/none/none/-	dots,area,heatmap,table	pass	the colour column holds age bands, which have an order: one hue from light to dark, not six hues
 profit_by_month_unit	tall	header	date,dimension,measure	line/x/temporal/none/series/none/none/-	dots,heatmap,table	pass	profit that goes below zero: no stacked area, and the heatmap gets two hues that meet at zero
+dose_by_compound	tall	header	dimension,dimension,measure	line/x/quantitative/none/series/none/none/-	dots,area,heatmap,columns,table	pass	a curve over a number, one per compound: a line with colour, and a stacked area is offered
+product_region_segment	tall	header	dimension,dimension,dimension,measure	bar/y/nominal/none/series/column/none/-measure	dots,heatmap,table	pass	bars with a colour and one small crossed facet: the panels stand side by side
+regions_by_quarter_columns	tall	header	dimension,measure,measure,measure,measure	bar/y/nominal/none/measures ordinal/none/none/-measure	dots,heatmap,table	pass	measure columns named Q1 to Q4: the colours get one hue from light to dark
+one_label_many_rows	tall	header	dimension,measure	text/mean	none	pass	one label over 40 rows: a single averaged number
+profit_two_units_wide	tall	header	date,measure,measure	line/x/temporal/none/measures/none/none/-	dots,heatmap,scatter,table	pass	two profit columns, one below zero: no stacked columns or area

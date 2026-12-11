@@ -29,15 +29,10 @@ MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", 
 
 
 # ---- formatting values for Vega (after the networks have decided) --------
-def parse_number(s):
-    try:
-        v = float(s.replace(",", "").replace("_", "").strip("%$€£ "))
-    except ValueError:
-        return None
-    return v if v == v and abs(v) != float("inf") else None
+parse_number = type_net.number_value     # the network's own reader: one reading of every number
 
 
-def to_iso(s):
+def to_iso(s, day_first=None):
     """Rewrites a date as ISO local time, which is what Vega reads. The
     network has already decided that the column holds dates; this only
     changes the spelling. Returns None for a spelling it does not know."""
@@ -70,9 +65,9 @@ def to_iso(s):
                 mo, d = month(b), num(a, 31)
             elif month(a):
                 mo, d = month(a), num(b, 31)
-            elif "/" in s and num(a, 12):      # 3/5/2024 is month first
+            elif not day_first and num(a, 12):     # the network read the column as month first
                 mo, d = num(a, 12), num(b, 31)
-            else:                              # 05.03.2024, 25/3/2024
+            else:                                  # day first; also where the first part is no month
                 mo, d = num(b, 12), num(a, 31)
     return f"{y:04d}-{mo:02d}-{d:02d}T{time}" if y and mo and d else None
 
@@ -98,8 +93,9 @@ def recommend(grid):
     # and turned; the chart network runs on each reading, and the two
     # answers are mixed by the orientation probabilities.
     p_orientation, readings = type_net.forward(grid)
-    per_reading = [chart_net.forward(rd["inputs"]) for rd in readings]
-    probs = p_orientation[0] * per_reading[0] + p_orientation[1] * per_reading[1]
+    made = [k for k in (0, 1) if readings[k] is not None]
+    probs = sum(p_orientation[k] * chart_net.forward(readings[k]["inputs"]) for k in made) \
+        / sum(p_orientation[k] for k in made)
     mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, color_scale, measure_scale, *_ = \
         chart_net.decode(probs)
     # The score of each alternative is the probability of yes in its head.
@@ -126,6 +122,8 @@ def recommend(grid):
                 di=pointed(rd["dim"]), si=pointed(rd["colour"]),
                 f1=pointed(rd["facet1"]), f2=pointed(rd["facet2"]),
                 measures=[c for c in range(n) if rd["measure_w"][c] > 0.5],
+                scatter_measures=[pointed(a) for a in rd["measure_slots"] if pointed(a) is not None],
+                day_first=[bool(p[1] > 0.5) for p in rd["date_order"]],
                 inputs=rd["inputs"], probs=probs,
                 mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color,
                 facet1=facet1, facet2=facet2, sort=sort, size=size, alt_scores=alt_scores,
@@ -207,9 +205,9 @@ def full_spec(r):
     schema = {"$schema": "https://vega.github.io/schema/vega-lite/v5.json"}
     first = r["measures"][0]
     if r["mark"] == "point" and r["channel"] == "detail":
-        return {**schema, **scatter_spec(r, *r["measures"][:3 if r["size"] == "measure" else 2], label=di)}
+        return {**schema, **scatter_spec(r, *r["scatter_measures"][:3 if r["size"] == "measure" else 2], label=di)}
     if r["mark"] == "point" and r["size"] == "measure":
-        return {**schema, **scatter_spec(r, di, *r["measures"][:2])}
+        return {**schema, **scatter_spec(r, di, *r["scatter_measures"][:2])}
     spec = fragment(r)
 
     if r["mark"] == "text":
@@ -236,7 +234,7 @@ def full_spec(r):
     for row in r["grid"]:
         dv = row[di]
         if r["type"] == "temporal":
-            dv = to_iso(dv)
+            dv = to_iso(dv, r["day_first"][di])
         elif r["roles"][di] == "measure" or parse_number(dv) is not None and r["type"] != "nominal":
             dv = parse_number(dv)
         if dv is None or dv == "":
@@ -354,7 +352,7 @@ def alternative_spec(r, name):
     if name == "table":
         return table_spec(r)
     if name in ("scatter", "bubble"):            # the measures against each other; the dimension labels the points
-        return scatter_spec(r, *r["measures"][:3 if name == "bubble" else 2], label=r["di"])
+        return scatter_spec(r, *r["scatter_measures"][:3 if name == "bubble" else 2], label=r["di"])
     spec = {k: v for k, v in full_spec(r).items() if k != "$schema"}
     enc = spec["encoding"]
     faceted = "row" in enc or "column" in enc

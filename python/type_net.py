@@ -25,7 +25,9 @@ turns characters into indices, and it looks a cell up in the place table.
 Number values, the spacing of a column and the smoothness of a measure
 come from a recurrent number reader and a neighbour attention.
 
-Run this file to judge the cell encoder and the column roles.
+Run this file to judge the cell encoder, the column roles, the distinct
+count, the number reader, spacing, smoothness, the place memory and the
+date order.
 """
 import numpy as np
 
@@ -87,17 +89,24 @@ for a, b in (("one", "nine"), ("two", "zero")):
 conv_filter("late_sign", {1: DIGIT, 2: {"dash": 1, "plus": 1}}, -1)
 # a minus that opens a number: -12, but not 18-24 or 2024-03
 conv_filter("lead_minus", {0: NO_ALNUM, 1: {"dash": 1}, 2: DIGIT}, -1)
+# Which part of 3/5/2024 is the day? A part above 12 cannot be a month. Two
+# digits worth 13 or more, as the first part of the cell or as the second.
+START = {c: -200 for c in CHANNELS[:10]}           # nothing before: the padding has no class
+TENS, UNITS, MUST, SEP = {"value": 10, "digit": 200}, {"value": 1, "digit": 200}, {"digit": 200}, \
+    {"slash": 200, "dot": 200, "dash": 200}
+NO_MORE = {"digit": -200}
+conv_filter("first_big", {0: START, 1: TENS, 2: UNITS, 3: NO_MORE}, -412)
+conv_filter("second_big", {0: START, 1: MUST, 2: SEP, 3: TENS, 4: UNITS, 5: NO_MORE}, -812)
+conv_filter("second_big", {0: START, 1: MUST, 2: MUST, 3: SEP, 4: TENS, 5: UNITS, 6: NO_MORE}, -1012)
 # one filter per month and quarter word, as a whole word:  mar  march  q1
 for word in vocab.MONTHS + vocab.QUARTERS:
     taps = {i + 1: {DIGIT_NAMES.get(ch, ch): 1} for i, ch in enumerate(word)}
     taps[0], taps[len(word) + 1] = NO_ALNUM, NO_ALNUM
     conv_filter("period_word", taps, -(len(word) - 1))
 FILTERS, FILTER_BIAS = np.array(FILTERS), np.array(FILTER_BIAS)
-CONV_OUT = ["groups", "years", "late_sign", "period_word", "lead_minus"]
+CONV_OUT = ["groups", "years", "late_sign", "period_word", "lead_minus", "first_big", "second_big"]
 CONV_POOL = np.array([[out == name for out in FILTER_OUT] for name in CONV_OUT], dtype=float)
 
-# Cell embedding: a row per place in the lexicon, zero for everything else.
-PLACES = set(vocab.PLACES)
 
 # Fingerprint: a vector that is the same for the same text and, in practice,
 # different for different text. Each character adds the product of a random
@@ -107,6 +116,31 @@ FP_DIM, FP_POSITIONS = 16, 64
 _rng = np.random.default_rng(2026)
 FP_CHAR = _rng.standard_normal((256, FP_DIM))
 FP_POS = _rng.standard_normal((FP_POSITIONS, FP_DIM))
+
+# A second fingerprint that does not see case: it uses the row of the small
+# letter for a capital. "FRANCE" and "France" get the same one.
+FOLD = np.array([ord(chr(c).lower()) if c < 128 else c for c in range(256)])
+
+
+def fingerprint(text, fold=False):
+    fp = np.zeros(FP_DIM)
+    for t, c in enumerate(text):
+        code = ord(c) if ord(c) < 128 else 128 + ord(c) % 128
+        fp += FP_CHAR[FOLD[code] if fold else code] * FP_POS[t % FP_POSITIONS]
+    return fp
+
+
+# Place memory: the folded fingerprint of every country, country code and
+# US state. A cell attends to it with the equality score that counts
+# distinct values: relu(1 - squared distance), 1 for the same text and 0
+# for any other. The sum is the place bit.
+PLACE_MEMORY = np.array([fingerprint(p, fold=True) for p in sorted(set(vocab.PLACES))])
+
+
+def place_bit(text):
+    d2 = ((PLACE_MEMORY - fingerprint(text, fold=True)) ** 2).sum(axis=1)
+    return float(np.maximum(1 - d2, 0).sum())
+
 
 # What the cell MLP reads: the pooled channels, the pooled filters, the place bit.
 POOLED = CHANNELS[:10] + CONV_OUT + ["place"]
@@ -138,6 +172,8 @@ C1.at_least("year", {"years": 1}, 1)
 C1.at_least("period_word", {"period_word": 1}, 1)
 C1.at_least("place", {"place": 1}, 1)
 C1.at_least("lead_minus", {"lead_minus": 1}, 1)
+C1.at_least("first_big", {"first_big": 1}, 1)
+C1.at_least("second_big", {"second_big": 1}, 1)
 C1.freeze()
 
 C2 = Layer(C1.names)                               # layer 2: AND gates
@@ -158,42 +194,51 @@ C2.unit("geo", r("place"))
 C2.unit("digit", r("digit"))                       # a label with a digit or a month in it
 C2.unit("word", r("period_word"))                  # carries an order of its own: 18-24, Jan
 C2.unit("minus", r("lead_minus"))
+C2.unit("day_first", r("first_big"))               # 25/3/2024: the first part is no month
+C2.unit("month_first", r("second_big"))            # 3/25/2024
+C2.unit("slashed", r("slashes2"))
 C2.freeze()
 
 C3 = Layer(C2.names)                               # layer 3: OR of the dates, clamped to 1
-for name in ["nonempty", "number", "year", "geo", "digit", "word"]:
+for name in ["nonempty", "number", "year", "geo", "digit", "word", "day_first", "month_first", "slashed"]:
     C3.unit(name, {name: 1})
 C3.unit("negative", {"number": 1, "minus": 1}, -1)  # a number below zero: no slice of a pie
 C3.unit("date+", {"date_a": 1, "date_b": 1, "date_c": 1})
 C3.unit("date-", {"date_a": 1, "date_b": 1, "date_c": 1}, -1)
 C3.freeze()
-CELL_OUT = ["nonempty", "number", "date", "year", "geo", "digit", "word", "negative"]
+CELL_OUT = ["nonempty", "number", "date", "year", "geo", "digit", "word", "negative",
+            "day_first", "month_first", "slashed"]
 C4 = read_out(C3, [{"nonempty": 1}, {"number": 1}, r("date"), {"year": 1}, {"geo": 1},
-                   {"digit": 1}, {"word": 1}, {"negative": 1}])     # layer 4: linear
+                   {"digit": 1}, {"word": 1}, {"negative": 1},
+                   {"day_first": 1}, {"month_first": 1}, {"slashed": 1}])     # layer 4: linear
 
 
 def encode_cell(text):
     """Runs the cell encoder on one cell.
-    Returns the 8 values of CELL_OUT and the fingerprint."""
+    Returns the 11 values of CELL_OUT and the fingerprint."""
     text = text.strip()
     codes = [ord(c) if ord(c) < 128 else 0 for c in text]
     x = np.zeros((len(codes) + TAPS, len(CHANNELS)))          # zero padding: 1 before, 10 after
     x[1:1 + len(codes)] = CHAR_EMB[codes]
-    conv = np.zeros(len(FILTERS))
-    for t in range(len(codes)):
-        conv += np.maximum(np.tensordot(FILTERS, x[t:t + TAPS], axes=([1, 2], [0, 1])) + FILTER_BIAS, 0)
-    place = float(" ".join(text.lower().split()) in PLACES)
-    pooled = np.concatenate([x.sum(axis=0)[:10], CONV_POOL @ conv, [place]])
-    fp = np.zeros(FP_DIM)
-    for t, c in enumerate(text):
-        fp += FP_CHAR[ord(c) if ord(c) < 128 else 128 + ord(c) % 128] * FP_POS[t % FP_POSITIONS]
-    return C4 @ C3(C2(C1(pooled))), fp
+    if codes:                                                 # every window of the cell at once
+        windows = np.stack([x[t:t + TAPS] for t in range(len(codes))])
+        conv = np.maximum(np.tensordot(windows, FILTERS, axes=([1, 2], [1, 2])) + FILTER_BIAS, 0).sum(axis=0)
+    else:
+        conv = np.zeros(len(FILTERS))
+    pooled = np.concatenate([x.sum(axis=0)[:10], CONV_POOL @ conv, [place_bit(text)]])
+    return C4 @ C3(C2(C1(pooled))), fingerprint(text)
 
 
 def encode(grid):
-    """Encodes a rectangle of text. Returns cell vectors [rows, columns, 8]
-    and fingerprints [rows, columns, FP_DIM]."""
-    out = [[encode_cell(t) for t in row] for row in grid]
+    """Encodes a rectangle of text. Returns cell vectors [rows, columns, 11]
+    and fingerprints [rows, columns, FP_DIM]. A text that occurs again is
+    not encoded again."""
+    done = {}
+    for row in grid:
+        for t in row:
+            if t not in done:
+                done[t] = encode_cell(t)
+    out = [[done[t] for t in row] for row in grid]
     return (np.array([[c[0] for c in row] for row in out]),
             np.array([[c[1] for c in row] for row in out]))
 
@@ -201,9 +246,9 @@ def encode(grid):
 def pool(cells, weights=None):
     """Weighted mean of the cell vectors of a line. The weight of a cell is
     its nonempty value, times `weights` if given.
-    Returns (total weight, fractions number/date/year/geo/digit/word/negative)."""
+    Returns (total weight, the fractions of the other cell outputs)."""
     if len(cells) == 0:
-        return 0.0, np.zeros(7)
+        return 0.0, np.zeros(len(CELL_OUT) - 1)
     w = cells[:, 0] if weights is None else cells[:, 0] * weights
     total = w.sum()
     return total, (w @ cells[:, 1:]) / max(total, 1.0)
@@ -249,6 +294,16 @@ def read_number(text):
         fraction = fraction + value * after * worth
         after = max(after, dot)
     return whole + fraction
+
+
+def number_value(text):
+    """The value of one cell, or None if the cell encoder does not call it
+    a number. The spec writer takes its numbers from here, so the data in
+    a chart is what the network read."""
+    cell, _ = encode_cell(text)
+    if cell[CELL_OUT.index("number")] < 0.5:
+        return None
+    return read_number(text) * (1 - 2 * round(cell[CELL_OUT.index("negative")]))
 
 
 def read_values(grid, cells):
@@ -449,14 +504,28 @@ ROLES = ["measure", "dimension", "date", "geo"]
 ROLE_W = read_out(R2, [{"number": G, "scale": -G}, {"text": G, "scale": G}, {"date": G}, {"geo": G}])
 
 
+# Day first or month first, for a column of dates such as 3/5/2024. A part
+# above 12 anywhere in the column settles it. With no such part, slashes
+# mean month first, and dots or dashes day first.
+ORDER1 = Layer(["day_first", "month_first", "slashed"])
+ORDER1.ramp("day", {"day_first": 1}, 0.02, 25.0)
+ORDER1.ramp("month", {"month_first": 1}, 0.02, 25.0)
+ORDER1.ramp("slashed", {"slashed": 1}, 0.5, 20.0)
+ORDER1.freeze()
+DATE_ORDER = ["month first", "day first"]
+ORDER_W = read_out(ORDER1, [{}, merge(r("day", 2 * G), r("month", -2 * G), r("slashed", -G))])
+ORDER_B = np.array([0.0, G / 2])
+
+
 def column_role(cells, fp, weights, grid):
     """Returns (role probabilities, layer-2 activations by name, rows, distinct,
-    share of ordered labels, share of negative numbers) for one column, given
-    a weight per row."""
+    share of ordered labels, share of negative numbers, date order
+    probabilities) for one column, given a weight per row."""
     rows, f = pool(cells, weights)
     distinct = count_distinct(fp, cells[:, 0] * weights)
     h = R2(R1(np.concatenate([f[:4], [distinct, grid]])))
-    return softmax(ROLE_W @ h), dict(zip(R2.names, h)), rows, distinct, f[4] + f[5], f[6]
+    return softmax(ROLE_W @ h), dict(zip(R2.names, h)), rows, distinct, f[4] + f[5], f[6], \
+        softmax(ORDER_W @ ORDER1(f[7:10]) + ORDER_B)
 
 
 # ---- relations and slots ---------------------------------------------------
@@ -475,7 +544,7 @@ MULTI = Layer(["numbers"])
 MULTI.at_least("multi", {"numbers": 1}, 2)
 MULTI.freeze()
 SLOT1 = Layer(["date", "geo", "text", "number", "scale", "detail", "multi"])
-SLOT1.unit("pass", {"date": 4, "geo": 2.5, "text": 2.5, "number": 0.5, "scale": 1, "detail": 0.5})
+SLOT1.unit("pass", {"date": 4, "geo": 2.5, "text": 2.5, "number": 0.5, "scale": 2.4, "detail": 0.5})
 SLOT1.unit("number_with_company", {"number": 0.5, "multi": 0.5}, -0.5)
 SLOT1.freeze()
 
@@ -573,11 +642,11 @@ def read(grid, cells, fp):
 
     values = read_values(grid, cells)
     is_number = cells[:, :, CELL_OUT.index("number")]
-    p_roles, acts, rows, distinct, ordered, negative = [], [], [], [], [], []
+    p_roles, acts, rows, distinct, ordered, negative, date_order = [], [], [], [], [], [], []
     for c in range(n):
         grid_stat = even_spacing(values[:, c], weights * is_number[:, c])
-        p, a, r_, d, o, neg = column_role(cells[:, c], fp[:, c], weights, grid_stat)
-        p_roles.append(p), acts.append(a), rows.append(r_), distinct.append(d), ordered.append(o), negative.append(neg)
+        p, a, r_, d, o, neg, order = column_role(cells[:, c], fp[:, c], weights, grid_stat)
+        p_roles.append(p), acts.append(a), rows.append(r_), distinct.append(d), ordered.append(o), negative.append(neg), date_order.append(order)
     rows, distinct, ordered = np.array(rows), np.array(distinct), np.array(ordered)
     get = lambda key: np.array([a[key] for a in acts])
     gather = lambda attention: np.einsum("rcd,c->rd", fp, attention[:n])
@@ -627,7 +696,12 @@ def read(grid, cells, fp):
                                              + cells[0, :, CELL_OUT.index("word")], 1)) / max(measure_w.sum(), 1.0),
         cloud,
     ])
+    # The measures in order, for the axes and the size of a scatter: each
+    # attention is pushed off the columns the ones before it took.
+    second = attend(measure_w - 5 * first[:n] - POSITION * np.arange(n) / max(n, 1), 0.5)
+    third = attend(measure_w - 5 * first[:n] - 5 * second[:n] - POSITION * np.arange(n) / max(n, 1), 0.5)
     return dict(p_header=p_header, p_roles=p_roles, measure_w=measure_w, inputs=x, rows=rows_total, rough=rough,
+                date_order=date_order, measure_slots=[first, second, third],
                 acts=acts, **att)
 
 
@@ -635,9 +709,11 @@ def forward(grid):
     """The whole type network. Returns the orientation probabilities and the
     two readings of the table: as it lies (tall) and turned (wide)."""
     cells, fp = encode(grid)
+    p = orientation(cells)
     turned = [list(row) for row in zip(*grid)]
-    return orientation(cells), [read(grid, cells, fp),
-                                read(turned, cells.transpose(1, 0, 2), fp.transpose(1, 0, 2))]
+    # A reading that would weigh less than 1% in the mixture is not made.
+    return p, [read(grid, cells, fp) if p[0] >= 0.01 else None,
+               read(turned, cells.transpose(1, 0, 2), fp.transpose(1, 0, 2)) if p[1] >= 0.01 else None]
 
 
 # ---- judging ------------------------------------------------------------
@@ -732,6 +808,81 @@ def main():
             wrong += 1
             print(f"  {len(texts)} cells: attention {got:.3f}, exact {exact}  <-- MISMATCH")
     print(f"distinct: {len(columns) - wrong}/{len(columns)} agree")
+
+    print("\n== number reader: the recurrent cell against the value a person reads ==")
+    numbers = [("0", 0), ("7", 7), ("42", 42), ("1,204.50", 1204.5), ("-3", -3), ("-0.25", -0.25), ("12%", 12),
+               ("$1,000,000", 1e6), ("0.075", 0.075), ("3.14159", 3.14159), ("007", 7), ("+5", 5), ("1002", 1002),
+               ("65+", None), ("18-24", None), ("n/a", None), ("2024-03-05", None), ("abc", None), ("", None),
+               ("1.2.3", None)]
+    wrong = 0
+    for text, value in numbers:
+        got = number_value(text)
+        ok = got is None if value is None else got is not None and abs(got - value) < 1e-9
+        wrong += not ok
+        if not ok:
+            print(f"  {text!r}: read {got}, judged {value}  <-- MISMATCH")
+    print(f"numbers: {len(numbers) - wrong}/{len(numbers)} agree")
+
+    print("\n== even spacing: scale or measure ==")
+    ones = lambda v: np.ones(len(v))
+    spaced = [("1 to 5", [1, 2, 3, 4, 5], True), ("doses in steps of 5, shuffled", [20, 5, 15, 10, 30, 25], True),
+              ("ages 18 to 70, a few missing", [a for a in range(18, 71) if a not in (33, 47, 61)], True),
+              ("0.1 to 0.9", [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9], True),
+              ("ratings, 80 raw rows", list(rng.integers(1, 6, 80)), True),
+              ("revenue figures", [120, 95, 143, 88, 101, 77, 134], False),
+              ("random measure", list(rng.uniform(0, 1000, 40)), False),
+              ("powers of two", [1, 2, 4, 8, 16, 32, 64], False)]
+    wrong = 0
+    for desc, v, even in spaced:
+        got = even_spacing(np.array(v, float), ones(v))
+        ok = (got > SHARE) == even
+        wrong += not ok
+        print(f"{desc:36s} {got:.2f}" + ("" if ok else f"  <-- MISMATCH, judged {'even' if even else 'uneven'}"))
+    print(f"spacing: {len(spaced) - wrong}/{len(spaced)} agree")
+
+    print("\n== smoothness: curve or cloud ==")
+    x40, x12, xn = np.sort(rng.uniform(0, 100, 40)), np.linspace(0, 11, 12), rng.normal(size=80)
+    noise = rng.normal(size=80)
+    shapes = [("straight line, 12 points", x12, 3 * x12 + 2, False),
+              ("s-curve, 40 irregular points", x40, 1 / (1 + np.exp(-(x40 - 50) / 10)), False),
+              ("s-curve with 5% noise", x40, 1 / (1 + np.exp(-(x40 - 50) / 10)) + rng.normal(0, 0.05, 40), False),
+              ("parabola, 40 points", x40, (x40 - 50) ** 2, False),
+              ("unrelated cloud", xn, noise, True),
+              ("cloud, correlation 0.5", xn, 0.5 * xn + np.sqrt(0.75) * noise, True),
+              ("cloud, correlation 0.8", xn, 0.8 * xn + 0.6 * noise, True),
+              ("zigzag over 15 ids", np.arange(15.0), np.array([50, 70, 45, 110, 150, 55, 75, 95, 58, 110, 52, 115,
+                                                                80, 112, 145.0]), True)]
+    wrong = 0
+    for desc, x, y, cloud in shapes:
+        got = roughness(x, y, ones(x))
+        ok = (got > ROUGH_AT) == cloud
+        wrong += not ok
+        print(f"{desc:36s} {got:.2f}" + ("" if ok else f"  <-- MISMATCH, judged {'cloud' if cloud else 'curve'}"))
+    print(f"smoothness: {len(shapes) - wrong}/{len(shapes)} agree")
+
+    print("\n== place memory and date order ==")
+    places = [("France", 1), ("FRANCE", 1), ("france", 1), ("LT", 1), ("Texas", 1), ("United Kingdom", 1),
+              ("Francia", 0), ("Paris", 0), ("Franc", 0), ("Francee", 0), ("North", 0), ("", 0)]
+    orders = [("day above 12", ["3/5/2024", "25/5/2024", "7/6/2024"], "day first"),
+              ("month position above 12", ["3/5/2024", "5/25/2024", "7/6/2024"], "month first"),
+              ("slashes, nothing above 12", ["3/5/2024", "4/5/2024", "7/6/2024"], "month first"),
+              ("dots, nothing above 12", ["3.5.2024", "4.5.2024", "7.6.2024"], "day first"),
+              ("dots, month position above 12", ["3.15.2024", "4.5.2024"], "month first"),
+              ("two-digit years", ["3/5/24", "4/5/24", "7/6/24"], "month first"),
+              ("year first", ["2024-03-25", "2024-04-13"], "day first")]
+    wrong = 0
+    for text, bit in places:
+        got = place_bit(text)
+        wrong += abs(got - bit) > 1e-6
+        if abs(got - bit) > 1e-6:
+            print(f"  place {text!r}: {got:.2f}, judged {bit}  <-- MISMATCH")
+    for desc, texts, label in orders:
+        cells, fp = encode([[t] for t in texts])
+        p = column_role(cells[:, 0], fp[:, 0], np.ones(len(texts)), 0.0)[-1]
+        got = DATE_ORDER[int(p.argmax())]
+        wrong += got != label
+        print(f"{desc:36s} {got:12s} {p.max():.2f}" + ("" if got == label else f"  <-- MISMATCH, judged {label}"))
+    print(f"places and date order: {len(places) + len(orders) - wrong}/{len(places) + len(orders)} agree")
 
 
 if __name__ == "__main__":

@@ -72,7 +72,7 @@ then decides the display:
 4. **Tweak the weights by hand** and repeat from 3.
 5. **Port to Rust** once the Python version has settled.
 
-Judging has changed the networks thirteen times so far (the move of data
+Judging has changed the networks fourteen times so far (the move of data
 preparation from code into the networks, described below, changed no
 decision and is not counted):
 
@@ -110,6 +110,10 @@ decision and is not counted):
 - A heatmap was offered inside a hierarchy, where the colour is a parent
   of the bars and the grid would be nearly empty. It is no longer offered
   there.
+- Doses for three compounds came out as three averaged bars, with the dose
+  as a second measure: the text column had beaten the scale for the
+  dimension slot. A scale now beats a text column that has little detail.
+  This showed when every unit that no visual case had fired got a case.
 - Stacked columns were offered for profit with losses. Parts below zero do
   not stack to a total, so columns are no longer offered where there is
   colour and a value below zero.
@@ -136,10 +140,16 @@ fingerprint, used only to tell whether two cells hold the same text.
    - a sign after a digit, as in `65+` and `18-24`;
    - a minus that opens a number, as in `-12` (a number below zero cannot
      be a slice of a pie);
+   - two digits worth 13 or more as the first part of the cell, or as the
+     second: in `25/3/2024` the first part cannot be a month (three
+     filters);
    - one filter per month and quarter word, matched as a whole word
      (`mar`, `march`, `q1`; 29 filters).
-3. **Place table.** A cell that is a country, a two-letter country code or
-   a US state ([`python/vocab.py`](python/vocab.py)) gets a place bit.
+3. **Place memory.** The fingerprints of every country, two-letter country
+   code and US state ([`python/vocab.py`](python/vocab.py)) are stored as
+   a table. A cell attends to it with the equality score that counts
+   distinct values, 1 for the same text and 0 for any other, and the sum
+   is its place bit. The fingerprint used here does not see case.
 4. **MLP** on the pooled counts:
    - layer 1 has "at least k" detectors, such as *two dots* or *a second
      group of digits*;
@@ -178,8 +188,10 @@ fraction <- fraction + digit * worth
 
 Any other character leaves the state alone, so the comma in `1,204` is
 skipped. The sign and the decision "this is a number" come from the cell
-encoder. The values are used for two things: how evenly a column is
-spaced, and the smoothness test below.
+encoder. The values are used for three things: how evenly a column is
+spaced, the smoothness test below, and the numbers in the chart itself.
+The spec writer has no parser of its own, so what is drawn is what the
+network read.
 
 ### Orientation head: tall or wide
 
@@ -247,6 +259,13 @@ measure into text.
 Text and place columns also get a **detail** unit, which grows with the
 number of values and peaks at 20. It marks the finest level of a hierarchy.
 
+### Date order head: day first or month first
+
+For a column of dates such as `3/5/2024`, one head decides which part is
+the day. A part above 12 anywhere in the column settles it for the whole
+column. With no such part, slashes mean month first, and dots or dashes
+day first. The spec writer respells the dates in the order decided.
+
 ### Relation head: crossed or parent
 
 For every text or place column, three counts say how it lies to the
@@ -274,9 +293,9 @@ share a slot.
 
 - **Dimension.** A date beats a place or text, which beat a number. Among
   text and places, the one with most detail wins: cities before countries
-  before regions. Among numbers a scale comes first, and a number only
-  counts if another one is left to be the measure. Earlier columns win
-  ties.
+  before regions. A scale beats a text column with little detail, so doses
+  for three compounds run along the doses. Among other numbers, one only
+  counts if another is left to be the measure. Earlier columns win ties.
 - **Colour.** The crossed column with the fewest values, if it has 2 to 10.
 - **First facet.** The nearest parent, else the crossed column with the
   most values. It may run down the page, so it may have up to 60. It
@@ -285,7 +304,9 @@ share a slot.
 - **Colour, if still free.** A further parent, such as the region above
   the country of a city.
 
-Every numeric column that is not the dimension is a measure. A dimension
+Every numeric column that is not the dimension is a measure. Three more
+attention heads put the measures in order, each pushed off the columns the
+ones before it took; they give a scatter its x, y and size. A dimension
 that fits no slot is left out, and the measure is averaged over it; the
 report says so.
 
@@ -325,8 +346,9 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 19 inputs → 54 ReLU → 35 ReLU
-→ 47 logits. All counts are raw counts.
+[`python/chart_net.py`](python/chart_net.py): 19 inputs → 46 ReLU (ramps)
+→ 14 ReLU (decisions) → 10 ReLU (alternatives) → 47 logits. Each layer
+reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
 | --- | --- |
@@ -350,30 +372,37 @@ finding too.
 | `measures_ordered` | the same for the names of the measure columns |
 | `cloud` | the first measure does not follow the numeric dimension smoothly |
 
-- **Layer 1** has 23 ramps. Two units `relu(k(v − t) + ½)` and
-  `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
-  are steps between two whole numbers. "Values repeat" allows 1 repeat
-  per 200 rows, and "enough numbers for a curve" is a slow ramp: 11
-  values give 25%, 12 give 75%.
-- **Layer 2** has AND gates of the form `relu(sum of n terms − (n − 1))`:
+- **Layer 1** has 21 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
+  and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
+  are steps between two whole numbers, and neighbouring steps on one count
+  share a unit: the upper unit of "at least 2 measures" is the lower unit
+  of "at least 3". "Values repeat" allows 1 repeat per 200 rows, and
+  "enough numbers for a curve" is a slow ramp: 11 values give 25%, 12
+  give 75%.
+- **Layer 2** holds the decisions, as AND gates of the form
+  `relu(sum of n terms − (n − 1))`:
   - *line over time*: temporal and at least 4 values;
   - *curve*: numeric, at least 12 values, and not a cloud;
   - *scatter over a number*: numeric, at least 12 values, and a cloud;
   - *scatter over names*: at least 12 names that stand once each, and 2 or
     3 measures;
-  - *size*: a scatter with a measure to spare;
-  - *series*: a colour column with 2 to 10 values;
-  - *one per mark*: no two rows share a key;
+  - *size*: a scatter with a measure to spare (one gate per form);
   - *wide measures*: 2 to 10 measure columns;
-  - *lone*: the dimension has fewer than 2 values;
-  - *nested facet*: a facet that is a parent;
+  - *a lone value whose rows repeat*;
   - *facet in columns*: a crossed facet of at most 4 values, on bars, with
     no second facet;
   - *by value*: a categorical dimension whose labels carry no order;
-  - *ordered colours*: the colour in use has labels with an order;
-  - thirteen gates for the alternatives, described below.
-- **Layer 3** writes the logits of nineteen heads, each a softmax over the
-  values that one place in the spec may take:
+  - two ORs, each a ramp: *something is the colour*, and *the measure is
+    split into parts*.
+- **Layer 3** holds the alternatives and the ordered colours. It reads the
+  decisions, so "a line with colour whose parts add up" is one gate.
+- **The output** writes the logits of nineteen heads, each a softmax over
+  the values that one place in the spec may take. It reads all three
+  layers, so no unit exists only to carry a value forward.
+
+The limits live in one file, [`python/limits.py`](python/limits.py): 10
+colours, 60 rows of panels, 4 columns of panels. The type network applies
+them when it fills a slot, and the chart network trusts a filled slot.
 
 | Head | Tokens |
 | --- | --- |
@@ -492,10 +521,11 @@ degree it is a slow ramp, so the score falls off near the limit:
 A pie is refused for averaged values, because means are not parts of a
 whole. It is allowed in panels: one pie per panel.
 
-The alternatives are ranked by score. Equal scores are ranked by how
-little the alternative changes: dots, columns, area, pie, heatmap, scatter,
-bubbles, table. Dots keep everything but the mark; a table drops the
-chart. This order is fixed in code.
+The alternatives are ranked by score. Among those that work equally well,
+the one that changes least comes first: dots, columns, area, pie, heatmap,
+scatter, bubbles, table. Dots keep everything but the mark; a table drops
+the chart. This order is a small bias on each head, so it shows in the
+scores: 99.97% for dots, 99.75% for a table.
 
 Columns and bars with colour are stacked, so "stacked columns" is the
 columns alternative of a coloured line, and "stacked bars" is what a
@@ -517,22 +547,26 @@ Before and inside the networks:
 - **Reading the file** into a rectangle of text.
 - **Character indices.** A character becomes the index of its row in the
   embedding tables.
-- **Place lookup.** Whether a cell is in the place table. As filters this
-  would be some 500 whole-cell patterns.
 
 After the networks have decided ([`python/pipeline.py`](python/pipeline.py)):
 
 - **Making the table.** It turns the table and takes off the header as
   decided, and picks the columns the attention points at.
 - **Writing the spec.** It adds data and field names to the fragment,
-  respells dates as ISO for Vega, sizes the panels, and shows a title that
-  every panel would repeat only once.
+  respells dates as ISO for Vega in the order the network decided, sizes
+  the panels, and shows a title that every panel would repeat only once.
 
 What used to be code and is now network: finding month and quarter words,
 counting distinct values and distinct keys, removing the header, turning
-the table, reading the value of a number, and judging how evenly a column
-is spaced. No statistic of the data is computed by code any more. The relations between columns, the slots, the panels
-and the sort order were network from the start.
+the table, reading the value of a number, judging how evenly a column is
+spaced, looking a cell up among the places, choosing day first or month
+first, ordering the measures of a scatter, and ordering alternatives of
+equal score. No statistic of the data is computed by code, and no number
+is parsed by it.
+
+Two things are done for speed and change no decision: a text that occurs
+again in a table is encoded once, and a reading of the table whose
+orientation has a probability under 1% is not made.
 
 ## Use
 
@@ -549,19 +583,20 @@ in any order.
 ## Test
 
 ```
-python3 python/type_net.py         # 58 judged cells, 27 judged columns, 32 distinct counts
+python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order
 python3 python/chart_net.py        # 91 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 ```
 
-The visual suite has 41 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 46 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. All 41 come out as expected.
+chart shows in a diff. All 46 come out as expected. Every unit of the
+chart network fires in at least one of them.
 
 | Case | Trap |
 | --- | --- |
@@ -604,14 +639,20 @@ chart shows in a diff. All 41 come out as expected.
 | `price_rating_units` | three columns of numbers and nothing else: x, y and size |
 | `spend_by_month_age_band` | the colour column holds age bands: one hue from light to dark, not six hues |
 | `profit_by_month_unit` | profit below zero: no stacked area or columns, and a heatmap in two hues that meet at zero |
+| `dose_by_compound` | a curve over a number, one per compound: a line with colour, and a stacked area on offer |
+| `product_region_segment` | bars with a colour and one small crossed facet: the panels stand side by side |
+| `regions_by_quarter_columns` | measure columns named Q1 to Q4: the colours get one hue from light to dark |
+| `one_label_many_rows` | one label over 40 rows: a single averaged number |
+| `profit_two_units_wide` | two profit columns, one below zero: no stacked columns or area |
 | `irregular_smooth_curve` | x is irregular and shuffled, but the measure follows it smoothly: still a line |
 
-## Rust port
+## Port
 
-`src/` holds a dependency-free Rust CLI of the **first** version of the
-chart network, which only chose `bar` or `line`. It builds and its tests
-pass, but it has none of the above. `tests/data/parity.tsv` belongs to that
-version; do not regenerate it until the port catches up.
+The next step is a port to TypeScript. `src/` still holds a Rust CLI of
+the **first** version of the chart network, which only chose `bar` or
+`line`. It builds and its tests pass, but it has none of the above.
+`python3 python/chart_net.py --dump` prints the inputs and probabilities of
+every judged table, as a parity fixture for a port.
 
 ## Limits of this pass
 
@@ -626,8 +667,9 @@ Type detection:
 - **A turned table keeps its corner name.** In `pivot_regions_by_month`
   the date axis is titled "region".
 - **Dates are recognised by shape, not by value.** `2024-13-45` passes as
-  a date and its row is then dropped when the spec is written. `3/5/2024`
-  is read month first, `5.3.2024` day first.
+  a date and its row is then dropped when the spec is written.
+- **A place is matched as a whole cell.** Two spaces inside `New  York`
+  make it a different text.
 - **Years are 1900 to 2099.** A measure whose values all lie in that range
   is taken for a column of years.
 - **An evenly spaced measure of 5 or more values looks like a scale.** It
