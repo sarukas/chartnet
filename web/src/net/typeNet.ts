@@ -164,12 +164,12 @@ export function numberValue(text: string): number | null {
 
 /** Seconds since 1970 if the cell encoder calls the cell a timestamp, else
  *  null. The number reader reads the digits; the cell encoder says whether
- *  they count seconds or milliseconds. */
+ *  they count seconds, or thousandths, millionths or billionths. */
 export function epochSeconds(text: string): number | null {
   const { out } = encodeCell(text);
-  const s = out[OUT.epoch_s];
-  const ms = out[OUT.epoch_ms];
-  return s + ms > 0.5 ? readNumber(text) * (s + ms / 1000) : null;
+  const units = [out[OUT.epoch_s], out[OUT.epoch_ms] * 1e-3, out[OUT.epoch_us] * 1e-6, out[OUT.epoch_ns] * 1e-9];
+  const found = out[OUT.epoch_s] + out[OUT.epoch_ms] + out[OUT.epoch_us] + out[OUT.epoch_ns];
+  return found > 0.5 ? readNumber(text) * units.reduce((a, b) => a + b, 0) : null;
 }
 
 // ---- neighbour attention: spacing and smoothness ---------------------------
@@ -447,7 +447,23 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
   const colour = colour1.map((v, i) => v + colour2[i]);
   colour[n] = colour1[n] + colour2[n] - 1;
 
-  const measureW = cols.map((c) => Math.max(acts[c].number - dim[c], 0));
+  // A measure that repeats an earlier column cell for cell is not a second
+  // measure: equality attention compares the two cells of every row.
+  const same = cols.map((c) => {
+    const total = Math.max(rowsI.reduce((a, i) => a + here[i][c], 0), 1);
+    let best = 0;
+    for (let b = 0; b < c; b++) {
+      let sum = 0;
+      for (const i of rowsI) {
+        let d2 = 0;
+        for (let d = 0; d < FP_DIM; d++) d2 += (fp[i][c][d] - fp[i][b][d]) ** 2;
+        sum += here[i][c] * Math.max(1 - d2, 0);
+      }
+      best = Math.max(best, sum / total);
+    }
+    return best;
+  });
+  const measureW = cols.map((c) => relu(L.OWN, relu(L.COPY, [same[c], Math.max(acts[c].number - dim[c], 0)]))[0]);
   const measureTotal = measureW.reduce((a, b) => a + b, 0);
 
   // Rows per mark: the slots gather the fingerprints of their columns for
@@ -472,6 +488,18 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
   );
   const repeats = cols.map((c) => rows[c] - distinct[c]);
   const cloud = relu(L.CLOUD2, relu(L.CLOUD1, [rough, over(dim, repeats), over(dim, rows)]))[0];
+
+  // A cross table: the values of the dimension and the colour in one line
+  // have as many distinct values as each column alone.
+  const dimFp = gather(dim);
+  const colourFp = gather(colour);
+  const lineW = [...rowsI.map((i) => over(dim, here[i])), ...rowsI.map((i) => over(colour, here[i]))];
+  const square =
+    relu(L.SQUARE, [countDistinct([...dimFp, ...colourFp], lineW), over(dim, distinct), over(colour, distinct)])[0] *
+    (1 - colour[n]);
+  // How many powers of ten the first measure spans, if all its values are above zero.
+  const span = rowsI.filter((i) => weights[i] * over(first, isNumber[i]) > 0.5).map((i) => over(first, values[i]));
+  const orders = span.length && Math.min(...span) > 0 ? Math.log10(Math.max(...span) / Math.min(...span)) : 0;
 
   // The measures in groups that share an axis each. Min and max pooling give
   // the range of every column. The same layers run once per axis: an
@@ -539,6 +567,8 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     together, // the most measures that share one axis
     groups.length, // the axes the measures need
     (pHeader[0] * over(measureW, cols.map((c) => rateBit(grid[0][c])))) / Math.max(measureTotal, 1),
+    square, // the dimension and the colour hold the same values
+    orders, // powers of ten between the smallest and largest value
   ];
 
   // The measures in order, for the axes and the size of a scatter: each

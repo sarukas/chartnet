@@ -202,8 +202,10 @@ fingerprint, used only to tell whether two cells hold the same text.
      filters);
    - one filter per month and quarter word, matched as a whole word
      (`mar`, `march`, `q1`; 29 filters);
-   - the cell opens with a `1`, which with ten or thirteen digits and
-     nothing else makes a timestamp.
+   - the cell opens with a `1`, which with ten, thirteen, sixteen or
+     nineteen digits and nothing else makes a timestamp;
+   - digits that open a bracket, as in `Europe (31)`: a note, not part
+     of the name.
 3. **Place memory.** The fingerprints of every country, two-letter country
    code and US state ([`python/vocab.py`](python/vocab.py)) are stored as
    a table. A cell attends to it with the equality score that counts
@@ -226,12 +228,13 @@ fingerprint, used only to tell whether two cells hold the same text.
      | date C | three digit groups around two slashes | `3/5/24` |
      | year | a year and nothing else | `2024` |
      | geo | the place bit is on | `France` `LT` `Texas` |
-     | timestamp | ten or thirteen digits that open with a 1, and nothing else: seconds or milliseconds since 1970, for 2001 to 2033 | `1136073600` `1136073600000` |
+     | timestamp | ten, thirteen, sixteen or nineteen digits that open with a 1, and nothing else: seconds, milliseconds, microseconds or nanoseconds since 1970, for 2001 to 2033 | `1136073600` `1136073600000` `1754006400000000` |
 
    - layer 3 joins the three date gates and the timestamp into `date`,
      and takes the timestamp out of `number`. `digit` and `word` pass through:
      a label that holds a digit or a month word, such as `18-24` or `Jan`,
-     has an order of its own.
+     has an order of its own. Digits in brackets do not count: `Europe (31)`
+     and `MENA (1)` are names with a note, and their bars are sorted by value.
 5. **Fingerprint.** Each character adds the product of a vector for the
    character and a vector for its position; the sum over the cell is 16
    numbers. The same text gives the same fingerprint, and different text
@@ -369,7 +372,11 @@ share a slot.
 - **Colour, if still free.** A further parent, such as the region above
   the country of a city.
 
-Every numeric column that is not the dimension is a measure. Three more
+Every numeric column that is not the dimension is a measure, unless it
+repeats an earlier column cell for cell, as a column of labels for the
+same numbers does. Equality attention compares the two cells of every
+row; a column whose cells all find their match is a copy, and the report
+lists it as not shown. Three more
 attention heads put the measures in order, each pushed off the columns the
 ones before it took; they give a scatter its x, y and size. A dimension
 that fits no slot is left out, and the measure is averaged over it; the
@@ -393,13 +400,25 @@ every column, an attention reads the range of the first measure, and all
 ranges are divided by its largest value. Another measure joins if its
 range comes within half of that value of the first's range, and if its
 own largest value is at least a tenth of it, so that life expectancy does
-not join income as a row of invisible bars. The same two layers then run
+not join income as a row of invisible bars. It must also leave the first
+one visible: at most four times its size, so that kilowatt-hours in the
+thousands get a panel of their own next to costs in the hundreds. The same two layers then run
 again on the measures that are left: an attention picks the first one
 without an axis, the measures near it join, and so on until none is left.
 
 The chart network gets two numbers: `together`, the size of the largest
 group, and `groups`, the number of axes. All measures stay measures: they
 can also be the axes of a scatter, where different scales are the point.
+
+### Cross tables and the range of the values
+
+Two more inputs come from the same machinery. `square` says that the
+dimension and the colour hold the same set of values, as `from` and `to`
+do in a table of exchange rates: the values of both columns in one line
+have as many distinct values as each column alone, counted by the
+equality attention. `orders` is the number of powers of ten between the
+smallest and the largest value of the first measure, and 0 if any value
+is not above zero.
 
 ### Smoothness: curve or cloud
 
@@ -433,8 +452,8 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 22 inputs → 54 ReLU (ramps)
-→ 16 ReLU (decisions) → 12 ReLU (alternatives) → 54 logits. Each layer
+[`python/chart_net.py`](python/chart_net.py): 24 inputs → 58 ReLU (ramps)
+→ 17 ReLU (decisions) → 12 ReLU (alternatives) → 58 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
@@ -461,6 +480,8 @@ reads all the layers before it. All counts are raw counts.
 | `together` | the largest number of measure columns that share one axis |
 | `groups` | number of axes the measure columns need: 1 if they all lie near each other |
 | `rates` | share of the measure columns whose name says the values do not add up (`avg`, `pct`, `rate`) |
+| `square` | the dimension and the colour hold the same set of values: a cross table |
+| `orders` | powers of ten between the smallest and the largest value of the first measure |
 
 - **Layer 1** has 22 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
   and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
@@ -484,13 +505,15 @@ reads all the layers before it. All counts are raw counts.
   - *facet in columns*: a crossed facet of at most 4 values, on bars, with
     no second facet;
   - *by value*: a categorical dimension whose labels carry no order;
+  - *matrix*: names against the same names, one value per pair, one
+    measure;
   - two ORs, each a ramp: *something is the colour*, and *the measure is
     split into parts*.
 - **Layer 3** holds the alternatives, the ordered colours, and *panels per
   measure*: the measures are apart, and the chart is neither a single
   value nor a scatter. It reads the
   decisions, so "a line with colour whose parts add up" is one gate.
-- **The output** writes the logits of twenty-two heads, each a softmax over
+- **The output** writes the logits of twenty-three heads, each a softmax over
   the values that one place in the spec may take. It reads all three
   layers, so no unit exists only to carry a value forward.
 
@@ -500,7 +523,7 @@ them when it fills a slot, and the chart network trusts a filled slot.
 
 | Head | Tokens |
 | --- | --- |
-| `mark` | `bar`, `line`, `text`, `point` |
+| `mark` | `bar`, `line`, `text`, `point`, `rect` |
 | dimension channel | `y`, `x`, `detail` |
 | dimension `type` | `nominal`, `ordinal`, `temporal`, `quantitative` |
 | measure `aggregate` | `none`, `mean` |
@@ -510,10 +533,10 @@ them when it fills a slot, and the chart network trusts a filled slot.
 | `sort` | `none`, `ascending`, `-measure` |
 | `size` | `none`, `measure` |
 | `color.scale` | `categorical`, `ordinal` |
-| `measure.scale` | `sequential`, `diverging` |
+| `measure.scale` | `sequential`, `diverging`, `log` |
 | `measure.facet` | `none`, `row`, `column` |
 | `stack` | `stacked`, `grouped` |
-| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid` | `no`, `yes` (one head each) |
+| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid`, `alt.bars` | `no`, `yes` (one head each) |
 
 The fragment is the most probable token of each head, written at its place
 in the spec. `none` means the property is left out. `series` adds a nominal
@@ -545,6 +568,21 @@ not one bar of their sum. The same holds for the columns alternative.
 A cell without a value is written into the data as `null`. Bars and
 points leave it out; a line breaks there, and a value that stands between
 two gaps is drawn as a point.
+
+### Matrix
+
+A table of names against the same names, such as currencies against
+currencies or teams against teams, is a matrix, and bars cannot show it:
+49 bars in 7 groups say less than 49 cells. The mark is `rect`: the
+dimension on y, the colour column on x, both in the order of the table,
+and the measure as the colour of the cell. The bars stay available as an
+alternative.
+
+`measure.scale` picks the colours of a measure shown as colour, here and
+in the heatmap alternative: two hues that meet at zero if values lie on
+both sides of it, a log scale if the values span a factor of 100 or more,
+else a plain ramp. Cross rates from 0.005 to 200 would otherwise show one
+dark column and nothing else.
 
 ### Scatter
 
@@ -619,7 +657,7 @@ The palette is Vega's default, `tableau10`.
 
 ### Alternatives
 
-Most tables can be shown in more than one way. Nine further heads say
+Most tables can be shown in more than one way. Ten further heads say
 which other displays would work. Each is a head of its own with the tokens
 `no` and `yes`, since several can hold at once, and the probability of
 `yes` is the score of the alternative. An alternative is offered if its
@@ -638,6 +676,7 @@ degree it is a slow ramp, so the score falls off near the limit:
 | bubbles | bars and lines with exactly 3 measures | at least 5 points; nothing below zero | as scatter |
 | columns (upright bars) | lines | at most 4 colours; no loss where there is colour; few enough points | 100% up to 12 points, 90% at 15, 50% at 24, 0% from 36 |
 | pie | bars | names, not dates or a scale; no colour; one row per slice; not a rate; no value below zero; few slices | 100% up to 5 slices, 95% at 6, 5% at 7 |
+| bars | a matrix | none | 100% |
 | table | everything but a single value | none | 100%, falling to 95% from 30 to 300 rows |
 
 A pie and a stacked area are refused for averaged values and for rates,
@@ -648,9 +687,9 @@ hold.
 
 The alternatives are ranked by score. Among those that work equally well,
 the one that changes least comes first: dots, columns, area, pie, heatmap,
-grid, scatter, bubbles, table. Dots keep everything but the mark; a table drops
+grid, bars, scatter, bubbles, table. A matrix offers neither dots nor a heatmap: it is one. Dots keep everything but the mark; a table drops
 the chart. This order is a small bias on each head, so it shows in the
-scores: 99.98% for dots, 99.75% for a table.
+scores: 99.97% for dots, 99.75% for a table.
 
 Columns and bars with colour are stacked, so "stacked columns" is the
 columns alternative of a coloured line, and "stacked bars" is what a
@@ -750,20 +789,20 @@ columns themselves, so the types a database reports are not needed.
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order
-python3 python/chart_net.py        # 105 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 109 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
 cd web && npm test                 # TypeScript against Python, on every visual case
 ```
 
-The visual suite has 55 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 57 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. All 55 come out as expected. Every unit of the
+chart shows in a diff. All 57 come out as expected. Every unit of the
 chart network fires in at least one of them.
 
 | Case | Trap |
@@ -797,7 +836,9 @@ chart network fires in at least one of them.
 | `population_by_country` | country names: the geo role |
 | `monthly_with_missing` | one `n/a` among the numbers must not turn the measure into text; the line breaks there |
 | `sparse_line` | a value between two gaps is drawn as a point |
-| `regions_gdp_stocks` | two kinds of growth in percent, named in a column: bars side by side, since rates do not add up |
+| `regions_gdp_stocks` | two kinds of growth in percent, named in a column: bars side by side, since rates do not add up; counts in brackets after the names are no order |
+| `fx_cross_matrix` | currencies against the same currencies: a heatmap on a log scale; a label column that repeats the rate is no second measure |
+| `energy_cost_microseconds` | months as microseconds since 1970; three costs share a panel, the kilowatt-hours get their own |
 | `countries_two_scales` | income and life expectancy cannot share an axis: a panel of bars for each |
 | `regions_two_measures` | the colour is taken by the regions, so each measure gets a panel |
 | `countries_in_regions` | two nested levels: regions as rows, each with its own countries, largest first |
@@ -834,14 +875,14 @@ chart network fires in at least one of them.
 | `src/pipeline.ts` | the plumbing: tokens to a Vega-Lite spec, the specs of the alternatives |
 | `src/useRecommendation.ts` | the React hooks: text in, a clean table out; a clean table in, charts out |
 | `src/App.tsx`, `src/Chart.tsx` | the page, and the fitting of a spec to its width |
-| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 55 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
+| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 57 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 22 inputs and 54 probabilities of the chart network, the tokens,
+slot, the 24 inputs and 58 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
-network. All 71 agree. Numbers may differ in the last digits, since the two languages
+network. All 73 agree. Numbers may differ in the last digits, since the two languages
 add in a different order; nothing else may differ.
 
 What the design sessions decide stays in Python: the rules, the layers,

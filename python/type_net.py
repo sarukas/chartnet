@@ -48,7 +48,7 @@ G = 6.0   # output gain, as in chart_net
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
 DIGIT_NAMES = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "9": "nine"}
 CHANNELS = ["digit", "letter", "dash", "slash", "dot", "colon", "comma", "space", "other", "plus",
-            *DIGIT_NAMES.values(), *LETTERS, "value"]     # value: what a digit is worth, 0 to 9
+            *DIGIT_NAMES.values(), *LETTERS, "value", "open"]     # value: what a digit is worth, 0 to 9; open: a bracket opens
 CH = {c: i for i, c in enumerate(CHANNELS)}
 SIGNS = {"-": "dash", "/": "slash", ".": "dot", ":": "colon", ",": "comma", " ": "space", "+": "plus"}
 CHAR_EMB = np.zeros((128, len(CHANNELS)))
@@ -63,6 +63,7 @@ for code in range(1, 128):
     if ch.lower() in LETTERS:
         CHAR_EMB[code, CH[ch.lower()]] = 1
 CHAR_EMB[0, CH["letter"]] = 1
+CHAR_EMB[ord("("), CH["open"]] = CHAR_EMB[ord("["), CH["open"]] = 1
 
 # Convolution over the character sequence. A filter looks at 11 positions:
 # the one before a spot, and ten from it on. ReLU, then summed over the cell.
@@ -107,8 +108,11 @@ for word in vocab.MONTHS + vocab.QUARTERS:
     conv_filter("period_word", taps, -(len(word) - 1))
 # the cell opens with a 1: with ten or thirteen digits and nothing else, a timestamp
 conv_filter("lead_one", {0: START, 1: {"one": 1}}, 0)
+# digits that open a bracket are a note, not part of the name:  Europe (31)
+conv_filter("bracketed", {1: {"open": 1}, 2: DIGIT}, -1)
 FILTERS, FILTER_BIAS = np.array(FILTERS), np.array(FILTER_BIAS)
-CONV_OUT = ["groups", "years", "late_sign", "period_word", "lead_minus", "first_big", "second_big", "lead_one"]
+CONV_OUT = ["groups", "years", "late_sign", "period_word", "lead_minus", "first_big", "second_big", "lead_one",
+            "bracketed"]
 CONV_POOL = np.array([[out == name for out in FILTER_OUT] for name in CONV_OUT], dtype=float)
 
 
@@ -179,7 +183,8 @@ C1.at_least("lead_minus", {"lead_minus": 1}, 1)
 C1.at_least("first_big", {"first_big": 1}, 1)
 C1.at_least("second_big", {"second_big": 1}, 1)
 C1.at_least("lead_one", {"lead_one": 1}, 1)
-for k in (10, 11, 13, 14):
+C1.at_least("free_groups", {"groups": 1, "bracketed": -1}, 1)   # a group of digits that stands outside brackets
+for k in (10, 11, 13, 14, 16, 17, 19, 20):
     C1.at_least(f"digits{k}", {"digit": 1}, k)
 C1.freeze()
 
@@ -198,7 +203,7 @@ C2.unit("date_c", merge(r("slashes2"), r("groups3"), r("letter", -1), r("slashes
 # year: a year and nothing else                                      2024
 C2.unit("year", merge(r("year"), r("groups2", -1), r("non_digit", -1)))
 C2.unit("geo", r("place"))
-C2.unit("digit", r("digit"))                       # a label with a digit or a month in it
+C2.unit("digit", r("free_groups"))                 # a label with a digit or a month in it;  not  Europe (31)
 C2.unit("word", r("period_word"))                  # carries an order of its own: 18-24, Jan
 C2.unit("minus", r("lead_minus"))
 C2.unit("day_first", r("first_big"))               # 25/3/2024: the first part is no month
@@ -208,23 +213,27 @@ C2.unit("slashed", r("slashes2"))
 # or thirteen digits that open with a 1, which is 2001 to 2033.   1136073600000
 C2.unit("epoch_s", merge(r("digits10"), r("lead_one"), r("digits11", -1), r("non_digit", -1)), -1)
 C2.unit("epoch_ms", merge(r("digits13"), r("lead_one"), r("digits14", -1), r("non_digit", -1)), -1)
+# and the same in microseconds and nanoseconds, as data frames write it   1754006400000000
+C2.unit("epoch_us", merge(r("digits16"), r("lead_one"), r("digits17", -1), r("non_digit", -1)), -1)
+C2.unit("epoch_ns", merge(r("digits19"), r("lead_one"), r("digits20", -1), r("non_digit", -1)), -1)
 C2.freeze()
 
 C3 = Layer(C2.names)                               # layer 3: OR of the dates, clamped to 1
-for name in ["nonempty", "year", "geo", "digit", "word", "day_first", "month_first", "slashed", "epoch_s", "epoch_ms"]:
+for name in ["nonempty", "year", "geo", "digit", "word", "day_first", "month_first", "slashed", "epoch_s", "epoch_ms", "epoch_us",
+             "epoch_ns"]:
     C3.unit(name, {name: 1})
-C3.unit("number", {"number": 1, "epoch_s": -1, "epoch_ms": -1})     # a timestamp is a date, not a number
+C3.unit("number", {"number": 1, "epoch_s": -1, "epoch_ms": -1, "epoch_us": -1, "epoch_ns": -1})     # a timestamp is a date, not a number
 C3.unit("negative", {"number": 1, "minus": 1}, -1)  # a number below zero: no slice of a pie
-DATES = {"date_a": 1, "date_b": 1, "date_c": 1, "epoch_s": 1, "epoch_ms": 1}
+DATES = {"date_a": 1, "date_b": 1, "date_c": 1, "epoch_s": 1, "epoch_ms": 1, "epoch_us": 1, "epoch_ns": 1}
 C3.unit("date+", DATES)
 C3.unit("date-", DATES, -1)
 C3.freeze()
 CELL_OUT = ["nonempty", "number", "date", "year", "geo", "digit", "word", "negative",
-            "day_first", "month_first", "slashed", "epoch_s", "epoch_ms"]
+            "day_first", "month_first", "slashed", "epoch_s", "epoch_ms", "epoch_us", "epoch_ns"]
 C4 = read_out(C3, [{"nonempty": 1}, {"number": 1}, r("date"), {"year": 1}, {"geo": 1},
                    {"digit": 1}, {"word": 1}, {"negative": 1},
                    {"day_first": 1}, {"month_first": 1}, {"slashed": 1},
-                   {"epoch_s": 1}, {"epoch_ms": 1}])                          # layer 4: linear
+                   {"epoch_s": 1}, {"epoch_ms": 1}, {"epoch_us": 1}, {"epoch_ns": 1}])                          # layer 4: linear
 
 
 def encode_cell(text):
@@ -323,10 +332,10 @@ def number_value(text):
 def epoch_seconds(text):
     """Seconds since 1970 if the cell encoder calls the cell a timestamp,
     else None. The number reader reads the digits; the cell encoder says
-    whether they count seconds or milliseconds."""
+    whether they count seconds, or thousandths, millionths or billionths."""
     cell, _ = encode_cell(text)
-    s, ms = cell[CELL_OUT.index("epoch_s")], cell[CELL_OUT.index("epoch_ms")]
-    return read_number(text) * (s + ms / 1000) if s + ms > 0.5 else None
+    unit = cell[CELL_OUT.index("epoch_s"):] @ np.array([1, 1e-3, 1e-6, 1e-9])
+    return read_number(text) * unit if cell[CELL_OUT.index("epoch_s"):].sum() > 0.5 else None
 
 
 def read_values(grid, cells):
@@ -652,18 +661,21 @@ def slots(roles, relate):
 # around 0.27 do not share an axis, and neither do revenue and a head count.
 # It must also be large enough to be seen there: its largest value at least
 # a tenth of the first's, so that life expectancy does not join income.
+# And it must leave the first one visible: at most four times its size, so
+# that kilowatt-hours in the thousands do not flatten costs in the hundreds.
 # The measures left over set axes of their own in the same way, so that
 # every measure lands in one group and every group can be drawn.
 NEAR = 0.5
-SEEN = 0.1
+SEEN, ROOM = 0.1, 4.0
 TOGETHER1 = Layer(["below_top", "above_bottom", "size", "measure"])
 TOGETHER1.ramp("below_top", {"below_top": 1}, -NEAR, 20.0)          # its lowest value is not far above the first's highest
 TOGETHER1.ramp("above_bottom", {"above_bottom": 1}, -NEAR, 20.0)    # its highest value is not far below the first's lowest
 TOGETHER1.ramp("seen", {"size": 1}, SEEN, 20.0)                     # its largest value is not tiny next to the first's
+TOGETHER1.ramp("fits", {"size": -1}, -ROOM, 5.0)                    # and does not dwarf the first
 TOGETHER1.unit("measure", {"measure": 1})
 TOGETHER1.freeze()
 TOGETHER2 = Layer(TOGETHER1.names)
-TOGETHER2.unit("joins", merge(r("below_top"), r("above_bottom"), r("seen"), {"measure": 1}), -3)
+TOGETHER2.unit("joins", merge(r("below_top"), r("above_bottom"), r("seen"), r("fits"), {"measure": 1}), -4)
 TOGETHER2.freeze()
 
 
@@ -706,6 +718,26 @@ def rate_bit(text):
     words = np.array([fingerprint(w, fold=True) for w in re.findall(r"[^\W\d_]+|%", text)]).reshape(-1, FP_DIM)
     d2 = ((RATE_MEMORY[None] - words[:, None]) ** 2).sum(axis=2)
     return float(min(np.maximum(1 - d2, 0).sum(), 1.0))
+
+
+# A measure that repeats an earlier column cell for cell, such as a column
+# of labels for the same numbers, is not a second measure. Equality
+# attention compares the two cells of every row; a column is a copy if all
+# its cells that have a value find their match.
+COPY = Layer(["same", "measure"])
+COPY.ramp("copy", {"same": 1}, 0.97, 50.0)
+COPY.unit("measure", {"measure": 1})
+COPY.freeze()
+OWN = Layer(COPY.names)
+OWN.unit("own", merge(r("copy", -1), {"measure": 1}))
+OWN.freeze()
+
+# A cross table: the dimension and the colour hold the same set of values
+# (from CHF, EUR ... to CHF, EUR ...). The values of both columns in one
+# line have as many distinct values as each column alone.
+SQUARE = Layer(["both", "dimension", "colour"])
+SQUARE.unit("square", {"both": -2, "dimension": 1, "colour": 1}, 1)
+SQUARE.freeze()
 
 
 # ---- one reading of the table --------------------------------------------
@@ -753,6 +785,12 @@ def read(grid, cells, fp):
         return dict(zip(REL3.names, np.array(out).T))
 
     att, measure_w, rel = slots(acts, relate)
+    same = np.zeros(n)
+    for c in range(n):
+        for b in range(c):
+            match = np.maximum(1 - ((fp[:, c] - fp[:, b]) ** 2).sum(axis=1), 0)
+            same[c] = max(same[c], (here[:, c] * match).sum() / max(here[:, c].sum(), 1.0))
+    measure_w = OWN(COPY(np.stack([same, measure_w], axis=1)))[:, 0]
     dim, colour, facet1, facet2 = att["dim"], att["colour"], att["facet1"], att["facet2"]
 
     # Rows per mark: the attention heads gather the fingerprints of their
@@ -766,6 +804,14 @@ def read(grid, cells, fp):
     both = weights * (is_number @ dim[:n]) * (is_number @ first[:n])
     rough = roughness(values @ dim[:n], values @ first[:n], both)
     cloud = CLOUD2(CLOUD1(np.array([rough, dim[:n] @ (rows - distinct), dim[:n] @ rows])))[0]
+
+    line_fp = np.concatenate([gather(dim), gather(colour)])
+    line_w = np.concatenate([here @ dim[:n], here @ colour[:n]])
+    square = SQUARE(np.array([count_distinct(line_fp, line_w), dim[:n] @ distinct, colour[:n] @ distinct]))[0] \
+        * (1 - colour[n])
+    # How many powers of ten the first measure spans, if all its values are above zero.
+    span = (values @ first[:n])[both_first := weights * (is_number @ first[:n]) > 0.5]
+    orders = float(np.log10(span.max() / span.min())) if len(span) and span.min() > 0 else 0.0
 
     groups = axis_groups(values, weights[:, None] * is_number, measure_w)
     together = max((g.sum() for g in groups), default=0.0)
@@ -786,6 +832,8 @@ def read(grid, cells, fp):
         together,                                          # the most measures that share one axis
         len(groups),                                       # the axes the measures need
         p_header[0] * (measure_w @ np.array([rate_bit(t) for t in grid[0]])) / max(measure_w.sum(), 1.0),
+        square,                                            # the dimension and the colour hold the same values
+        orders,                                            # powers of ten between the smallest and largest value
     ])
     # The measures in order, for the axes and the size of a scatter: each
     # attention is pushed off the columns the ones before it took.
@@ -816,7 +864,8 @@ JUDGED_CELLS = [
     ("2024-03-05", DT), ("2024/03/05", DT), ("05.03.2024", DT), ("3/5/2024", DT), ("3/5/24", DT),
     ("2024-03", DT), ("2024-Q1", DT), ("Q3 2024", DT), ("Mar 2024", DT), ("March 5, 2024", DT),
     ("5 Mar 2024", DT), ("2024-03-05T10:00:00Z", DT), ("2024-03-05 10:00", DT), ("1 Sept 1999", DT),
-    ("1136073600000", DT), ("1136073600", DT), ("2136073600000", N), ("113607360000", N), ("1136073600.5", N),
+    ("1136073600000", DT), ("1136073600", DT), ("1754006400000000", DT), ("1754006400000000000", DT),
+    ("17540064000000000", N), ("3754006400000000", N), ("2136073600000", N), ("113607360000", N), ("1136073600.5", N),
     ("north", TX), ("Q1", TX), ("March", TX), ("18-24", TX), ("65+", TX), ("ORD-1007", TX),
     ("ORD-2024", TX), ("2024 plan", TX), ("v1.2.3", TX), ("A-12", TX), ("10:30", TX), ("n/a", TX),
     ("1/2", TX), ("555-123-4567", TX), ("12 kg", TX), ("-", TX), ("#REF!", TX), ("Šiauliai", TX),

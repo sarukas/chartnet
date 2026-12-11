@@ -34,7 +34,7 @@ export function recommendCharts(table: Table | null): Result {
 }
 
 const SCHEMA = { $schema: "https://vega.github.io/schema/vega-lite/v5.json" };
-const MARK_NAMES: Record<string, string> = { bar: "bars", line: "line", text: "number", point: "scatter" };
+const MARK_NAMES: Record<string, string> = { bar: "bars", line: "line", text: "number", point: "scatter", rect: "heatmap" };
 
 /** The charts for a table, recomputed as the table changes. The table
  *  comes from the input network: cleanText for a paste, cleanRecords for

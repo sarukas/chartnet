@@ -244,6 +244,10 @@ def full_spec(r):
     names, di = r["titles"], r["di"]
     schema = {"$schema": "https://vega.github.io/schema/vega-lite/v5.json"}
     first = r["measures"][0]
+    if r["mark"] == "rect":                      # a cross table: the heatmap of its bars, both axes in the order of the table
+        spec = alternative_spec(r, "heatmap")
+        spec["encoding"]["y"]["sort"] = None
+        return {**schema, **spec}
     if r["mark"] == "point" and r["channel"] == "detail":
         return {**schema, **scatter_spec(r, *r["scatter_measures"][:3 if r["size"] == "measure" else 2], label=di)}
     if r["mark"] == "point" and r["size"] == "measure":
@@ -414,7 +418,11 @@ def alternative_spec(r, name):
         return table_spec(r)
     if name in ("scatter", "bubble"):            # the measures against each other; the dimension labels the points
         return scatter_spec(r, *r["scatter_measures"][:3 if name == "bubble" else 2], label=r["di"])
+    if r["mark"] == "rect":                      # a matrix is drawn from its bars, and so are its alternatives
+        r = {**r, "mark": "bar"}
     spec = {k: v for k, v in full_spec(r).items() if k != "$schema"}
+    if name == "bars":
+        return spec
     enc = spec["encoding"]
     faceted = "row" in enc or "column" in enc
     if name == "dots":
@@ -436,6 +444,8 @@ def alternative_spec(r, name):
         enc["color"] = {**measure, "type": "quantitative"}
         if r["measure_scale"] == "diverging":                    # two hues that meet at zero
             enc["color"]["scale"] = {"scheme": "redblue", "domainMid": 0}
+        elif r["measure_scale"] == "log":                        # values over a wide range: equal steps for equal factors
+            enc["color"]["scale"] = {"type": "log"}
         if isinstance(spec.get("title"), dict):                  # the measure's name had moved to the title
             enc["color"]["title"] = spec.pop("title")["text"]
         if d == "x":

@@ -297,6 +297,12 @@ export function fullSpec(r: Recommendation): Spec {
   const names = r.titles;
   const first = r.measures[0];
   const sm = r.scatterMeasures;
+  if (r.mark === "rect") {
+    // a cross table: the heatmap of its bars, both axes in the order of the table
+    const spec = alternativeSpec(r, "heatmap");
+    spec.encoding.y.sort = null;
+    return { ...SCHEMA, ...spec };
+  }
   if (r.mark === "point" && r.channel === "detail")
     return { ...SCHEMA, ...scatterSpec(r, sm[0], sm[1], r.size === "measure" ? sm[2] ?? null : null, r.di) };
   if (r.mark === "point" && r.size === "measure") return { ...SCHEMA, ...scatterSpec(r, r.di!, sm[0], sm[1] ?? null) };
@@ -493,7 +499,9 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
     const sm = r.scatterMeasures;
     return scatterSpec(r, sm[0], sm[1], name === "bubble" ? sm[2] ?? null : null, r.di);
   }
+  if (r.mark === "rect") r = { ...r, mark: "bar" }; // a matrix is drawn from its bars, and so are its alternatives
   const { $schema: _, ...spec } = fullSpec(r);
+  if (name === "bars") return spec;
   const enc = spec.encoding;
   const faceted = "row" in enc || "column" in enc;
   const asColumns = () => {
@@ -519,6 +527,7 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
     enc[m] = { field: colour.field, type: "nominal", title: colour.title ?? null, sort: null };
     enc.color = { ...measure, type: "quantitative" };
     if (r.measureScale === "diverging") enc.color.scale = { scheme: "redblue", domainMid: 0 }; // two hues that meet at zero
+    else if (r.measureScale === "log") enc.color.scale = { type: "log" }; // equal steps for equal factors
     if (spec.title && typeof spec.title === "object") {
       enc.color.title = spec.title.text; // the measure's name had moved to the title
       delete spec.title;
