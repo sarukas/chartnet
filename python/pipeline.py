@@ -404,11 +404,10 @@ def alternative_spec(r, name):
     return spec
 
 
-NEAREST = ["dots", "columns", "area", "pie", "heatmap", "scatter", "bubble", "table"]   # how little each changes; breaks ties between equal scores
-
-
 def ranked_alternatives(r):
-    return sorted(r["alt_scores"].items(), key=lambda kv: (-round(kv[1], 2), NEAREST.index(kv[0])))
+    """By score. Equal conditions give nearly equal scores; the network's
+    own small bias per alternative then decides the order."""
+    return sorted(r["alt_scores"].items(), key=lambda kv: -kv[1])
 
 
 def alternatives(r, threshold=0.5):

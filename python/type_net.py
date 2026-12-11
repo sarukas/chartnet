@@ -31,6 +31,7 @@ import numpy as np
 
 import vocab
 from layers import Layer, merge, r, read_out, softmax
+from limits import MAX_COLOURS, MAX_FACET_COLUMNS, MAX_FACET_ROWS
 
 G = 6.0   # output gain, as in chart_net
 
@@ -465,9 +466,6 @@ def column_role(cells, fp, weights, grid):
 SHARP = 200.0
 POSITION = 0.2             # earlier columns win ties
 NONE_DIMENSION, NONE_OTHER = 0.75, 1.0
-MAX_FACET_ROWS = 60        # ten screens of six short panels
-MAX_FACET_COLUMNS = 4      # side by side, more are not legible
-MAX_COLOURS = 10
 
 # The dimension. A date beats a place or text, which beat a number. Among
 # places and text the one with most detail wins. Among numbers a scale

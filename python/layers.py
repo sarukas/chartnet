@@ -6,16 +6,31 @@ class Layer:
     """A ReLU layer that is built unit by unit, with named units.
 
     Inputs are named too, so a weight is written as {input name: value}.
+    `inputs` is a list of names, or a lookup {name: position} as made by
+    `join`, for a layer that reads several earlier layers at once.
+
+    With share=True, a unit that has the weights and bias of an earlier
+    one is not built again: its name becomes a second name of that unit.
+    Neighbouring steps share a unit this way: the upper unit of "at least
+    2" is the lower unit of "at least 3".
     """
 
-    def __init__(self, inputs):
-        self.inputs = list(inputs)
-        self.names, self.rows, self.bias = [], [], []
+    def __init__(self, inputs, share=False):
+        self.inputs = inputs if isinstance(inputs, dict) else {name: i for i, name in enumerate(inputs)}
+        self.width = max(self.inputs.values()) + 1
+        self.share = share
+        self.names, self.rows, self.bias, self.lookup = [], [], [], {}
 
     def unit(self, name, weights, bias=0.0):
-        row = np.zeros(len(self.inputs))
+        row = np.zeros(self.width)
         for k, v in weights.items():
-            row[self.inputs.index(k)] += v
+            row[self.inputs[k]] += v
+        if self.share:
+            for i, (other, b) in enumerate(zip(self.rows, self.bias)):
+                if b == bias and np.array_equal(other, row):
+                    self.lookup[name] = i
+                    return
+        self.lookup[name] = len(self.names)
         self.names.append(name)
         self.rows.append(row)
         self.bias.append(bias)
@@ -39,6 +54,18 @@ class Layer:
         return np.maximum(x @ self.W.T + self.b, 0)
 
 
+def join(*layers):
+    """The lookup of several layers side by side: what a later layer sees
+    when it reads all of them (a skip connection)."""
+    out, offset = {}, 0
+    for layer in layers:
+        for name, i in layer.lookup.items():
+            assert name not in out, name
+            out[name] = offset + i
+        offset += len(layer.names)
+    return out
+
+
 def r(name, sign=1.0):
     """Weights that read a ramp of the previous layer."""
     return {name + "+": sign, name + "-": -sign}
@@ -53,11 +80,13 @@ def merge(*dicts):
 
 
 def read_out(layer, rows):
-    """A linear layer over the units of `layer`: one {unit: weight} per output."""
-    W = np.zeros((len(rows), len(layer.names)))
+    """A linear layer over the units of `layer` (or over a lookup made by
+    `join`): one {unit: weight} per output."""
+    lookup = layer if isinstance(layer, dict) else layer.lookup
+    W = np.zeros((len(rows), max(lookup.values()) + 1))
     for i, weights in enumerate(rows):
         for k, v in weights.items():
-            W[i, layer.names.index(k)] += v
+            W[i, lookup[k]] += v
     return W
 
 
