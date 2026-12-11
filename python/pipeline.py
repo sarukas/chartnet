@@ -1,8 +1,9 @@
 """CSV -> network -> Vega-Lite spec.
 
-The network (prototype.py) decides the mark, the x type and the y
-aggregate. Everything here is plumbing around it: reading the CSV,
-describing the x column, and writing the network's tokens into a spec.
+The network (prototype.py) decides the mark, the channel and type of the
+dimension, and the aggregate of the measure. Everything here is plumbing
+around it: reading the CSV, describing the dimension column, and writing
+the network's tokens into a spec.
 
     python3 python/pipeline.py data.csv            # the network's fragment
     python3 python/pipeline.py data.csv --spec     # a complete spec with data
@@ -122,51 +123,52 @@ def column_index(header, name, default):
     raise SystemExit(f"no column '{name}'; columns are: {', '.join(header)}")
 
 
-def recommend(header, body, x=None, y=None):
+def recommend(header, body, dimension=None, measure=None):
     """Runs the network on a table. Returns everything a caller may need."""
-    xi = column_index(header, x, 0)
-    yi = column_index(header, y, 1 if xi == 0 else 0)
-    cell = lambda r, i: r[i].strip() if i < len(r) else ""
-    kind, distinct, rows = column_shape(cell(r, xi) for r in body)
+    di = column_index(header, dimension, 0)
+    mi = column_index(header, measure, 1 if di == 0 else 0)
+    kind, distinct, rows = column_shape(r[di] if di < len(r) else "" for r in body)
     probs = forward(features(kind, distinct, rows))
-    mark, x_type, y_aggregate = decode(probs)
-    return dict(xi=xi, yi=yi, x_name=header[xi], y_name=header[yi] if yi < len(header) else "y",
+    mark, channel, dtype, aggregate = decode(probs)
+    return dict(di=di, mi=mi, dim_name=header[di], measure_name=header[mi] if mi < len(header) else "value",
                 kind=kind, distinct=distinct, rows=rows, probs=probs,
-                mark=mark, x_type=x_type, y_aggregate=y_aggregate)
+                mark=mark, channel=channel, type=dtype, aggregate=aggregate)
 
 
 def fragment(r):
     """The part of the spec that the network decides, and nothing else."""
-    enc = {"x": {"type": r["x_type"]}}
-    if r["y_aggregate"] != "none":
-        enc["y"] = {"aggregate": r["y_aggregate"]}
+    enc = {r["channel"]: {"type": r["type"]}}
+    if r["aggregate"] != "none":
+        enc["x" if r["channel"] == "y" else "y"] = {"aggregate": r["aggregate"]}
     return {"mark": r["mark"], "encoding": enc}
 
 
 def full_spec(r, body):
     """The fragment, plus data and field names, as a spec that renders.
 
-    Data fields are always called x and y, with the CSV headers as titles,
-    so that a header such as "a.b" or "rate[%]" cannot be read as a path.
+    Data fields are always called dim and value, with the CSV headers as
+    titles, so that a header such as "a.b" or "rate[%]" cannot be read as
+    a path.
     """
     values = []
     for row in body:
-        xv = row[r["xi"]].strip() if r["xi"] < len(row) else ""
-        yv = parse_number(row[r["yi"]].strip()) if r["yi"] < len(row) else None
-        if not xv or yv is None:
+        dv = row[r["di"]].strip() if r["di"] < len(row) else ""
+        mv = parse_number(row[r["mi"]].strip()) if r["mi"] < len(row) else None
+        if not dv or mv is None:
             continue
-        if r["x_type"] == "temporal":
-            xv = to_iso(xv) or f"{xv}-01-01T00:00:00"
+        if r["type"] == "temporal":
+            dv = to_iso(dv) or f"{dv}-01-01T00:00:00"
         elif r["kind"] == "numeric":
-            xv = parse_number(xv)
-        values.append({"x": xv, "y": yv})
+            dv = parse_number(dv)
+        values.append({"dim": dv, "value": mv})
     spec = fragment(r)
-    spec["encoding"]["x"].update(field="x", title=r["x_name"])
-    if r["x_type"] in ("nominal", "ordinal") and r["kind"] != "numeric":
-        spec["encoding"]["x"]["sort"] = None      # keep the order of the file
-    y = spec["encoding"].setdefault("y", {})
-    y.update(field="y", type="quantitative",
-             title=f"{y['aggregate']} of {r['y_name']}" if "aggregate" in y else r["y_name"])
+    dim = spec["encoding"][r["channel"]]
+    dim.update(field="dim", title=r["dim_name"])
+    if r["type"] in ("nominal", "ordinal") and r["kind"] != "numeric":
+        dim["sort"] = None      # keep the order of the file
+    m = spec["encoding"].setdefault("x" if r["channel"] == "y" else "y", {})
+    m.update(field="value", type="quantitative",
+             title=f"{m['aggregate']} of {r['measure_name']}" if "aggregate" in m else r["measure_name"])
     return {"$schema": "https://vega.github.io/schema/vega-lite/v5.json",
             "data": {"values": values}, **spec}
 
@@ -174,18 +176,18 @@ def full_spec(r, body):
 def main():
     ap = argparse.ArgumentParser(description="Recommend a chart with the hand-wired network.")
     ap.add_argument("csv", help="CSV file with a header row, or - for standard input")
-    ap.add_argument("--x", help="x column, by header name or 1-based position (default: first)")
-    ap.add_argument("--y", help="y column (default: second)")
+    ap.add_argument("--dimension", help="dimension column, by header name or 1-based position (default: first)")
+    ap.add_argument("--measure", help="measure column (default: second)")
     ap.add_argument("--spec", action="store_true", help="print a complete Vega-Lite spec with the data")
     args = ap.parse_args()
     header, body = read_csv(args.csv)
-    r = recommend(header, body, args.x, args.y)
+    r = recommend(header, body, args.dimension, args.measure)
     print(json.dumps(full_spec(r, body) if args.spec else fragment(r), indent=2 if args.spec else None))
     conf, i = [], 0
     for name, tokens in HEADS:
         conf.append(f"{name} {max(r['probs'][i:i + len(tokens)]):.0%}")
         i += len(tokens)
-    print(f"x = {r['x_name']}: {r['kind']}, {r['distinct']} distinct values in {r['rows']} rows; "
+    print(f"dimension = {r['dim_name']}: {r['kind']}, {r['distinct']} distinct values in {r['rows']} rows; "
           + ", ".join(conf), file=sys.stderr)
 
 

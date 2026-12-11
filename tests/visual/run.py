@@ -1,7 +1,7 @@
 """Visual test suite: CSV -> network -> Vega-Lite -> PNG.
 
 For each case in cases.tsv this runs the pipeline on cases/<case>.csv,
-compares the network's tokens with the expected ones, and renders the
+compares the network's four tokens with the expected ones, and renders the
 spec to out/<case>.png. out/contact.png shows all cases on one sheet.
 
 A case with status xfail is a known wrong answer: it is rendered, and
@@ -32,8 +32,8 @@ def main():
         header, body = read_csv(HERE / "cases" / f"{c['case']}.csv")
         r = recommend(header, body)
         spec = full_spec(r, body)
-        got = (r["mark"], r["x_type"], r["y_aggregate"])
-        want = (c["mark"], c["x.type"], c["y.aggregate"])
+        got = (r["mark"], r["channel"], r["type"], r["aggregate"])
+        want = (c["mark"], c["channel"], c["type"], c["aggregate"])
         png = vlc.vegalite_to_png(spec, scale=2)
         (out / f"{c['case']}.png").write_bytes(png)
         (out / f"{c['case']}.vl.json").write_text(json.dumps(spec, indent=1) + "\n")
@@ -45,7 +45,7 @@ def main():
         else:
             verdict = "ok" if ok else "FAIL"
             failures += not ok
-        print(f"{verdict:6s} {c['case']:24s} {'/'.join(got):28s}"
+        print(f"{verdict:6s} {c['case']:24s} {'/'.join(got):30s}"
               + ("" if got == want else f" expected {'/'.join(want)}"))
         if verdict != "ok":
             print(f"       {c['why']}")
