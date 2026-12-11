@@ -1,0 +1,11 @@
+case	mark	x.type	y.aggregate	status	why
+monthly_revenue	line	temporal	none	pass	baseline: 12 months
+revenue_by_region	bar	nominal	none	pass	baseline: 5 categories
+dose_response_shuffled	line	quantitative	none	pass	rows are in random order; the line must follow x, not the file
+store_ids	bar	nominal	none	xfail	identifiers that parse as numbers: 15 unique values look exactly like a curve
+year_totals	bar	ordinal	none	pass	years parse as numbers and as dates; three of them are a comparison, not a trend
+ratings_raw	bar	ordinal	mean	pass	numeric x with 5 values over 80 raw rows in random order
+quarterly_signups	line	temporal	none	pass	"Q1 2024" is a date that Vega cannot parse unless it is normalised
+age_bands	bar	nominal	none	pass	labels made of digits and dashes, quoted "1,204" numbers, a blank row, brackets in a header
+daily_readings	line	temporal	mean	pass	4 readings per day, D.M.YYYY dates, a dot in a header
+customer_ages	bar	ordinal	mean	pass	53 distinct numeric values but 600 rows: observations, not a curve
