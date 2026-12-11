@@ -1,0 +1,8 @@
+[package]
+name = "chartnet"
+version = "0.1.0"
+edition = "2021"
+description = "A hand-wired neural network that recommends a chart type from the shape of the data"
+publish = false
+
+[dependencies]
