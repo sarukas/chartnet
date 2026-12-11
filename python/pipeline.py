@@ -1,9 +1,9 @@
 """CSV -> network -> Vega-Lite spec.
 
 The network (prototype.py) decides the mark, the channel and type of the
-dimension, and the aggregate of the measure. Everything here is plumbing
-around it: reading the CSV, describing the dimension column, and writing
-the network's tokens into a spec.
+dimension, the aggregate of the measure, and what colour splits the chart
+by. Everything here is plumbing around it: reading the CSV, describing
+its columns, and writing the network's tokens into a spec.
 
     python3 python/pipeline.py data.csv            # the network's fragment
     python3 python/pipeline.py data.csv --spec     # a complete spec with data
@@ -114,7 +114,7 @@ def read_csv(path):
 
 
 def column_index(header, name, default):
-    if name is None:
+    if name is None or name == "":
         return default
     if name in header:
         return header.index(name)
@@ -123,55 +123,106 @@ def column_index(header, name, default):
     raise SystemExit(f"no column '{name}'; columns are: {', '.join(header)}")
 
 
-def recommend(header, body, dimension=None, measure=None):
+def recommend(header, body, dimension=None, measure=None, series=None):
     """Runs the network on a table. Returns everything a caller may need."""
+    col = lambda i: [r[i].strip() if i < len(r) else "" for r in body]
     di = column_index(header, dimension, 0)
-    # Default measure: the first other column that holds numbers.
-    numeric = [i for i in range(len(header)) if i != di
-               and column_shape(r[i] if i < len(r) else "" for r in body)[0] == "numeric"]
-    mi = column_index(header, measure, numeric[0] if numeric else (1 if di == 0 else 0))
-    kind, distinct, rows = column_shape(r[di] if di < len(r) else "" for r in body)
-    probs = forward(features(kind, distinct, rows))
-    mark, channel, dtype, aggregate = decode(probs)
-    return dict(di=di, mi=mi, dim_name=header[di], measure_name=header[mi] if mi < len(header) else "value",
-                kind=kind, distinct=distinct, rows=rows, probs=probs,
-                mark=mark, channel=channel, type=dtype, aggregate=aggregate)
+    kinds = [column_shape(col(i))[0] for i in range(len(header))]
+    others = [i for i in range(len(header)) if i != di]
+    # Measures: the other columns that hold numbers, or the one that was named.
+    measures = [i for i in others if kinds[i] == "numeric"]
+    if measure is not None:
+        measures = [column_index(header, measure, None)]
+    # Series candidate: the first other column that holds categories.
+    categorical = [i for i in others if kinds[i] == "categorical" and i not in measures]
+    si = column_index(header, series, categorical[0] if categorical else None)
+
+    kind, distinct, rows = column_shape(col(di))
+    series_distinct = pairs = 0
+    if si is not None:
+        present = [(d, c) for d, c in zip(col(di), col(si)) if d and c]
+        series_distinct, pairs = len({c for _, c in present}), len(set(present))
+    probs = forward(features(kind, distinct, rows, series_distinct, pairs, max(len(measures), 1)))
+    mark, channel, dtype, aggregate, color = decode(probs)
+    return dict(di=di, si=si, measures=measures or [others[0] if others else di],
+                kind=kind, distinct=distinct, rows=rows,
+                series_distinct=series_distinct, pairs=pairs, probs=probs,
+                mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color)
 
 
 def fragment(r):
-    """The part of the spec that the network decides, and nothing else."""
+    """The part of the spec that the network decides, and nothing else.
+
+    It names no columns. With color = measures, the measure columns are
+    folded into the pair (key, value); their names go into the empty fold
+    list when the full spec is written.
+    """
     enc = {r["channel"]: {"type": r["type"]}}
+    m = {}
     if r["aggregate"] != "none":
-        enc["x" if r["channel"] == "y" else "y"] = {"aggregate": r["aggregate"]}
-    return {"mark": r["mark"], "encoding": enc}
+        m["aggregate"] = r["aggregate"]
+    spec = {"mark": r["mark"]}
+    if r["color"] == "series":
+        enc["color"] = {"type": "nominal"}
+    elif r["color"] == "measures":
+        spec["transform"] = [{"fold": []}]
+        m["field"] = "value"
+        enc["color"] = {"field": "key", "type": "nominal"}
+    if m:
+        enc["x" if r["channel"] == "y" else "y"] = m
+    return {**spec, "encoding": enc}
 
 
-def full_spec(r, body):
+def full_spec(r, header, body):
     """The fragment, plus data and field names, as a spec that renders.
 
-    Data fields are always called dim and value, with the CSV headers as
-    titles, so that a header such as "a.b" or "rate[%]" cannot be read as
-    a path.
+    Data fields get safe names (dim, value, series, or a cleaned header)
+    with the CSV headers as titles, so that a header such as "a.b" or
+    "rate[%]" cannot be read as a path.
     """
+    wide = r["color"] == "measures"
+    safe = {}
+    for i in r["measures"]:
+        name = re.sub(r"[^\w ]", "_", header[i]) or f"column {i + 1}"
+        safe[i] = name if name not in safe.values() and name != "dim" else f"{name} ({i + 1})"
+    cell = lambda row, i: row[i].strip() if i < len(row) else ""
     values = []
     for row in body:
-        dv = row[r["di"]].strip() if r["di"] < len(row) else ""
-        mv = parse_number(row[r["mi"]].strip()) if r["mi"] < len(row) else None
-        if not dv or mv is None:
+        dv = cell(row, r["di"])
+        if not dv:
             continue
         if r["type"] == "temporal":
             dv = to_iso(dv) or f"{dv}-01-01T00:00:00"
         elif r["kind"] == "numeric":
             dv = parse_number(dv)
-        values.append({"dim": dv, "value": mv})
+        v = {"dim": dv}
+        if wide:
+            v.update({safe[i]: parse_number(cell(row, i)) for i in r["measures"]})
+        else:
+            v["value"] = parse_number(cell(row, r["measures"][0]))
+            if v["value"] is None:
+                continue
+        if r["color"] == "series":
+            v["series"] = cell(row, r["si"])
+            if not v["series"]:
+                continue
+        values.append(v)
+
     spec = fragment(r)
-    dim = spec["encoding"][r["channel"]]
-    dim.update(field="dim", title=r["dim_name"])
+    enc = spec["encoding"]
+    dim = enc[r["channel"]]
+    dim.update(field="dim", title=header[r["di"]])
     if r["type"] in ("nominal", "ordinal") and r["kind"] != "numeric":
         dim["sort"] = None      # keep the order of the file
-    m = spec["encoding"].setdefault("x" if r["channel"] == "y" else "y", {})
+    m = enc.setdefault("x" if r["channel"] == "y" else "y", {})
+    name = "value" if wide else header[r["measures"][0]]
     m.update(field="value", type="quantitative",
-             title=f"{m['aggregate']} of {r['measure_name']}" if "aggregate" in m else r["measure_name"])
+             title=f"{m['aggregate']} of {name}" if "aggregate" in m else name)
+    if wide:
+        spec["transform"][0]["fold"] = list(safe.values())
+        enc["color"].update(title=None, sort=None)
+    elif r["color"] == "series":
+        enc["color"].update(field="series", title=header[r["si"]], sort=None)
     return {"$schema": "https://vega.github.io/schema/vega-lite/v5.json",
             "data": {"values": values}, **spec}
 
@@ -180,18 +231,20 @@ def main():
     ap = argparse.ArgumentParser(description="Recommend a chart with the hand-wired network.")
     ap.add_argument("csv", help="CSV file with a header row, or - for standard input")
     ap.add_argument("--dimension", help="dimension column, by header name or 1-based position (default: first)")
-    ap.add_argument("--measure", help="measure column (default: the first other numeric column)")
+    ap.add_argument("--measure", help="measure column (default: every other numeric column)")
+    ap.add_argument("--series", help="series candidate column (default: the first other categorical column)")
     ap.add_argument("--spec", action="store_true", help="print a complete Vega-Lite spec with the data")
     args = ap.parse_args()
     header, body = read_csv(args.csv)
-    r = recommend(header, body, args.dimension, args.measure)
-    print(json.dumps(full_spec(r, body) if args.spec else fragment(r), indent=2 if args.spec else None))
+    r = recommend(header, body, args.dimension, args.measure, args.series)
+    print(json.dumps(full_spec(r, header, body) if args.spec else fragment(r), indent=2 if args.spec else None))
     conf, i = [], 0
     for name, tokens in HEADS:
         conf.append(f"{name} {max(r['probs'][i:i + len(tokens)]):.0%}")
         i += len(tokens)
-    print(f"dimension = {r['dim_name']}: {r['kind']}, {r['distinct']} distinct values in {r['rows']} rows; "
-          + ", ".join(conf), file=sys.stderr)
+    cand = f"{header[r['si']]} ({r['series_distinct']} values)" if r["si"] is not None else "none"
+    print(f"dimension = {header[r['di']]}: {r['kind']}, {r['distinct']} distinct values in {r['rows']} rows; "
+          f"series candidate = {cand}; {len(r['measures'])} measure column(s)\n" + ", ".join(conf), file=sys.stderr)
 
 
 if __name__ == "__main__":

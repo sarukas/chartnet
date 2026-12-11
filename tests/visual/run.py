@@ -1,7 +1,7 @@
 """Visual test suite: CSV -> network -> Vega-Lite -> PNG.
 
 For each case in cases.tsv this runs the pipeline on cases/<case>.csv,
-compares the network's four tokens with the expected ones, and renders the
+compares the network's five tokens with the expected ones, and renders the
 spec to out/<case>.png. out/contact.png shows all cases on one sheet.
 
 A case with status xfail is a known wrong answer: it is rendered, and
@@ -31,10 +31,9 @@ def main():
     for c in cases:
         header, body = read_csv(HERE / "cases" / f"{c['case']}.csv")
         r = recommend(header, body)
-        spec = full_spec(r, body)
-        # The network has no output for a second dimension yet: series is always none.
-        got = (r["mark"], r["channel"], r["type"], r["aggregate"], "none")
-        want = (c["mark"], c["channel"], c["type"], c["aggregate"], c["series"])
+        spec = full_spec(r, header, body)
+        got = (r["mark"], r["channel"], r["type"], r["aggregate"], r["color"])
+        want = (c["mark"], c["channel"], c["type"], c["aggregate"], c["color"])
         png = vlc.vegalite_to_png(spec, scale=2)
         (out / f"{c['case']}.png").write_bytes(png)
         (out / f"{c['case']}.vl.json").write_text(json.dumps(spec, indent=1) + "\n")
@@ -46,7 +45,7 @@ def main():
         else:
             verdict = "ok" if ok else "FAIL"
             failures += not ok
-        print(f"{verdict:6s} {c['case']:30s} {'/'.join(got):34s}"
+        print(f"{verdict:6s} {c['case']:30s} {'/'.join(got):36s}"
               + ("" if got == want else f" expected {'/'.join(want)}"))
         if verdict != "ok":
             print(f"       {c['why']}")
@@ -58,7 +57,8 @@ def main():
                             "color": "black" if verdict == "ok" else "firebrick"})
         panels.append(panel)
 
-    sheet = {"$schema": "https://vega.github.io/schema/vega-lite/v5.json", "columns": 4, "concat": panels}
+    sheet = {"$schema": "https://vega.github.io/schema/vega-lite/v5.json", "columns": 4, "concat": panels,
+             "resolve": {"scale": {"color": "independent"}}}
     (out / "contact.png").write_bytes(vlc.vegalite_to_png(sheet, scale=2))
     print(f"\n{len(cases)} cases, {failures} unexpected; charts in {out.relative_to(Path.cwd()) if out.is_relative_to(Path.cwd()) else out}")
     return 1 if failures else 0

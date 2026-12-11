@@ -1,0 +1,16 @@
+region,product,revenue
+North,Core,52
+North,Flow,65
+North,Match,87
+South,Core,23
+South,Flow,79
+South,Match,51
+East,Core,26
+East,Flow,40
+East,Match,34
+West,Core,67
+West,Flow,80
+West,Match,51
+Central,Core,68
+Central,Flow,89
+Central,Match,33

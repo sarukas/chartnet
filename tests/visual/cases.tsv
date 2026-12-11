@@ -1,4 +1,4 @@
-case	mark	channel	type	aggregate	series	status	why
+case	mark	channel	type	aggregate	color	status	why
 monthly_revenue	line	x	temporal	none	none	pass	baseline: a time series of 12 months
 revenue_by_region	bar	y	nominal	none	none	pass	baseline: one result split by 5 categories
 dose_response_shuffled	line	x	quantitative	none	none	pass	rows are in random order; the line must follow the dose, not the file
@@ -9,5 +9,10 @@ quarterly_signups	line	x	temporal	none	none	pass	"Q1 2024" is a date that Vega c
 age_bands	bar	y	nominal	none	none	pass	labels made of digits and dashes, quoted "1,204" numbers, a blank row, brackets in a header
 daily_readings	line	x	temporal	mean	none	pass	4 readings per day, D.M.YYYY dates, a dot in a header
 customer_ages	line	x	quantitative	mean	none	pass	53 ages over 600 raw rows in random order: only the means form a curve
-revenue_by_month_region_long	line	x	temporal	none	region	xfail	long format: 12 months x 4 regions, one row per pair; each region is its own line
-revenue_by_month_region_wide	line	x	temporal	none	all measures	xfail	wide format: one column per region; each column is its own line
+revenue_by_month_region_long	line	x	temporal	none	series	pass	long format: 12 months x 4 regions, one row per pair; each region is its own line
+revenue_by_month_region_wide	line	x	temporal	none	measures	pass	wide format: one column per region; each column is its own line
+invoices_by_month_region	line	x	temporal	mean	series	pass	several invoices per month and region, shuffled: one averaged line per region
+revenue_by_region_product	bar	y	nominal	none	series	pass	a snapshot with a second dimension: bars split by product
+orders_log	line	x	temporal	mean	none	pass	the text column is an identifier with one value per row, not a series
+monthly_with_quarter_label	line	x	temporal	none	none	pass	a label column on unique dates: colouring by it would cut the line into pieces
+revenue_by_month_12_countries	line	x	temporal	mean	none	pass	12 series are too many colours: the network falls back to one averaged line
