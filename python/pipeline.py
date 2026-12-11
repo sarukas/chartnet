@@ -7,9 +7,11 @@ The two networks make every decision:
     chart_net   the mark, the channel and type of the dimension, the
                 aggregate of the measure, and what colour splits by
 
-The code here is plumbing: it reads the file, applies the decisions (it
-transposes the table, takes off the header, picks the columns the
-attention points at), and writes the tokens into a spec.
+The networks decide in one forward pass, without cutting or turning the
+table: the header is a soft mask and the orientation a mixture. The code
+here is plumbing: it reads the file and, once the networks have decided,
+writes the tokens into a spec with the data of the columns that the
+attention points at.
 
     python3 python/pipeline.py data.csv            # the network's fragment
     python3 python/pipeline.py data.csv --spec     # a complete spec with data
@@ -19,8 +21,6 @@ import csv
 import json
 import re
 import sys
-
-import numpy as np
 
 import chart_net
 import type_net
@@ -94,53 +94,34 @@ def read_grid(path):
 def recommend(grid):
     """Runs both networks on a rectangle of text. Returns a dict with every
     decision and what the spec writer needs."""
-    cells = np.array([[type_net.encode_cell(t) for t in row] for row in grid])
+    # One forward pass. The type network reads the table both as it lies
+    # and turned; the chart network runs on each reading, and the two
+    # answers are mixed by the orientation probabilities.
+    p_orientation, readings = type_net.forward(grid)
+    per_reading = [chart_net.forward(rd["inputs"]) for rd in readings]
+    probs = p_orientation[0] * per_reading[0] + p_orientation[1] * per_reading[1]
+    mark, channel, dtype, aggregate, color = chart_net.decode(probs)
 
-    p_orientation = type_net.orientation(cells)
-    orientation = type_net.ORIENTATION[int(p_orientation.argmax())]
-    if orientation == "wide":                                  # records in columns: turn the table
-        grid, cells = [list(r) for r in zip(*grid)], cells.transpose(1, 0, 2)
-
-    p_header = type_net.header(cells)
-    has_header = type_net.HEADER[int(p_header.argmax())] == "header"
+    # From here on, plumbing: make the table the networks decided on, so
+    # that the spec writer has concrete rows and columns to take data from.
+    k = int(p_orientation.argmax())
+    rd = readings[k]
+    if k == 1:                                   # records in columns: turn the table
+        grid = [list(row) for row in zip(*grid)]
+    has_header = rd["p_header"][0] > 0.5
     names = [t or f"column {i + 1}" for i, t in enumerate(grid[0])] if has_header else \
             [f"column {i + 1}" for i in range(len(grid[0]))]
     if has_header:
-        grid, cells = grid[1:], cells[1:]
-
+        grid = grid[1:]
     n = len(names)
-    columns = [[row[c] for row in grid] for c in range(n)]
-    roles, acts, stats, p_roles = [], [], [], []
-    for c in range(n):
-        p, a, distinct, rows, st = type_net.column_role(cells[:, c], columns[c])
-        p_roles.append(p)
-        roles.append(type_net.ROLES[int(p.argmax())])
-        acts.append(a)
-        stats.append(st)
-
-    dim, series, measure_w = type_net.slots(acts)
-    di = int(dim.argmax()) if dim.argmax() < n else None
-    si = int(series.argmax()) if series.argmax() < n else None
-    measures = [c for c in range(n) if measure_w[c] > 0.5]
-
-    # The inputs of the chart network: what the attention reads off the columns.
-    get = lambda key: np.array([a[key] for a in acts])
-    spread, unique = np.array([s[1] for s in stats]), np.array([s[0] for s in stats])
-    pairs = 0.0
-    if di is not None and si is not None:
-        present = [(a, b) for a, b in zip(columns[di], columns[si]) if a and b]
-        pairs = len(set(present)) / max(len(present), 1)
-    x = np.array([
-        dim[:n] @ get("date"), dim[:n] @ get("number"), dim[:n] @ (get("text") + get("geo")),
-        dim[:n] @ spread, dim[:n] @ unique + dim[n] / max(len(grid), 1),
-        1 - series[n], series[:n] @ spread, pairs, measure_w.sum() / 10,
-    ])
-    probs = chart_net.forward(x)
-    mark, channel, dtype, aggregate, color = chart_net.decode(probs)
-    return dict(grid=grid, names=names, columns=columns, roles=roles, p_roles=p_roles,
-                orientation=orientation, p_orientation=p_orientation,
-                header="header" if has_header else "no header", p_header=p_header,
-                di=di, si=si, measures=measures, inputs=x, probs=probs,
+    pointed = lambda attention: int(attention.argmax()) if attention.argmax() < n else None
+    return dict(grid=grid, names=names, columns=[[row[c] for row in grid] for c in range(n)],
+                roles=[type_net.ROLES[int(p.argmax())] for p in rd["p_roles"]], p_roles=rd["p_roles"],
+                orientation=type_net.ORIENTATION[k], p_orientation=p_orientation,
+                header="header" if has_header else "no header", p_header=rd["p_header"],
+                di=pointed(rd["dim"]), si=pointed(rd["series"]),
+                measures=[c for c in range(n) if rd["measure_w"][c] > 0.5],
+                inputs=rd["inputs"], probs=probs,
                 mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color)
 
 

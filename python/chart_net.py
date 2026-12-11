@@ -29,87 +29,61 @@ import sys
 
 import numpy as np
 
+from layers import Layer, merge, r, read_out
+
 # ---- inputs -------------------------------------------------------------
-# About the dimension column:
-# i0 temporal       1 if it parses as dates/times
-# i1 numeric        1 if it is numeric (and not temporal)
-# i2 categorical    1 otherwise
-# i3 spread         log2(distinct values) / 10, clipped to [0, 1]
-# i4 uniqueness     distinct values / rows
-# About the other columns:
-# i5 series         1 if another categorical column exists (the series candidate)
-# i6 series_spread  log2(distinct values of the candidate) / 10, clipped
-# i7 pair_unique    distinct (dimension, candidate) pairs / rows
-# i8 measures       number of measure columns / 10
-#
-# In the pipeline these inputs are not computed by code from the table:
-# type_net.py detects the role of each column and attends to the ones
-# that fill the dimension, series and measure slots.
-FEATURES = ["temporal", "numeric", "categorical", "spread", "uniqueness",
-            "series", "series_spread", "pair_unique", "measures"]
-
-K_S = 20.0   # ramp slope on a spread (ramp width 1/K = 0.05 -> ~0.5 octave)
-K_M = 60.0   # steeper slope for "too many colours": 10 and 11 must differ
-K_1 = 200.0  # ramp slope for "one row per value" (ramp width 0.005)
-# Ramp centres sit between the last value on one side and the first on the
-# other, so the boundary cases land on the right side instead of tying.
-T_TEMPORAL = np.log2(3.5) / 10   # dates read as a series from 4 points
-T_NUMERIC = np.log2(11.5) / 10   # numbers need 12 points to read as a curve
-T_SINGLE = 0.995                 # values repeat: the measure must be aggregated
-T_SEVERAL = np.log2(1.5) / 10    # colour needs at least 2 groups
-T_MANY = np.log2(10.5) / 10      # ... and at most 10
-T_SEVERAL_M = 0.15               # the same two limits on the count of measures / 10
-T_MANY_M = 1.05
-
-# Layer 1 (9 -> 22, ReLU): ramp half-detectors and flag pass-through.
-# A pair (relu(z + .5), relu(z - .5)) subtracts to a clamp of z+.5 to [0, 1].
-#          input, slope, centre
-RAMPS = [
-    (3, K_S, T_TEMPORAL),   # h0,  h1   enough dates
-    (3, K_S, T_NUMERIC),    # h2,  h3   enough numbers
-    (4, K_1, T_SINGLE),     # h7,  h8   one row per dimension value
-    (6, K_S, T_SEVERAL),    # h10, h11  several series
-    (6, K_M, T_MANY),       # h12, h13  too many series
-    (7, K_1, T_SINGLE),     # h14, h15  one row per (dimension, series) pair
-    (8, K_S, T_SEVERAL_M),  # h16, h17  several measures
-    (8, K_S, T_MANY_M),     # h18, h19  too many measures
-    (3, K_S, T_SEVERAL),    # h20, h21  several dimension values
+# In the pipeline none of these is computed by code: type_net.py detects
+# the role of each column, counts distinct values with an attention layer,
+# and attends to the columns that fill the dimension, series and measure
+# slots. All counts are raw counts.
+INPUTS = [
+    "temporal",         # the dimension is a date
+    "numeric",          # the dimension is a number
+    "categorical",      # the dimension is text or a place
+    "distinct",         # distinct values of the dimension
+    "repeats",          # rows of the dimension minus its distinct values
+    "rows",             # rows
+    "series",           # a series column was found
+    "series_distinct",  # distinct values of the series column
+    "pair_repeats",     # rows minus distinct (dimension, series) pairs
+    "measures",         # number of measure columns
 ]
-RAMP_AT = [0, 2, 7, 10, 12, 14, 16, 18, 20]
-W1 = np.zeros((22, 9))
-B1 = np.zeros(22)
-for (i, k, t), h in zip(RAMPS, RAMP_AT):
-    W1[h, i] = W1[h + 1, i] = k
-    B1[h], B1[h + 1] = -k * t + 0.5, -k * t - 0.5
-W1[4, [0, 2]] = 1, -1    # h4 temporal (categorical inhibits)
-W1[5, [1, 2]] = 1, -1    # h5 numeric  (categorical inhibits)
-W1[6, 2] = 1             # h6 categorical
-W1[9, 5] = 1             # h9 a series candidate exists
+TOLERANCE = 0.005   # 1 repeat per 200 rows is not yet "values repeat"
+
+# Layer 1 (10 -> 22, ReLU): ramps and flags. A ramp is a pair of units,
+# relu(z + .5) and relu(z - .5), whose difference clamps z + .5 to [0, 1].
+L1 = Layer(INPUTS)
+L1.at_least("enough_dates", {"distinct": 1}, 4)             # dates read as a series from 4 points
+L1.ramp("enough_numbers", {"distinct": 1}, 11.5, 0.5)       # numbers need 12 to read as a curve; 11 is a near miss
+L1.at_least("several", {"distinct": 1}, 2)
+L1.at_least("repeats", {"repeats": 1, "rows": -TOLERANCE}, 1)       # values of the dimension repeat
+L1.at_least("pair_repeats", {"pair_repeats": 1, "rows": -TOLERANCE}, 1)
+L1.at_least("several_series", {"series_distinct": 1}, 2)    # colour needs at least 2 groups
+L1.at_least("many_series", {"series_distinct": 1}, 11)      # ... and at most 10
+L1.at_least("several_measures", {"measures": 1}, 2)
+L1.at_least("many_measures", {"measures": 1}, 11)
+L1.unit("temporal", {"temporal": 1, "categorical": -1})     # categorical inhibits
+L1.unit("numeric", {"numeric": 1, "categorical": -1})
+L1.unit("categorical", {"categorical": 1})
+L1.unit("has_series", {"series": 1})
+L1.freeze()
 
 # Layer 2 (22 -> 10, ReLU): soft AND gates, relu(sum of n terms - (n-1)),
 # and the facts the output heads need carried forward. A negated term
 # (1 - r) costs nothing in the bias: it cancels one of the -1.
-ENOUGH_T, ENOUGH_N, SINGLE, SEVERAL_S, MANY_S, PAIR, SEVERAL_M, MANY_M, SEVERAL_D = RAMP_AT
-W2 = np.zeros((10, 22))
-
-
-def ramp(row, at, sign=1.0):
-    W2[row, at], W2[row, at + 1] = sign, -sign
-
-
-ramp(0, ENOUGH_T); W2[0, 4] = 1          # a0 line over time = temporal AND enough points
-ramp(1, ENOUGH_N); W2[1, 5] = 1          # a1 curve          = numeric AND enough points
-W2[2, 4] = 1                             # a2 temporal
-W2[3, 5] = 1                             # a3 numeric
-W2[4, 6] = 1                             # a4 categorical
-ramp(5, SINGLE)                          # a5 single = one row per dimension value
-# a6 series = candidate AND several AND NOT too many AND NOT single
-W2[6, 9] = 1; ramp(6, SEVERAL_S); ramp(6, MANY_S, -1); ramp(6, SINGLE, -1)
-# a7 exact = series AND one row per (dimension, series) pair
-W2[7] = W2[6]; ramp(7, PAIR)
-ramp(8, SEVERAL_M); ramp(8, MANY_M, -1)  # a8 wide = several measures AND NOT too many
-ramp(9, SEVERAL_D, -1)                   # a9 lone = NOT several dimension values
-B2 = np.array([-1.0, -1.0, 0, 0, 0, 0, -1.0, -2.0, 0, 1.0])
+L2 = Layer(L1.names)
+L2.unit("time", merge(r("enough_dates"), {"temporal": 1}), -1)      # line over time
+L2.unit("curve", merge(r("enough_numbers"), {"numeric": 1}), -1)
+L2.unit("temporal", {"temporal": 1})
+L2.unit("numeric", {"numeric": 1})
+L2.unit("categorical", {"categorical": 1})
+L2.unit("single", r("repeats", -1), 1)                              # one row per dimension value
+SERIES = merge({"has_series": 1}, r("several_series"), r("many_series", -1), r("repeats"))
+L2.unit("series", SERIES, -2)                                       # a usable series on a repeating dimension
+L2.unit("exact", merge(SERIES, r("pair_repeats", -1)), -2)          # ... with one row per pair
+L2.unit("wide", merge(r("several_measures"), r("many_measures", -1)))
+L2.unit("lone", r("several", -1), 1)                                # nothing to split the value by
+L2.freeze()
 
 # Layer 3 (10 -> 14, linear): logits of the five heads.
 G = 6.0   # a fully-on gate gives a logit margin of 6: about 99.8% for two tokens
@@ -120,31 +94,30 @@ HEADS = [
     ("measure.aggregate", ["none", "mean"]),
     ("color", ["none", "series", "measures"]),
 ]
-W3 = np.array([
-    # time curve temp num  cat single series exact wide  lone
-    [-G,  -G,   0,   0,   0,   0,   0,     0,   0,     0],   # mark = bar
-    [G,    G,   0,   0,   0,   0,   0,     0,   0,     0],   # mark = line
-    [0,    0,   0,   0,   0,   0,   0,     0,   0, 2 * G],   # mark = text      nothing to split the value by
-    [-G,  -G,   0,   0,   0,   0,   0,     0,   0,     0],   # dimension.channel = y    horizontal bars
-    [G,    G,   0,   0,   0,   0,   0,     0,   0,     0],   # dimension.channel = x    a line runs along x
-    [0,    0,   0,   0,   G,   0,   0,     0,   0,     0],   # dimension.type = nominal       categorical
-    [-G,  -G,   G,   G,   0,   0,   0,     0,   0,     0],   # dimension.type = ordinal       dates or numbers, but no line
-    [G,    0,   0,   0,   0,   0,   0,     0,   0,     0],   # dimension.type = temporal      line over time
-    [0,    G,   0,   0,   0,   0,   0,     0,   0,     0],   # dimension.type = quantitative  curve
-    [0,    0,   0,   0,   0,   G,   0,     G,   0,     0],   # measure.aggregate = none   one row per mark
-    [0,    0,   0,   0,   0,  -G,   0,    -G,   0,     0],   # measure.aggregate = mean
-    [0,    0,   0,   0,   0,   0,   0,     0,   0,     0],   # color = none      (bias only)
-    [0,    0,   0,   0,   0,   0, 2 * G,   0,   0, -2 * G],  # color = series    beats measures when both hold
-    [0,    0,   0,   0,   0,   0,   0,     0,   G, -2 * G],  # color = measures  text has no colour
-], dtype=float)
+LINE = {"time": G, "curve": G}
+NO_LINE = {"time": -G, "curve": -G}
+W3 = read_out(L2, [
+    NO_LINE,                                    # mark = bar
+    LINE,                                       # mark = line
+    {"lone": 2 * G},                            # mark = text
+    NO_LINE,                                    # dimension.channel = y    horizontal bars
+    LINE,                                       # dimension.channel = x    a line runs along x
+    {"categorical": G},                         # dimension.type = nominal
+    merge(NO_LINE, {"temporal": G, "numeric": G}),   # dimension.type = ordinal: dates or numbers, but no line
+    {"time": G},                                # dimension.type = temporal
+    {"curve": G},                               # dimension.type = quantitative
+    {"single": G, "exact": G},                  # measure.aggregate = none   one row per mark
+    {"single": -G, "exact": -G},                # measure.aggregate = mean
+    {},                                         # color = none      (bias only)
+    {"series": 2 * G, "lone": -2 * G},          # color = series    beats measures when both hold
+    {"wide": G, "lone": -2 * G},                # color = measures  text has no colour
+])
 B3 = np.array([G / 2, -G / 2, -G / 2, G / 2, -G / 2, 0, 0, 0, 0, -G / 2, G / 2, G / 2, -G / 2, 0])
 
 
 def forward(x):
     """Returns the 14 probabilities: a softmax within each head."""
-    h = np.maximum(W1 @ x + B1, 0)
-    a = np.maximum(W2 @ h + B2, 0)
-    z = W3 @ a + B3
+    z = W3 @ L2(L1(x)) + B3
     out, i = [], 0
     for _, tokens in HEADS:
         s = z[i:i + len(tokens)]
@@ -164,13 +137,13 @@ def decode(p):
 
 
 def features(kind, distinct, rows, series=0, pairs=0, measures=1):
-    """series: distinct values of the series candidate, 0 if there is none.
-    pairs: distinct (dimension, candidate) pairs. measures: measure columns."""
-    spread = lambda n: min(1.0, np.log2(max(n, 1)) / 10)
+    """Inputs for a table described by counts, for the judging harness.
+    series: distinct values of the series column, 0 if there is none.
+    pairs: distinct (dimension, series) pairs. measures: measure columns."""
     return np.array([
         kind == "temporal", kind == "numeric", kind == "categorical",
-        spread(distinct), distinct / max(rows, 1),
-        series > 0, spread(series), pairs / max(rows, 1), measures / 10,
+        distinct, rows - distinct, rows,
+        series > 0, series, rows - pairs, measures,
     ], dtype=float)
 
 
@@ -183,7 +156,7 @@ def reference(kind, distinct, rows, series=0, pairs=0, measures=1):
         dtype = "ordinal"
     else:
         dtype = "temporal" if kind == "temporal" else "quantitative"
-    single = distinct / max(rows, 1) >= 0.995
+    single = (rows - distinct) - TOLERANCE * rows <= 0.5
     lone = distinct < 2
     by_series = 2 <= series <= 10 and not single
     if lone:
@@ -192,7 +165,7 @@ def reference(kind, distinct, rows, series=0, pairs=0, measures=1):
         color = "series"
     else:
         color = "measures" if 2 <= measures <= 10 else "none"
-    exact = by_series and pairs / max(rows, 1) >= 0.995
+    exact = by_series and (rows - pairs) - TOLERANCE * rows <= 0.5
     return ("text" if lone else "line" if line else "bar", "x" if line else "y", dtype,
             "none" if single or exact else "mean", color)
 
@@ -291,7 +264,7 @@ def main():
 
 
 def dump():
-    """Parity fixture for a port: the 9 inputs, then the 14 probabilities."""
+    """Parity fixture for a port: the 10 inputs, then the 14 probabilities."""
     for _, base, extra, _ in judged():
         x = features(*base, **extra)
         print("\t".join(f"{v:.12f}" for v in [*x, *forward(x)]))

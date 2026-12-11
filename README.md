@@ -37,7 +37,7 @@ whether to split by colour:
   regions, doses. The **measure** is the number that is shown. A line puts
   the dimension on x. Horizontal bars put it on y, and the measure on x.
 - A table is **tall** if its records are rows, and **wide** if its records
-  are columns. A wide table is turned before anything else happens.
+  are columns.
 - A second dimension is either a **series** column (`month, region, revenue`)
   or it is spread over several measure columns (`month, north, south, east`).
 
@@ -56,7 +56,9 @@ whether to split by colour:
 4. **Tweak the weights by hand** and repeat from 3.
 5. **Port to Rust** once the Python version has settled.
 
-Judging has changed the networks seven times so far:
+Judging has changed the networks seven times so far (the move of data
+preparation from code into the networks, described below, changed no
+decision and is not counted):
 
 - Ramps centred exactly on a threshold tied at 50%, so the centres moved to
   sit between the last value on one side and the first on the other.
@@ -82,22 +84,26 @@ Judging has changed the networks seven times so far:
 ## The type network
 
 [`python/type_net.py`](python/type_net.py). It never parses a date or a
-number. It reads characters.
+number. It reads characters, and it reads the table in one forward pass:
+nothing is cut off or turned on the way.
 
 ### Cell encoder
 
-One vector per cell: `nonempty`, `number`, `date`, `year`, `geo`.
+One vector per cell: `nonempty`, `number`, `date`, `year`, `geo`. And a
+fingerprint, used only to tell whether two cells hold the same text.
 
-1. **Character embedding.** Each character becomes a vector of 14 channels:
-   digit, letter, dash, slash, dot, colon, comma, space, plus, other, and
-   four channels for the digits 1, 2, 9 and 0.
-2. **Convolution**, 6 characters wide, ReLU, summed over the cell:
+1. **Character embedding.** Each character becomes a vector of 42 channels:
+   10 classes (digit, letter, dash, slash, dot, colon, comma, space, plus,
+   other), 6 channels for the digits 0 to 4 and 9, and 26 for the letters,
+   whatever their case.
+2. **Convolution**, 11 characters wide, ReLU, summed over the cell:
    - a run of digits starts here (the sum is the number of digit groups);
    - a year: `19dd` or `20dd` with no digit before or after (two filters);
-   - a sign after a digit, as in `65+` and `18-24`.
-3. **Lexicon embeddings.** A word table marks months and quarters, and a
-   cell table marks places: countries, two-letter country codes and US
-   states ([`python/vocab.py`](python/vocab.py)). Anything else is zero.
+   - a sign after a digit, as in `65+` and `18-24`;
+   - one filter per month and quarter word, matched as a whole word
+     (`mar`, `march`, `q1`; 29 filters).
+3. **Place table.** A cell that is a country, a two-letter country code or
+   a US state ([`python/vocab.py`](python/vocab.py)) gets a place bit.
 4. **MLP** on the pooled counts:
    - layer 1 has "at least k" detectors, such as *two dots* or *a second
      group of digits*;
@@ -110,9 +116,14 @@ One vector per cell: `nonempty`, `number`, `date`, `year`, `geo`.
      | date B | a year and a month or quarter word | `Mar 2024` `Q1 2024` |
      | date C | three digit groups around two slashes | `3/5/24` |
      | year | a year and nothing else | `2024` |
-     | geo | the cell is in the place table | `France` `LT` `Texas` |
+     | geo | the place bit is on | `France` `LT` `Texas` |
 
    - layer 3 joins the three date gates.
+5. **Fingerprint.** Each character adds the product of a vector for the
+   character and a vector for its position; the sum over the cell is 16
+   numbers. The same text gives the same fingerprint, and different text
+   in practice a different one. These two tables are the only weights
+   that are not hand-picked: they are fixed random numbers.
 
 ### Orientation head: tall or wide
 
@@ -128,6 +139,10 @@ It compares the two directions on three kinds of evidence:
 
 When the evidence is even, the answer is tall.
 
+The table is not turned. The rest of the network reads it both ways, the
+chart network answers for each reading, and the two answers are mixed by
+the orientation probabilities.
+
 ### Header head
 
 A first cell speaks against a header if it is of the kind of the cells
@@ -136,11 +151,27 @@ that are not years does not count, since it may name a column. The
 evidence is max-pooled over the columns: one cell that speaks against is
 enough. A table of one row has no header.
 
+The header is not cut off. Its probability becomes a weight on the first
+row: at 100% the row counts for nothing in what follows, at 60% it counts
+for 0.4 of a row.
+
+### Distinct values: equality attention
+
+How many distinct values a column has is counted by an attention layer.
+Every cell attends to the cells before it in its column, with the score
+`relu(1 − squared distance of the fingerprints)`: 1 for the same text, 0
+for any other. A cell that finds no earlier match is a first occurrence,
+and the weighted sum of first occurrences is the distinct count.
+
+The judge checks this against an exact count on 32 columns, among them
+3,000 distinct values and 1,500 random strings that differ by one
+character.
+
 ### Column role head: measure, dimension, date or geo
 
-Inputs per column: the cell vectors, mean-pooled, and three statistics of
-the column's distinct values (how many relative to rows, how many on a log
-scale, and how evenly they are spaced if read as numbers).
+Inputs per column: the cell vectors, mean-pooled, the distinct count from
+the attention layer, and how evenly the values are spaced if read as
+numbers.
 
 | Role | Rule |
 | --- | --- |
@@ -165,25 +196,34 @@ Two attention heads point at columns, each with a "none" option:
 Every numeric column that is not the dimension is a measure. The inputs of
 the chart network are what the attention reads off the chosen columns.
 
+The number of distinct pairs of dimension and series is counted in the
+same way as distinct values: the two attention heads gather the
+fingerprints of their columns for each row, and the equality attention
+runs on the joined fingerprint.
+
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 9 inputs → 22 ReLU → 10 ReLU
-→ 14 logits.
+[`python/chart_net.py`](python/chart_net.py): 10 inputs → 22 ReLU → 10 ReLU
+→ 14 logits. All counts are raw counts.
 
 | Input | Meaning |
 | --- | --- |
 | `temporal` | the dimension is a date |
 | `numeric` | the dimension is a number |
 | `categorical` | the dimension is text or a place |
-| `spread` | log2(distinct values of the dimension) / 10 |
-| `uniqueness` | distinct values of the dimension / rows |
+| `distinct` | distinct values of the dimension |
+| `repeats` | rows minus distinct values of the dimension |
+| `rows` | rows |
 | `series` | a series column was found |
-| `series_spread` | log2(distinct values of the series) / 10 |
-| `pair_unique` | distinct pairs of dimension and series / rows |
-| `measures` | number of measure columns / 10 |
+| `series_distinct` | distinct values of the series |
+| `pair_repeats` | rows minus distinct pairs of dimension and series |
+| `measures` | number of measure columns |
 
 - **Layer 1** has nine ramps. Two units `relu(k(v − t) + ½)` and
-  `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`.
+  `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
+  are steps between two whole numbers. "Values repeat" allows 1 repeat
+  per 200 rows, and "enough numbers for a curve" is a slow ramp: 11
+  values give 25%, 12 give 75%.
 - **Layer 2** has six AND gates of the form `relu(sum of n terms − (n − 1))`:
   - *line over time*: temporal and at least 4 values;
   - *curve*: numeric and at least 12 values;
@@ -211,18 +251,30 @@ is averaged if several rows fall on one mark.
 
 ## What code still does
 
-[`python/pipeline.py`](python/pipeline.py) is plumbing, and it is worth
-being exact about where the line runs:
+It is worth being exact about where the line runs.
 
-- **Encoding.** It turns characters into indices and looks words up in the
-  lexicon tables.
-- **Statistics.** It counts the distinct values of a column and of a pair
-  of columns, and measures how evenly numeric values are spaced.
-- **Applying decisions.** It turns the table, takes off the header, and
-  picks the columns the attention points at.
+Before and inside the networks:
+
+- **Reading the file** into a rectangle of text.
+- **Character indices.** A character becomes the index of its row in the
+  embedding tables.
+- **Place lookup.** Whether a cell is in the place table. As filters this
+  would be some 500 whole-cell patterns.
+- **Even spacing.** How evenly the numeric values of a column are spaced.
+  This needs the value of each number, a sort and a comparison of gaps,
+  none of which is natural to wire by hand. It only matters for telling a
+  numeric dimension from a measure.
+
+After the networks have decided ([`python/pipeline.py`](python/pipeline.py)):
+
+- **Making the table.** It turns the table and takes off the header as
+  decided, and picks the columns the attention points at.
 - **Writing the spec.** It adds data and field names to the fragment, and
-  respells dates as ISO for Vega. This happens after the networks have
-  decided, and changes no decision.
+  respells dates as ISO for Vega.
+
+What used to be code and is now network: finding month and quarter words,
+counting distinct values and distinct pairs, removing the header, and
+turning the table.
 
 ## Use
 
@@ -238,7 +290,7 @@ in any order.
 ## Test
 
 ```
-python3 python/type_net.py         # 58 judged cells, 27 judged columns
+python3 python/type_net.py         # 58 judged cells, 27 judged columns, 32 distinct counts
 python3 python/chart_net.py        # 42 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
@@ -307,6 +359,11 @@ Type detection:
   is taken for a column of years.
 - **An evenly spaced measure of 5 or more values looks like a scale.** It
   only matters when the table has no date, place or text column.
+
+- **Equal means equal text.** `1` and `1.0` are two distinct values, and
+  so are `North` and `north`.
+- **Distinct counting is quadratic in rows.** Columns are cut at 4,000
+  rows for the count.
 
 Charts:
 

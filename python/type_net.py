@@ -1,126 +1,109 @@
 """Hand-wired type network: from the raw text of a table to the inputs
-of the chart network.
+of the chart network, in one forward pass.
 
 Nothing here parses a date or a number. The network reads characters:
 
     cell encoder    characters -> embedding -> convolution -> pooling -> MLP
                     one vector per cell: nonempty, number, date, year, geo
+                    and a fingerprint of the cell's text
     orientation     are the records in rows (tall) or in columns (wide)?
     header          is the first row a header?
+    distinct        an attention layer compares the fingerprints of a
+                    column and counts the values not seen before
     column roles    measure | dimension | date | geo, per column
     slots           attention over the columns: which one is the dimension,
                     which one the series, which ones the measures
 
-Every weight is set by hand. Code does four things that are not network:
-it turns characters and words into indices, it counts the distinct values
-of a column, it measures how evenly numeric values are spaced, and it
-applies the orientation and header decisions to the table.
+The header decision is a soft mask on the first row. The orientation
+decision blends the readings of the table as it lies and turned.
+
+Every weight is set by hand, except the fingerprint tables, which are
+fixed random numbers. Code does three things that are not network: it
+turns characters into indices, it looks a cell up in the place table,
+and it measures how evenly the numeric values of a column are spaced.
 
 Run this file to judge the cell encoder and the column roles.
 """
-import re
-import sys
-
 import numpy as np
 
 import vocab
+from layers import Layer, merge, r, read_out, softmax
 
 G = 6.0   # output gain, as in chart_net
-
-
-# ---- building blocks ----------------------------------------------------
-class Layer:
-    """A ReLU layer that is built unit by unit, with named units.
-
-    Inputs are named too, so a weight is written as {input name: value}.
-    """
-
-    def __init__(self, inputs):
-        self.inputs = list(inputs)
-        self.names, self.rows, self.bias = [], [], []
-
-    def unit(self, name, weights, bias=0.0):
-        row = np.zeros(len(self.inputs))
-        for k, v in weights.items():
-            row[self.inputs.index(k)] += v
-        self.names.append(name)
-        self.rows.append(row)
-        self.bias.append(bias)
-
-    def ramp(self, name, weights, centre, slope):
-        """Two units whose difference rises from 0 to 1 around centre."""
-        w = {k: v * slope for k, v in weights.items()}
-        self.unit(name + "+", w, -slope * centre + 0.5)
-        self.unit(name + "-", w, -slope * centre - 0.5)
-
-    def at_least(self, name, weights, k):
-        """A ramp for whole numbers: 1 if the weighted count is >= k, else 0."""
-        self.ramp(name, weights, k - 0.5, 1.0)
-
-    def freeze(self):
-        self.W, self.b = np.array(self.rows), np.array(self.bias)
-        return self
-
-    def __call__(self, x):
-        return np.maximum(x @ self.W.T + self.b, 0)
-
-
-def r(name, sign=1.0):
-    """Weights that read a ramp of the previous layer."""
-    return {name + "+": sign, name + "-": -sign}
-
-
-def merge(*dicts):
-    out = {}
-    for d in dicts:
-        for k, v in d.items():
-            out[k] = out.get(k, 0) + v
-    return out
-
-
-def softmax(z):
-    e = np.exp(z - np.max(z))
-    return e / e.sum()
 
 
 # ---- cell encoder -------------------------------------------------------
 # Character embedding: one row per ASCII code, one column per channel.
 # Row 0 stands for every character outside ASCII and counts as a letter.
-CHANNELS = ["digit", "letter", "dash", "slash", "dot", "colon", "comma", "space", "other",
-            "one", "two", "nine", "zero", "plus"]
+# A letter is on in the "letter" channel and in the channel of its own
+# name, whatever its case; the digits 0-4 and 9 have channels of their own.
+LETTERS = "abcdefghijklmnopqrstuvwxyz"
+DIGIT_NAMES = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "9": "nine"}
+CHANNELS = ["digit", "letter", "dash", "slash", "dot", "colon", "comma", "space", "other", "plus",
+            *DIGIT_NAMES.values(), *LETTERS]
+CH = {c: i for i, c in enumerate(CHANNELS)}
+SIGNS = {"-": "dash", "/": "slash", ".": "dot", ":": "colon", ",": "comma", " ": "space", "+": "plus"}
 CHAR_EMB = np.zeros((128, len(CHANNELS)))
 for code in range(1, 128):
     ch = chr(code)
-    cls = ("digit" if ch.isdigit() else "letter" if ch.isalpha() else
-           {"-": "dash", "/": "slash", ".": "dot", ":": "colon", ",": "comma", " ": "space", "+": "plus"}.get(ch, "other"))
-    CHAR_EMB[code, CHANNELS.index(cls)] = 1
-    if ch in "1290":
-        CHAR_EMB[code, CHANNELS.index({"1": "one", "2": "two", "9": "nine", "0": "zero"}[ch])] = 1
-CHAR_EMB[0, CHANNELS.index("letter")] = 1
+    cls = "digit" if ch.isdigit() else "letter" if ch.isalpha() else SIGNS.get(ch, "other")
+    CHAR_EMB[code, CH[cls]] = 1
+    if ch in DIGIT_NAMES:
+        CHAR_EMB[code, CH[DIGIT_NAMES[ch]]] = 1
+    if ch.lower() in LETTERS:
+        CHAR_EMB[code, CH[ch.lower()]] = 1
+CHAR_EMB[0, CH["letter"]] = 1
 
-# Convolution over the character sequence. Each filter looks at 6 positions:
-# the one before a spot, and five from it on. ReLU, then summed over the cell.
-TAPS = 6
-D, ONE, TWO, NINE, ZERO = (CHANNELS.index(c) for c in ["digit", "one", "two", "nine", "zero"])
-CONV = np.zeros((4, TAPS, len(CHANNELS)))
-CONV_B = np.array([0.0, -3.0, -3.0, -1.0])
-CONV[0, 0, D], CONV[0, 1, D] = -1, 1          # a run of digits starts here
-for f, (a, b) in ((1, (ONE, NINE)), (2, (TWO, ZERO))):
-    # a year: 19dd or 20dd, with no digit before or after
-    CONV[f, 0, D], CONV[f, 1, a], CONV[f, 2, b], CONV[f, 3, D], CONV[f, 4, D], CONV[f, 5, D] = -1, 1, 1, 1, 1, -1
+# Convolution over the character sequence. A filter looks at 11 positions:
+# the one before a spot, and ten from it on. ReLU, then summed over the cell.
+TAPS = 11
+FILTERS, FILTER_BIAS, FILTER_OUT = [], [], []
 
+
+def conv_filter(out, taps, bias):
+    """taps: {position: {channel: weight}}, position 0 being the one before."""
+    w = np.zeros((TAPS, len(CHANNELS)))
+    for pos, channels in taps.items():
+        for c, v in channels.items():
+            w[pos, CH[c]] = v
+    FILTERS.append(w)
+    FILTER_BIAS.append(bias)
+    FILTER_OUT.append(out)
+
+
+DIGIT, NO_DIGIT, NO_ALNUM = {"digit": 1}, {"digit": -1}, {"digit": -1, "letter": -1}
+# a run of digits starts here; the sum over the cell is the number of digit groups
+conv_filter("groups", {0: NO_DIGIT, 1: DIGIT}, 0)
+# a year: 19dd or 20dd, with no digit before or after
+for a, b in (("one", "nine"), ("two", "zero")):
+    conv_filter("years", {0: NO_DIGIT, 1: {a: 1}, 2: {b: 1}, 3: DIGIT, 4: DIGIT, 5: NO_DIGIT}, -3)
 # a sign after a digit: 65+ and 18-24 are not numbers, +5 and -12 are
-CONV[3, 1, D], CONV[3, 2, CHANNELS.index("dash")], CONV[3, 2, CHANNELS.index("plus")] = 1, 1, 1
+conv_filter("late_sign", {1: DIGIT, 2: {"dash": 1, "plus": 1}}, -1)
+# one filter per month and quarter word, as a whole word:  mar  march  q1
+for word in vocab.MONTHS + vocab.QUARTERS:
+    taps = {i + 1: {DIGIT_NAMES.get(ch, ch): 1} for i, ch in enumerate(word)}
+    taps[0], taps[len(word) + 1] = NO_ALNUM, NO_ALNUM
+    conv_filter("period_word", taps, -(len(word) - 1))
+FILTERS, FILTER_BIAS = np.array(FILTERS), np.array(FILTER_BIAS)
+CONV_OUT = ["groups", "years", "late_sign", "period_word"]
+CONV_POOL = np.array([[out == name for out in FILTER_OUT] for name in CONV_OUT], dtype=float)
 
-# Word embedding (months, quarters) and cell embedding (places).
-WORD_EMB = {w: np.array([1.0, 0.0]) for w in vocab.MONTHS + vocab.QUARTERS}
-CELL_EMB = {p: np.array([0.0, 1.0]) for p in vocab.PLACES}
-NO_EMB = np.zeros(2)
+# Cell embedding: a row per place in the lexicon, zero for everything else.
+PLACES = set(vocab.PLACES)
 
-# What the cell MLP reads: the pooled channels, the pooled filters, the embeddings.
-POOLED = CHANNELS[:9] + ["plus", "groups", "years", "late_sign", "period_word", "place"]
-COUNTS = {c: 1.0 for c in CHANNELS[:9] + ["plus"]}
-NON_DIGITS = {c: 1.0 for c in CHANNELS[1:9] + ["plus"]}
+# Fingerprint: a vector that is the same for the same text and, in practice,
+# different for different text. Each character adds the product of a random
+# vector for the character and one for its position. Not hand-picked: fixed
+# random numbers, used only to compare cells.
+FP_DIM, FP_POSITIONS = 16, 64
+_rng = np.random.default_rng(2026)
+FP_CHAR = _rng.standard_normal((256, FP_DIM))
+FP_POS = _rng.standard_normal((FP_POSITIONS, FP_DIM))
+
+# What the cell MLP reads: the pooled channels, the pooled filters, the place bit.
+POOLED = CHANNELS[:10] + CONV_OUT + ["place"]
+COUNTS = {c: 1.0 for c in CHANNELS[:10]}
+NON_DIGITS = {c: 1.0 for c in CHANNELS[1:10]}
 
 C1 = Layer(POOLED)                                 # layer 1: "at least k" detectors
 C1.at_least("any", COUNTS, 1)
@@ -172,33 +155,62 @@ C3.unit("date+", {"date_a": 1, "date_b": 1, "date_c": 1})
 C3.unit("date-", {"date_a": 1, "date_b": 1, "date_c": 1}, -1)
 C3.freeze()
 CELL_OUT = ["nonempty", "number", "date", "year", "geo"]
-C4 = np.zeros((5, len(C3.names)))                  # layer 4: linear read-out
-for i, name in enumerate(CELL_OUT):
-    for k, v in ({name: 1} if name != "date" else r("date")).items():
-        C4[i, C3.names.index(k)] = v
+C4 = read_out(C3, [{"nonempty": 1}, {"number": 1}, r("date"), {"year": 1}, {"geo": 1}])   # layer 4: linear
 
 
 def encode_cell(text):
-    """Runs the cell encoder on one cell. Returns the 5 values of CELL_OUT."""
+    """Runs the cell encoder on one cell.
+    Returns the 5 values of CELL_OUT and the fingerprint."""
     text = text.strip()
     codes = [ord(c) if ord(c) < 128 else 0 for c in text]
-    x = np.zeros((len(codes) + TAPS, len(CHANNELS)))          # zero padding: 1 before, 5 after
+    x = np.zeros((len(codes) + TAPS, len(CHANNELS)))          # zero padding: 1 before, 10 after
     x[1:1 + len(codes)] = CHAR_EMB[codes]
-    conv = np.zeros(4)
+    conv = np.zeros(len(FILTERS))
     for t in range(len(codes)):
-        conv += np.maximum(np.tensordot(CONV, x[t:t + TAPS], axes=([1, 2], [0, 1])) + CONV_B, 0)
-    words = set(re.findall(r"[a-z0-9]+", text.lower()))
-    emb = sum((WORD_EMB.get(w, NO_EMB) for w in words), NO_EMB) + CELL_EMB.get(" ".join(text.lower().split()), NO_EMB)
-    sums = x.sum(axis=0)
-    pooled = np.concatenate([sums[:9], [sums[-1], conv[0], conv[1] + conv[2], conv[3]], emb])
-    return C4 @ C3(C2(C1(pooled)))
+        conv += np.maximum(np.tensordot(FILTERS, x[t:t + TAPS], axes=([1, 2], [0, 1])) + FILTER_BIAS, 0)
+    place = float(" ".join(text.lower().split()) in PLACES)
+    pooled = np.concatenate([x.sum(axis=0)[:10], CONV_POOL @ conv, [place]])
+    fp = np.zeros(FP_DIM)
+    for t, c in enumerate(text):
+        fp += FP_CHAR[ord(c) if ord(c) < 128 else 128 + ord(c) % 128] * FP_POS[t % FP_POSITIONS]
+    return C4 @ C3(C2(C1(pooled))), fp
 
 
-def pool(cells):
-    """Mean of the cell vectors over the non-empty cells of a line.
-    Returns (number of non-empty cells, fractions number/date/year/geo)."""
-    total = cells.sum(axis=0) if len(cells) else np.zeros(5)
-    return total[0], total[1:] / max(total[0], 1.0)
+def encode(grid):
+    """Encodes a rectangle of text. Returns cell vectors [rows, columns, 5]
+    and fingerprints [rows, columns, FP_DIM]."""
+    out = [[encode_cell(t) for t in row] for row in grid]
+    return (np.array([[c[0] for c in row] for row in out]),
+            np.array([[c[1] for c in row] for row in out]))
+
+
+def pool(cells, weights=None):
+    """Weighted mean of the cell vectors of a line. The weight of a cell is
+    its nonempty value, times `weights` if given.
+    Returns (total weight, fractions number/date/year/geo)."""
+    if len(cells) == 0:
+        return 0.0, np.zeros(4)
+    w = cells[:, 0] if weights is None else cells[:, 0] * weights
+    total = w.sum()
+    return total, (w @ cells[:, 1:]) / max(total, 1.0)
+
+
+# ---- distinct values: equality attention --------------------------------
+MAX_ROWS = 4000    # the comparison is quadratic; longer columns are cut here
+
+
+def count_distinct(fp, weights):
+    """Counts the distinct fingerprints of a line.
+
+    Every cell attends to the cells before it. The attention score is
+    relu(1 - squared distance): 1 for the same text, 0 for any other. A cell
+    that finds no earlier match is a first occurrence, and the weighted sum
+    of first occurrences is the number of distinct values."""
+    fp, weights = fp[:MAX_ROWS], weights[:MAX_ROWS]
+    sq = (fp * fp).sum(axis=1)
+    match = np.maximum(1 - (sq[:, None] + sq[None, :] - 2 * fp @ fp.T), 0)
+    seen_before = np.tril(match, -1) @ weights
+    return float(weights @ np.maximum(1 - seen_before, 0))
 
 
 # ---- orientation head ---------------------------------------------------
@@ -278,18 +290,18 @@ def header(cells):
 
 
 # ---- column roles -------------------------------------------------------
-# Inputs per column: the pooled cell fractions, and three statistics of
-# its distinct values.
-COLUMN_IN = ["number", "date", "year", "geo", "uniqueness", "spread", "grid"]
+# Inputs per column: the pooled cell fractions, the distinct count from the
+# attention layer, and how evenly the values are spaced.
+COLUMN_IN = ["number", "date", "year", "geo", "distinct", "grid"]
 SHARE, K = 0.85, 20.0      # "nearly all cells": the ramp runs from 0.825 to 0.875
 R1 = Layer(COLUMN_IN)
 R1.ramp("numbers", {"number": 1}, SHARE, K)
 R1.ramp("dates", {"date": 1, "year": 1}, SHARE, K)
 R1.ramp("places", {"geo": 1}, SHARE, K)
 R1.ramp("grid", {"grid": 1}, SHARE, K)                       # evenly spaced values
-R1.ramp("five", {"spread": 1}, np.log2(4.5) / 10, K)         # at least 5 distinct values
-R1.ramp("several", {"spread": 1}, np.log2(1.5) / 10, K)      # at least 2
-R1.ramp("many", {"spread": 1}, np.log2(10.5) / 10, 60.0)     # more than 10
+R1.at_least("five", {"distinct": 1}, 5)
+R1.at_least("several", {"distinct": 1}, 2)
+R1.at_least("many", {"distinct": 1}, 11)
 R1.freeze()
 R2 = Layer(R1.names)
 R2.unit("date", r("dates"))
@@ -302,36 +314,30 @@ R2.unit("text", merge(r("numbers", -1), r("dates", -1), r("places", -1)), 1)
 R2.unit("few", merge(r("several"), r("many", -1)))           # 2 to 10 values: good for colour
 R2.freeze()
 ROLES = ["measure", "dimension", "date", "geo"]
-ROLE_W = np.zeros((4, len(R2.names)))
-for role, weights in zip(ROLES, [{"number": G, "scale": -G}, {"text": G, "scale": G}, {"date": G}, {"geo": G}]):
-    for k, v in weights.items():
-        ROLE_W[ROLES.index(role), R2.names.index(k)] = v
+ROLE_W = read_out(R2, [{"number": G, "scale": -G}, {"text": G, "scale": G}, {"date": G}, {"geo": G}])
 
 
-def column_stats(texts):
-    """The three statistics of a column that code computes: how many
-    distinct values, relative to rows and on a log scale, and how evenly
-    the distinct values are spaced if they are read as numbers."""
-    values = [t.strip() for t in texts if t.strip()]
-    distinct = set(values)
+def grid_of(texts):
+    """The one statistic that code computes: how evenly the distinct values
+    of a column are spaced when read as numbers. 1 for 5, 10, 15, 20."""
+    distinct = {t.strip() for t in texts if t.strip()}
     numbers = set()
     for v in distinct:
         try:
             numbers.add(float(v.replace(",", "")))
         except ValueError:
-            pass
+            return 0.0
     gaps = np.diff(sorted(numbers))
-    grid = float(np.mean(np.isclose(gaps, gaps.min()))) if len(gaps) and len(numbers) == len(distinct) else 0.0
-    spread = min(1.0, np.log2(max(len(distinct), 1)) / 10)
-    return len(distinct), len(values), np.array([len(distinct) / max(len(values), 1), spread, grid])
+    return float(np.mean(np.isclose(gaps, gaps.min()))) if len(gaps) else 0.0
 
 
-def column_role(cells, texts):
-    """Returns (role probabilities, layer-2 activations by name, distinct, rows, stats)."""
-    _, f = pool(cells)
-    distinct, rows, stats = column_stats(texts)
-    h = R2(R1(np.concatenate([f, stats])))
-    return softmax(ROLE_W @ h), dict(zip(R2.names, h)), distinct, rows, stats
+def column_role(cells, fp, weights, grid):
+    """Returns (role probabilities, layer-2 activations by name, rows, distinct)
+    for one column, given a weight per row."""
+    rows, f = pool(cells, weights)
+    distinct = count_distinct(fp, cells[:, 0] * weights)
+    h = R2(R1(np.concatenate([f, [distinct, grid]])))
+    return softmax(ROLE_W @ h), dict(zip(R2.names, h)), rows, distinct
 
 
 # ---- slots --------------------------------------------------------------
@@ -365,6 +371,59 @@ def slots(roles):
     series = softmax(SHARP * np.append(s2, NONE_SERIES))
     measures = np.maximum(np.array([c["number"] for c in roles]) - dim[:n], 0)
     return dim, series, measures
+
+
+# ---- one reading of the table --------------------------------------------
+PAIR = Layer(["dimension", "series"])
+PAIR.unit("both", {"dimension": 1, "series": 1}, -1)     # a row counts if both cells are there
+PAIR.freeze()
+
+
+def read(grid, cells, fp):
+    """Reads the table as it lies: header, roles, slots, and the inputs of
+    the chart network. Nothing is cut: the header is a soft mask on row 0."""
+    n_rows, n = cells.shape[:2]
+    p_header = header(cells)
+    weights = np.ones(n_rows)
+    weights[0] = 1 - p_header[0]
+    rows_total = weights.sum()
+
+    p_roles, acts, rows, distinct = [], [], [], []
+    for c in range(n):
+        texts = [row[c] for row in grid]
+        grid_stat = p_header[0] * grid_of(texts[1:]) + (1 - p_header[0]) * grid_of(texts)
+        p, a, r_, d = column_role(cells[:, c], fp[:, c], weights, grid_stat)
+        p_roles.append(p), acts.append(a), rows.append(r_), distinct.append(d)
+    rows, distinct = np.array(rows), np.array(distinct)
+    dim, series, measure_w = slots(acts)
+
+    # Distinct (dimension, series) pairs: the attention weights gather the
+    # two fingerprints of each row, and the same equality attention counts.
+    here = cells[:, :, 0] * weights[:, None]
+    pair_fp = np.concatenate([np.einsum("rcd,c->rd", fp, dim[:n]),
+                              np.einsum("rcd,c->rd", fp, series[:n])], axis=1)
+    pair_w = PAIR(np.stack([here @ dim[:n], here @ series[:n] + series[n] * weights], axis=1))[:, 0]
+    pair_repeats = pair_w.sum() - count_distinct(pair_fp, pair_w)
+
+    get = lambda key: np.array([a[key] for a in acts])
+    x = np.array([
+        dim[:n] @ get("date"), dim[:n] @ get("number"), dim[:n] @ (get("text") + get("geo")),
+        dim[:n] @ distinct + dim[n],                       # no dimension: one group
+        dim[:n] @ (rows - distinct) + dim[n] * (rows_total - 1),
+        dim[:n] @ rows + dim[n] * rows_total,
+        1 - series[n], series[:n] @ distinct, pair_repeats, measure_w.sum(),
+    ])
+    return dict(p_header=p_header, p_roles=p_roles, dim=dim, series=series, measure_w=measure_w,
+                inputs=x, rows=rows_total)
+
+
+def forward(grid):
+    """The whole type network. Returns the orientation probabilities and the
+    two readings of the table: as it lies (tall) and turned (wide)."""
+    cells, fp = encode(grid)
+    turned = [list(row) for row in zip(*grid)]
+    return orientation(cells), [read(grid, cells, fp),
+                                read(turned, cells.transpose(1, 0, 2), fp.transpose(1, 0, 2))]
 
 
 # ---- judging ------------------------------------------------------------
@@ -425,7 +484,7 @@ def main():
     print("== judged cells ==")
     wrong = 0
     for text, label in JUDGED_CELLS:
-        got = cell_class(encode_cell(text))
+        got = cell_class(encode_cell(text)[0])
         wrong += got != label
         if got != label:
             print(f"  {text!r:24} -> {got}  <-- MISMATCH, judged {label}")
@@ -434,12 +493,30 @@ def main():
     print("== judged columns ==")
     wrong = 0
     for desc, texts, label in JUDGED_COLUMNS:
-        cells = np.array([encode_cell(t) for t in texts])
-        p = column_role(cells, texts)[0]
+        cells, fp = encode([[t] for t in texts])
+        p = column_role(cells[:, 0], fp[:, 0], np.ones(len(texts)), grid_of(texts))[0]
         got = ROLES[int(p.argmax())]
         wrong += got != label
         print(f"{desc:36s} {got:10s} {p.max():.2f}" + ("" if got == label else f"  <-- MISMATCH, judged {label}"))
     print(f"columns: {len(JUDGED_COLUMNS) - wrong}/{len(JUDGED_COLUMNS)} agree")
+
+    print("\n== distinct counts: attention against an exact count ==")
+    rng = np.random.default_rng(1)
+    alphabet = list("abcdeXYZ0123456789-/. ,")
+    columns = [texts for _, texts, _ in JUDGED_COLUMNS]
+    for size in (50, 300, 1500):          # random short strings: many near-duplicates
+        columns.append(["".join(rng.choice(alphabet, rng.integers(1, 5))) for _ in range(size)])
+    columns.append([str(i) for i in range(3000)])
+    columns.append(["x" * i for i in range(1, 130)])     # longer than the position table
+    wrong = 0
+    for texts in columns:
+        cells, fp = encode([[t] for t in texts])
+        got = count_distinct(fp[:, 0], cells[:, 0, 0])
+        exact = len({t.strip() for t in texts if t.strip()})
+        if abs(got - exact) > 1e-6:
+            wrong += 1
+            print(f"  {len(texts)} cells: attention {got:.3f}, exact {exact}  <-- MISMATCH")
+    print(f"distinct: {len(columns) - wrong}/{len(columns)} agree")
 
 
 if __name__ == "__main__":
