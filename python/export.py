@@ -67,7 +67,7 @@ def weights():
         "type": {
             "layers": {name: layer(getattr(t, name)) for name in type_layers},
             "charEmb": t.CHAR_EMB, "filters": filters, "filterBias": t.FILTER_BIAS, "convPool": t.CONV_POOL,
-            "fpChar": t.FP_CHAR, "fpPos": t.FP_POS, "fold": t.FOLD, "placeMemory": t.PLACE_MEMORY,
+            "fpChar": t.FP_CHAR, "fpPos": t.FP_POS, "fold": t.FOLD, "placeMemory": t.PLACE_MEMORY, "rateMemory": t.RATE_MEMORY,
             "C4": t.C4, "roleW": t.ROLE_W, "orderW": t.ORDER_W, "orderB": t.ORDER_B,
             "channels": t.CHANNELS, "cellOut": t.CELL_OUT, "roles": t.ROLES, "orientation": t.ORIENTATION,
             "dateOrder": t.DATE_ORDER,

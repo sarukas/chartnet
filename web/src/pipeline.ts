@@ -106,6 +106,7 @@ export interface Recommendation {
   colorScale: string;
   measureScale: string;
   measureFacet: string;
+  stack: string;
   altScores: Record<string, number>;
   rough: number;
   input: InputInfo | null;
@@ -188,6 +189,7 @@ export function recommend(input: Grid, info: InputInfo | null = null): Recommend
     colorScale: tokens["color.scale"],
     measureScale: tokens["measure.scale"],
     measureFacet: tokens["measure.facet"],
+    stack: tokens["stack"],
     altScores,
     rough: rd.rough,
     input: info,
@@ -258,6 +260,15 @@ function extraFields(r: Recommendation, label: number | null = null): [string, s
   for (const [token, index, field] of facets)
     if (token !== "none") extra.push([field, token.includes("row") ? "row" : "column", index!]);
   return extra;
+}
+
+/** Bars of several colours whose values do not add up stand next to each other. */
+function sideBySide(r: Recommendation, spec: Spec): void {
+  const enc = spec.encoding;
+  if (r.stack === "grouped" && "color" in enc) {
+    const along = enc.y?.field === "dim" ? "y" : "x";
+    enc[along + "Offset"] = { field: enc.color.field, sort: enc.color.scale.domain };
+  }
 }
 
 /** The measure columns that the chart shows. */
@@ -361,6 +372,7 @@ export function fullSpec(r: Recommendation): Spec {
       enc[r.channel].title = null;
     }
   }
+  if (r.mark === "bar") sideBySide(r, spec);
   // An axis title that every panel would repeat is shown once, as a title
   // of the whole chart: the measure of lines in rows at the top left, the
   // measure of bars in columns under the panels.
@@ -495,9 +507,10 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
     spec.mark = "bar";
     asColumns();
     spec.width = { step: faceted ? 8 : 14 };
+    sideBySide(r, spec);
   } else if (name === "area") {
     spec.mark = "area"; // the lines as stacked bands
-  } else if (name === "heatmap") {
+  } else if (name === "heatmap" || name === "grid") {
     // colour moves to the other axis, the measure becomes the colour
     const d = r.channel;
     const m = d === "y" ? "x" : "y";
@@ -512,9 +525,19 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
     }
     if (d === "x") asColumns();
     else if (enc.y.sort === "-x") enc.y.sort = { field: "value", op: "sum", order: "descending" };
+    delete enc.xOffset;
+    delete enc.yOffset;
     spec.mark = "rect";
     spec.width = { step: 16 };
     spec.height = { step: 18 };
+    if (name === "grid") {
+      // the measure as the size of a bubble; the rows keep their colours
+      enc.size = { ...enc.color, scale: { range: [0, 600] } };
+      enc.color = { field: enc.y.field, type: "nominal", sort: enc.y.sort ?? null, legend: null };
+      spec.mark = "circle";
+      spec.width = { step: 44 };
+      spec.height = { step: 30 };
+    }
   } else if (name === "pie") {
     // the bars as slices, the names as colours
     const dim = enc.y;

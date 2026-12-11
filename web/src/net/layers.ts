@@ -20,6 +20,7 @@ export interface Weights {
     fpPos: number[][];
     fold: number[];
     placeMemory: number[][];
+    rateMemory: number[][];
     C4: number[][];
     roleW: number[][];
     orderW: number[][];

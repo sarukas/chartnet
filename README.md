@@ -209,6 +209,10 @@ fingerprint, used only to tell whether two cells hold the same text.
    a table. A cell attends to it with the equality score that counts
    distinct values, 1 for the same text and 0 for any other, and the sum
    is its place bit. The fingerprint used here does not see case.
+   A second memory of the same kind holds words that say a measure does
+   not add up: `avg`, `mean`, `pct`, `rate`, `share`, `growth`, `price`
+   and their like. The name of a column is read word by word against it,
+   so `avg_growth_pct` sets the rate bit of its column.
 4. **MLP** on the pooled counts:
    - layer 1 has "at least k" detectors, such as *two dots* or *a second
      group of digits*;
@@ -429,8 +433,8 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 21 inputs → 52 ReLU (ramps)
-→ 16 ReLU (decisions) → 12 ReLU (alternatives) → 50 logits. Each layer
+[`python/chart_net.py`](python/chart_net.py): 22 inputs → 54 ReLU (ramps)
+→ 16 ReLU (decisions) → 12 ReLU (alternatives) → 54 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
@@ -456,6 +460,7 @@ reads all the layers before it. All counts are raw counts.
 | `cloud` | the first measure does not follow the numeric dimension smoothly |
 | `together` | the largest number of measure columns that share one axis |
 | `groups` | number of axes the measure columns need: 1 if they all lie near each other |
+| `rates` | share of the measure columns whose name says the values do not add up (`avg`, `pct`, `rate`) |
 
 - **Layer 1** has 22 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
   and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
@@ -485,7 +490,7 @@ reads all the layers before it. All counts are raw counts.
   measure*: the measures are apart, and the chart is neither a single
   value nor a scatter. It reads the
   decisions, so "a line with colour whose parts add up" is one gate.
-- **The output** writes the logits of twenty heads, each a softmax over
+- **The output** writes the logits of twenty-two heads, each a softmax over
   the values that one place in the spec may take. It reads all three
   layers, so no unit exists only to carry a value forward.
 
@@ -507,7 +512,8 @@ them when it fills a slot, and the chart network trusts a filled slot.
 | `color.scale` | `categorical`, `ordinal` |
 | `measure.scale` | `sequential`, `diverging` |
 | `measure.facet` | `none`, `row`, `column` |
-| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble` | `no`, `yes` (one head each) |
+| `stack` | `stacked`, `grouped` |
+| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid` | `no`, `yes` (one head each) |
 
 The fragment is the most probable token of each head, written at its place
 in the spec. `none` means the property is left out. `series` adds a nominal
@@ -528,6 +534,13 @@ measure gets a panel and the colours stay the series:
 | `country, gdp per head, life expectancy` for 8 countries | two panels of bars, one per measure |
 | `month`, two rates near 3.7, two near 0.27, a day count, a percent change | four panels of lines; the paired rates share a panel, in two colours |
 | `month, region, revenue, orders` | a panel per measure, a line per region in each |
+
+`stack` says how bars of several colours stand. Stacked bars claim that
+the colours are parts of a whole, which holds for revenue by product and
+not for a mean or a rate. So the bars stand side by side (`yOffset`) when
+the measure is averaged, or when its name is in the rate memory: GDP
+growth and stock growth in percent, per region, are two bars per region,
+not one bar of their sum. The same holds for the columns alternative.
 
 A cell without a value is written into the data as `null`. Bars and
 points leave it out; a line breaks there, and a value that stands between
@@ -606,7 +619,7 @@ The palette is Vega's default, `tableau10`.
 
 ### Alternatives
 
-Most tables can be shown in more than one way. Four further heads say
+Most tables can be shown in more than one way. Nine further heads say
 which other displays would work. Each is a head of its own with the tokens
 `no` and `yes`, since several can hold at once, and the probability of
 `yes` is the score of the alternative. An alternative is offered if its
@@ -618,24 +631,26 @@ degree it is a slow ramp, so the score falls off near the limit:
 | Alternative | For | Conditions | Score |
 | --- | --- | --- | --- |
 | dots | bars and lines | there is more than one value | 100% |
-| stacked area | lines with colour | parts that add up: not averaged, nothing below zero | 100% |
+| stacked area | lines with colour | parts that add up: not averaged, not a rate, nothing below zero | 100% |
 | heatmap | bars and lines with colour | the colour is crossed with the dimension, not its parent | 100% |
+| grid of bubbles | bars and lines with colour | as the heatmap, with the value as the size of a bubble and each row in its own colour; nothing below zero | 100% |
 | scatter | bars and lines with exactly 2 measures | at least 5 points | 75% at 5 points, 100% from 6 |
 | bubbles | bars and lines with exactly 3 measures | at least 5 points; nothing below zero | as scatter |
 | columns (upright bars) | lines | at most 4 colours; no loss where there is colour; few enough points | 100% up to 12 points, 90% at 15, 50% at 24, 0% from 36 |
-| pie | bars | names, not dates or a scale; no colour; one row per slice; no value below zero; few slices | 100% up to 5 slices, 95% at 6, 5% at 7 |
+| pie | bars | names, not dates or a scale; no colour; one row per slice; not a rate; no value below zero; few slices | 100% up to 5 slices, 95% at 6, 5% at 7 |
 | table | everything but a single value | none | 100%, falling to 95% from 30 to 300 rows |
 
-A pie is refused for averaged values, because means are not parts of a
-whole. It is allowed in panels: one pie per panel. Neither a pie nor a
-heatmap is offered when the measures are in panels: both would need the
-channel that the measures hold.
+A pie and a stacked area are refused for averaged values and for rates,
+because neither are parts of a whole. A pie is allowed in panels: one pie
+per panel. A pie, a heatmap and a grid of bubbles are not offered when
+the measures are in panels: they would need the channel that the measures
+hold.
 
 The alternatives are ranked by score. Among those that work equally well,
 the one that changes least comes first: dots, columns, area, pie, heatmap,
-scatter, bubbles, table. Dots keep everything but the mark; a table drops
+grid, scatter, bubbles, table. Dots keep everything but the mark; a table drops
 the chart. This order is a small bias on each head, so it shows in the
-scores: 99.97% for dots, 99.75% for a table.
+scores: 99.98% for dots, 99.75% for a table.
 
 Columns and bars with colour are stacked, so "stacked columns" is the
 columns alternative of a coloured line, and "stacked bars" is what a
@@ -735,20 +750,20 @@ columns themselves, so the types a database reports are not needed.
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order
-python3 python/chart_net.py        # 99 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 105 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
 cd web && npm test                 # TypeScript against Python, on every visual case
 ```
 
-The visual suite has 54 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 55 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. All 54 come out as expected. Every unit of the
+chart shows in a diff. All 55 come out as expected. Every unit of the
 chart network fires in at least one of them.
 
 | Case | Trap |
@@ -782,6 +797,7 @@ chart network fires in at least one of them.
 | `population_by_country` | country names: the geo role |
 | `monthly_with_missing` | one `n/a` among the numbers must not turn the measure into text; the line breaks there |
 | `sparse_line` | a value between two gaps is drawn as a point |
+| `regions_gdp_stocks` | two kinds of growth in percent, named in a column: bars side by side, since rates do not add up |
 | `countries_two_scales` | income and life expectancy cannot share an axis: a panel of bars for each |
 | `regions_two_measures` | the colour is taken by the regions, so each measure gets a panel |
 | `countries_in_regions` | two nested levels: regions as rows, each with its own countries, largest first |
@@ -818,14 +834,14 @@ chart network fires in at least one of them.
 | `src/pipeline.ts` | the plumbing: tokens to a Vega-Lite spec, the specs of the alternatives |
 | `src/useRecommendation.ts` | the React hooks: text in, a clean table out; a clean table in, charts out |
 | `src/App.tsx`, `src/Chart.tsx` | the page, and the fitting of a spec to its width |
-| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 54 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
+| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 55 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 21 inputs and 50 probabilities of the chart network, the tokens,
+slot, the 22 inputs and 54 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
-network. All 70 agree. Numbers may differ in the last digits, since the two languages
+network. All 71 agree. Numbers may differ in the last digits, since the two languages
 add in a different order; nothing else may differ.
 
 What the design sessions decide stays in Python: the rules, the layers,
@@ -889,8 +905,10 @@ Type detection:
 
 Charts:
 
-- Bars with colour are stacked, which is Vega-Lite's default. That suits
-  parts of a whole, and misleads for measures that do not add up.
+- Bars with colour are stacked unless the measure is averaged or its name
+  holds a word from the rate memory. A rate under a plain name (`churn`,
+  `nps`) is still stacked, and so is one whose `%` the input network took
+  off the cells: the type network does not see that unit yet.
 - Measure columns are coloured on one axis if their ranges lie near each
   other, whatever their units. Revenue and a count of the same size share
   an axis; revenue in thousands and its margin in tens get a panel each.

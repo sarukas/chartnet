@@ -29,6 +29,8 @@ Run this file to judge the cell encoder, the column roles, the distinct
 count, the number reader, spacing, smoothness, the place memory and the
 date order.
 """
+import re
+
 import numpy as np
 
 import vocab
@@ -693,6 +695,19 @@ def axis_groups(values, counted, measure_w):
     return groups
 
 
+# Rate memory: words that say a measure does not add up (avg, pct, rate,
+# share, price ...). The name of a column is read word by word, each word
+# attends to the memory with the equality score, and the bit is 1 if any
+# word is in it.
+RATE_MEMORY = np.array([fingerprint(w, fold=True) for w in sorted(set(vocab.RATES))])
+
+
+def rate_bit(text):
+    words = np.array([fingerprint(w, fold=True) for w in re.findall(r"[^\W\d_]+|%", text)]).reshape(-1, FP_DIM)
+    d2 = ((RATE_MEMORY[None] - words[:, None]) ** 2).sum(axis=2)
+    return float(min(np.maximum(1 - d2, 0).sum(), 1.0))
+
+
 # ---- one reading of the table --------------------------------------------
 KEY = Layer(["dimension", "colour", "facet1", "facet2"])
 KEY.unit("all", {"dimension": 1, "colour": 1, "facet1": 1, "facet2": 1}, -3)   # a row counts if no key cell is missing
@@ -770,6 +785,7 @@ def read(grid, cells, fp):
         cloud,
         together,                                          # the most measures that share one axis
         len(groups),                                       # the axes the measures need
+        p_header[0] * (measure_w @ np.array([rate_bit(t) for t in grid[0]])) / max(measure_w.sum(), 1.0),
     ])
     # The measures in order, for the axes and the size of a scatter: each
     # attention is pushed off the columns the ones before it took.

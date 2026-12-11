@@ -39,11 +39,23 @@ function fingerprint(points: number[], fold: boolean): Vec {
   return fp;
 }
 
+/** The name of a column, word by word, against the rate memory (avg, pct,
+ *  rate, share ...): 1 if any word says that the values do not add up. */
+function rateBit(text: string): number {
+  let sum = 0;
+  for (const word of text.match(/\p{L}+|%/gu) ?? []) sum += memoryBit(T.rateMemory, [...word].map((ch) => ch.codePointAt(0)!));
+  return Math.min(sum, 1);
+}
+
 /** Attention to the place memory: 1 for a known place, 0 for any other text. */
 function placeBit(points: number[]): number {
+  return memoryBit(T.placeMemory, points);
+}
+
+function memoryBit(memory: number[][], points: number[]): number {
   const fp = fingerprint(points, true);
   let sum = 0;
-  for (const place of T.placeMemory) {
+  for (const place of memory) {
     let d2 = 0;
     for (let d = 0; d < FP_DIM; d++) d2 += (place[d] - fp[d]) ** 2;
     sum += Math.max(1 - d2, 0);
@@ -526,6 +538,7 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     cloud,
     together, // the most measures that share one axis
     groups.length, // the axes the measures need
+    (pHeader[0] * over(measureW, cols.map((c) => rateBit(grid[0][c])))) / Math.max(measureTotal, 1),
   ];
 
   // The measures in order, for the axes and the size of a scatter: each

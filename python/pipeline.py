@@ -105,7 +105,7 @@ def recommend(grid, info=None):
     made = [k for k in (0, 1) if readings[k] is not None]
     probs = sum(p_orientation[k] * chart_net.forward(readings[k]["inputs"]) for k in made) \
         / sum(p_orientation[k] for k in made)
-    mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, color_scale, measure_scale, measure_facet, *_ = \
+    mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, color_scale, measure_scale, measure_facet, stack, *_ = \
         chart_net.decode(probs)
     # The score of each alternative is the probability of yes in its head.
     names3 = [f"{head}={token}" for head, tokens in chart_net.HEADS for token in tokens]
@@ -143,7 +143,7 @@ def recommend(grid, info=None):
                 inputs=rd["inputs"], probs=probs,
                 mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color,
                 facet1=facet1, facet2=facet2, sort=sort, size=size, alt_scores=alt_scores,
-                color_scale=color_scale, measure_scale=measure_scale, measure_facet=measure_facet,
+                color_scale=color_scale, measure_scale=measure_scale, measure_facet=measure_facet, stack=stack,
                 rough=rd["rough"], input=info)
 
 
@@ -177,6 +177,14 @@ def lone_points(values, fields):
         lines.setdefault(tuple(v.get(f) for f in fields), []).append(v["value"] is not None)
     return any(a[i] and not any(a[max(i - 1, 0):i]) and not any(a[i + 1:i + 2])
                for a in lines.values() if not all(a) for i in range(len(a)))
+
+
+def side_by_side(r, spec):
+    """Bars of several colours whose values do not add up stand next to each other."""
+    enc = spec["encoding"]
+    if r["stack"] == "grouped" and "color" in enc:
+        along = "y" if "y" in enc and enc["y"].get("field") == "dim" else "x"
+        enc[along + "Offset"] = {"field": enc["color"]["field"], "sort": enc["color"]["scale"]["domain"]}
 
 
 def fragment(r):
@@ -309,6 +317,8 @@ def full_spec(r):
             # One title for the nesting, not the dimension's name on every panel.
             enc[channel]["title"] = f"{names[index]} / {names[di]}"
             enc[r["channel"]]["title"] = None
+    if r["mark"] == "bar":
+        side_by_side(r, spec)
     # An axis title that every panel would repeat is shown once, as a title
     # of the whole chart: the measure of lines in rows at the top left, the
     # measure of bars in columns under the panels.
@@ -415,9 +425,10 @@ def alternative_spec(r, name):
         if r["type"] == "temporal":
             enc["x"]["timeUnit"] = "yearmonthdate"
         spec["width"] = {"step": 8 if faceted else 14}
+        side_by_side(r, spec)
     elif name == "area":                         # the lines as stacked bands
         spec["mark"] = "area"
-    elif name == "heatmap":                      # colour moves to the other axis, the measure becomes the colour
+    elif name in ("heatmap", "grid"):            # colour moves to the other axis, the measure becomes the colour
         d = r["channel"]
         m = "x" if d == "y" else "y"
         measure, colour = enc.pop(m), enc.pop("color")
@@ -433,8 +444,14 @@ def alternative_spec(r, name):
                 enc["x"]["timeUnit"] = "yearmonthdate"
         elif enc["y"].get("sort") == "-x":
             enc["y"]["sort"] = {"field": "value", "op": "sum", "order": "descending"}
+        enc.pop("xOffset", None), enc.pop("yOffset", None)
         spec["mark"] = "rect"
         spec["width"], spec["height"] = {"step": 16}, {"step": 18}
+        if name == "grid":                       # the measure as the size of a bubble; the rows keep their colours
+            enc["size"] = {**enc.pop("color"), "scale": {"range": [0, 600]}}
+            enc["color"] = {"field": enc["y"]["field"], "type": "nominal", "sort": enc["y"].get("sort"), "legend": None}
+            spec["mark"] = "circle"
+            spec["width"], spec["height"] = {"step": 44}, {"step": 30}
     elif name == "pie":                          # the bars as slices, the names as colours
         dim = enc.pop("y")
         measure = enc.pop("x")
