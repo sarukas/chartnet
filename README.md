@@ -34,6 +34,9 @@ then decides the display:
 - **panels** (facets) for further dimensions: up to 60 down the page, which
   scrolls, and up to 4 side by side, which must stay legible;
 - the **order** of the bars: by value, along a scale, or as in the file;
+- the **colour scale**: a set of hues for names, a ramp of one hue for
+  names with an order, two hues that meet at zero for values on both sides
+  of it;
 - which **alternatives** would also work, each with a score: dots, upright
   columns, a stacked area, a pie, a heatmap, a scatter, bubbles, a plain
   table.
@@ -69,7 +72,7 @@ then decides the display:
 4. **Tweak the weights by hand** and repeat from 3.
 5. **Port to Rust** once the Python version has settled.
 
-Judging has changed the networks twelve times so far (the move of data
+Judging has changed the networks thirteen times so far (the move of data
 preparation from code into the networks, described below, changed no
 decision and is not counted):
 
@@ -107,6 +110,9 @@ decision and is not counted):
 - A heatmap was offered inside a hierarchy, where the colour is a parent
   of the bars and the grid would be nearly empty. It is no longer offered
   there.
+- Stacked columns were offered for profit with losses. Parts below zero do
+  not stack to a total, so columns are no longer offered where there is
+  colour and a value below zero.
 
 ## The type network
 
@@ -319,8 +325,8 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 17 inputs → 50 ReLU → 30 ReLU
-→ 43 logits. All counts are raw counts.
+[`python/chart_net.py`](python/chart_net.py): 19 inputs → 54 ReLU → 35 ReLU
+→ 47 logits. All counts are raw counts.
 
 | Input | Meaning |
 | --- | --- |
@@ -340,9 +346,11 @@ finding too.
 | `facet2` | a second facet column was found |
 | `ordered_labels` | share of dimension labels that hold a digit or a month word |
 | `negative` | share of measure cells below zero |
+| `series_ordered` | share of the colour column's labels that hold a digit or a month word |
+| `measures_ordered` | the same for the names of the measure columns |
 | `cloud` | the first measure does not follow the numeric dimension smoothly |
 
-- **Layer 1** has 21 ramps. Two units `relu(k(v − t) + ½)` and
+- **Layer 1** has 23 ramps. Two units `relu(k(v − t) + ½)` and
   `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
   are steps between two whole numbers. "Values repeat" allows 1 repeat
   per 200 rows, and "enough numbers for a curve" is a slow ramp: 11
@@ -362,8 +370,9 @@ finding too.
   - *facet in columns*: a crossed facet of at most 4 values, on bars, with
     no second facet;
   - *by value*: a categorical dimension whose labels carry no order;
-  - eleven gates for the alternatives, described below.
-- **Layer 3** writes the logits of seventeen heads, each a softmax over the
+  - *ordered colours*: the colour in use has labels with an order;
+  - thirteen gates for the alternatives, described below.
+- **Layer 3** writes the logits of nineteen heads, each a softmax over the
   values that one place in the spec may take:
 
 | Head | Tokens |
@@ -377,6 +386,8 @@ finding too.
 | second facet | `none`, `column` |
 | `sort` | `none`, `ascending`, `-measure` |
 | `size` | `none`, `measure` |
+| `color.scale` | `categorical`, `ordinal` |
+| `measure.scale` | `sequential`, `diverging` |
 | `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble` | `no`, `yes` (one head each) |
 
 The fragment is the most probable token of each head, written at its place
@@ -435,6 +446,27 @@ is written; the network does not decide it.
 | a scale: ratings 1 to 5 | ascending |
 | dates | none; Vega orders them |
 
+### Colour scales
+
+Vega-Lite has the schemes, and picks one from the type of the field
+alone. The network chooses the type, from what the type network knows:
+
+| Colour shows | Scale | In the spec |
+| --- | --- | --- |
+| names with no order: regions, products | a set of distinct hues | `nominal` |
+| names with an order: `18-24`, `Q1`, year columns | one hue from light to dark | `ordinal` |
+| a measure with nothing below zero (heatmap) | one ramp, light to dark | `quantitative` |
+| a measure on both sides of zero (heatmap) | two hues that meet at zero | scheme `redblue`, `domainMid` 0 |
+
+Where both a series column and measure columns could be the colour, the
+scale follows the one in use.
+
+The spec writer adds one thing: the values of the colour field are listed
+in the order of the table, in every spec. A value therefore keeps its
+colour from the chart to each of its alternatives.
+
+The palette is Vega's default, `tableau10`.
+
 ### Alternatives
 
 Most tables can be shown in more than one way. Four further heads say
@@ -453,7 +485,7 @@ degree it is a slow ramp, so the score falls off near the limit:
 | heatmap | bars and lines with colour | the colour is crossed with the dimension, not its parent | 100% |
 | scatter | bars and lines with exactly 2 measures | at least 5 points | 75% at 5 points, 100% from 6 |
 | bubbles | bars and lines with exactly 3 measures | at least 5 points; nothing below zero | as scatter |
-| columns (upright bars) | lines | at most 4 colours; few enough points | 100% up to 12 points, 90% at 15, 50% at 24, 0% from 36 |
+| columns (upright bars) | lines | at most 4 colours; no loss where there is colour; few enough points | 100% up to 12 points, 90% at 15, 50% at 24, 0% from 36 |
 | pie | bars | names, not dates or a scale; no colour; one row per slice; no value below zero; few slices | 100% up to 5 slices, 95% at 6, 5% at 7 |
 | table | everything but a single value | none | 100%, falling to 95% from 30 to 300 rows |
 
@@ -518,18 +550,18 @@ in any order.
 
 ```
 python3 python/type_net.py         # 58 judged cells, 27 judged columns, 32 distinct counts
-python3 python/chart_net.py        # 86 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 91 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 ```
 
-The visual suite has 39 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 41 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. All 39 come out as expected.
+chart shows in a diff. All 41 come out as expected.
 
 | Case | Trap |
 | --- | --- |
@@ -570,6 +602,8 @@ chart shows in a diff. All 39 come out as expected.
 | `countries_gdp_life_population` | the same with a third measure, which becomes the size |
 | `height_weight` | two columns of numbers and no curve between them: a cloud |
 | `price_rating_units` | three columns of numbers and nothing else: x, y and size |
+| `spend_by_month_age_band` | the colour column holds age bands: one hue from light to dark, not six hues |
+| `profit_by_month_unit` | profit below zero: no stacked area or columns, and a heatmap in two hues that meet at zero |
 | `irregular_smooth_curve` | x is irregular and shuffled, but the measure follows it smoothly: still a line |
 
 ## Rust port
@@ -639,6 +673,15 @@ Scatter:
 - The number reader takes the point as the decimal sign. `1.204,50` is
   misread.
 - The neighbour attention is quadratic in rows; it is cut at 4,000 rows.
+
+Colour:
+
+- A name with a digit in it counts as ordered. `Store 1`, `Store 2` get a
+  ramp, and so would product names with a model number.
+- `tableau10` is not safe for red-green colour blindness.
+- Many lines still get many hues. There is no emphasis of one series
+  against grey.
+- A value keeps its colour within one table, not across tables.
 
 Alternatives:
 

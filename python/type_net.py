@@ -624,6 +624,9 @@ def read(grid, cells, fp):
         1 - facet1[n], facet1[:n] @ distinct, facet1[:n] @ rel["parent"], 1 - facet2[n],
         dim[:n] @ ordered,
         measure_w @ np.array(negative),                    # share of negative cells, over the measures
+        colour[:n] @ ordered,
+        p_header[0] * (measure_w @ np.minimum(cells[0, :, CELL_OUT.index("digit")]
+                                             + cells[0, :, CELL_OUT.index("word")], 1)) / max(measure_w.sum(), 1.0),
         cloud,
     ])
     return dict(p_header=p_header, p_roles=p_roles, measure_w=measure_w, inputs=x, rows=rows_total, rough=rough,

@@ -35,7 +35,8 @@ def main():
         spec = full_spec(r)
         # Channel, type, colour and facets mean nothing under a text mark; sort only matters for bars.
         chart = (r["mark"], r["aggregate"]) if r["mark"] == "text" else \
-                (r["mark"], r["channel"], r["type"], r["aggregate"], r["color"],
+                (r["mark"], r["channel"], r["type"], r["aggregate"],
+                 r["color"] + (" ordinal" if r["color"] != "none" and r["color_scale"] == "ordinal" else ""),
                  r["facet1"], r["facet2"],
                  r["sort"] if r["mark"] == "bar" else "size" if r["size"] == "measure" else "-")
         alts = ",".join(a for a, p in ranked_alternatives(r) if p > 0.5) or "none"

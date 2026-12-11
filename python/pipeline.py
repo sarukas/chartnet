@@ -100,7 +100,8 @@ def recommend(grid):
     p_orientation, readings = type_net.forward(grid)
     per_reading = [chart_net.forward(rd["inputs"]) for rd in readings]
     probs = p_orientation[0] * per_reading[0] + p_orientation[1] * per_reading[1]
-    mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, *_ = chart_net.decode(probs)
+    mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, color_scale, measure_scale, *_ = \
+        chart_net.decode(probs)
     # The score of each alternative is the probability of yes in its head.
     names3 = [f"{head}={token}" for head, tokens in chart_net.HEADS for token in tokens]
     alt_scores = {a: float(probs[names3.index(f"alt.{a}=yes")]) for a in chart_net.ALTERNATIVES}
@@ -128,10 +129,24 @@ def recommend(grid):
                 inputs=rd["inputs"], probs=probs,
                 mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color,
                 facet1=facet1, facet2=facet2, sort=sort, size=size, alt_scores=alt_scores,
+                color_scale=color_scale, measure_scale=measure_scale,
                 rough=rd["rough"])
 
 
 ROW_SORT = {"op": "mean", "order": "descending"}     # panels down the page: largest first
+
+
+# Names as colours: a set of hues, or for names with an order, Vega's ramp of one hue.
+COLOUR_TYPE = {"categorical": "nominal", "ordinal": "ordinal"}
+
+
+def colour_domain(r):
+    """The values of the colour field in the order of the table. Written
+    into every spec, so that a value keeps its colour from chart to chart."""
+    if r["color"] == "measures":
+        return None
+    seen = dict.fromkeys(row[r["si"]] for row in r["grid"] if row[r["si"]])
+    return list(seen)
 
 
 def fragment(r):
@@ -150,7 +165,7 @@ def fragment(r):
         if r["size"] == "measure":
             enc["size"] = {"type": "quantitative", **m}
         if r["color"] == "series":
-            enc["color"] = {"type": "nominal"}
+            enc["color"] = {"type": COLOUR_TYPE[r["color_scale"]]}
         return {"mark": "point", "encoding": enc}
     dim = {"type": r["type"]}
     if r["mark"] == "bar":
@@ -158,11 +173,11 @@ def fragment(r):
     enc = {r["channel"]: dim}
     spec = {"mark": r["mark"]}
     if r["color"] == "series":
-        enc["color"] = {"type": "nominal"}
+        enc["color"] = {"type": COLOUR_TYPE[r["color_scale"]]}
     elif r["color"] == "measures":
         spec["transform"] = [{"fold": []}]
         m["field"] = "value"
-        enc["color"] = {"field": "key", "type": "nominal"}
+        enc["color"] = {"field": "key", "type": COLOUR_TYPE[r["color_scale"]]}
     if m:
         enc["x" if r["channel"] == "y" else "y"] = m
     if r["size"] == "measure":
@@ -244,11 +259,11 @@ def full_spec(r):
              title=f"{m['aggregate']} of {name}" if "aggregate" in m else name)
     if wide:
         spec["transform"][0]["fold"] = list(safe.values())
-        enc["color"].update(title=None, sort=None)
+        enc["color"].update(title=None, sort=None, scale={"domain": list(safe.values())})
     for field, (channel, index) in extra.items():
         enc[channel].update(field=field, title=names[index])
         if channel == "color":
-            enc[channel]["sort"] = None
+            enc[channel].update(sort=None, scale={"domain": colour_domain(r)})
         elif "sort" in enc[channel]:
             enc[channel]["sort"]["field"] = "value"
         if channel == "row" and r["mark"] == "bar":
@@ -299,6 +314,8 @@ def scatter_spec(r, xi, yi, zi=None, label=None):
         enc[axis]["scale"] = {"zero": False}
     for field, (channel, i) in extra.items():
         enc[channel] = {"field": field, "type": "nominal", "title": names[i]}
+        if channel == "color":
+            enc[channel].update(type=COLOUR_TYPE[r["color_scale"]], sort=None, scale={"domain": colour_domain(r)})
         if channel == "row":
             enc[channel]["sort"] = {**ROW_SORT, "field": "y"}
     if label is not None:
@@ -357,6 +374,8 @@ def alternative_spec(r, name):
         measure, colour = enc.pop(m), enc.pop("color")
         enc[m] = {"field": colour["field"], "type": "nominal", "title": colour.get("title"), "sort": None}
         enc["color"] = {**measure, "type": "quantitative"}
+        if r["measure_scale"] == "diverging":                    # two hues that meet at zero
+            enc["color"]["scale"] = {"scheme": "redblue", "domainMid": 0}
         if isinstance(spec.get("title"), dict):                  # the measure's name had moved to the title
             enc["color"]["title"] = spec.pop("title")["text"]
         if d == "x":
@@ -371,7 +390,9 @@ def alternative_spec(r, name):
         dim = enc.pop("y")
         measure = enc.pop("x")
         enc["theta"] = {**measure, "stack": True}
-        enc["color"] = {"field": dim["field"], "type": "nominal", "sort": None,
+        # slices with an order of their own (the file order is kept) get a ramp
+        ordered = r["type"] == "nominal" and r["sort"] == "none"
+        enc["color"] = {"field": dim["field"], "type": "ordinal" if ordered else "nominal", "sort": None,
                         "title": dim.get("title") or r["names"][r["di"]]}
         if r["sort"] == "-measure":
             enc["order"] = {"field": "value", "type": "quantitative", "sort": "descending"}

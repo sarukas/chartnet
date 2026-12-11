@@ -38,3 +38,5 @@ countries_gdp_life_population	tall	header	geo,measure,measure,measure	point/deta
 height_weight	tall	header	measure,measure	point/x/quantitative/mean/none/none/none/-	table	pass	two columns of numbers, neither on a grid, and weight does not follow a curve: a cloud
 price_rating_units	tall	header	measure,measure,measure	point/x/quantitative/none/none/none/none/size	table,scatter	pass	three columns of numbers and nothing else: x, y and size
 irregular_smooth_curve	tall	header	measure,measure	line/x/quantitative/mean/none/none/none/-	dots,table	pass	x is irregular and shuffled, but the measure follows it smoothly: still a line
+spend_by_month_age_band	tall	header	date,dimension,measure	line/x/temporal/none/series ordinal/none/none/-	dots,area,heatmap,table	pass	the colour column holds age bands, which have an order: one hue from light to dark, not six hues
+profit_by_month_unit	tall	header	date,dimension,measure	line/x/temporal/none/series/none/none/-	dots,heatmap,table	pass	profit that goes below zero: no stacked area, and the heatmap gets two hues that meet at zero
