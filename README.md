@@ -722,10 +722,6 @@ Both networks and all specs take a few milliseconds for a table of tens
 of rows, about 70 ms for 300 rows and about a second for 3,000, because
 the equality attention compares every row with every other.
 
-`src/` and `Cargo.toml` still hold a Rust CLI of the **first** version of
-the chart network, which only chose `bar` or `line`. It builds and its
-tests pass, but it has none of the above and is not kept up.
-
 ## Limits of this pass
 
 Type detection:

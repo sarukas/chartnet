@@ -34,7 +34,6 @@ was compiled from and (b) a suite of cases labelled by judgement, so
 the weights can be tweaked by inspection.
 """
 import itertools
-import sys
 
 import numpy as np
 
@@ -550,12 +549,5 @@ def main():
     print(f"grid: {total - bad}/{total} agree")
 
 
-def dump():
-    """Parity fixture for a port: the 19 inputs, then the 47 probabilities."""
-    for _, base, extra, _ in judged():
-        x = features(*base, **extra)
-        print("\t".join(f"{v:.12f}" for v in [*x, *forward(x)]))
-
-
 if __name__ == "__main__":
-    dump() if "--dump" in sys.argv else main()
+    main()
