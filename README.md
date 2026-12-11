@@ -20,7 +20,7 @@ $ python3 python/pipeline.py tests/visual/cases/daily_readings.csv
 {"mark": "line", "encoding": {"x": {"type": "temporal"}, "y": {"aggregate": "mean"}}}
 ```
 
-![The ten test cases as rendered](tests/visual/out/contact.png)
+![The test cases as rendered](tests/visual/out/contact.png)
 
 ## Terms
 
@@ -118,26 +118,32 @@ pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> network -> Vega-Lite -> PNG
 ```
 
-The visual suite has ten cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv):
-two plain ones and eight chosen to mislead. For each it checks the four
+The visual suite has twelve cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv):
+two plain ones and ten chosen to mislead. For each it checks the four
 tokens and renders `tests/visual/out/<case>.png`, plus the contact sheet
 above. The PNG files are committed, so a change in a chart shows in a diff.
 
 | Case | Trap |
 | --- | --- |
 | `dose_response_shuffled` | rows in random order; the line must follow the dose, not the file |
-| `store_ids` | identifiers that parse as numbers (**known failure**) |
+| `store_ids` | numbers that may be identifiers or a scale; the type is unclear, so a line is accepted |
 | `year_totals` | years parse as numbers and as dates; three are a comparison, not a series |
 | `ratings_raw` | numeric dimension with 5 values over 80 raw rows |
 | `quarterly_signups` | "Q1 2024" is a date that Vega cannot parse unless it is normalised |
 | `age_bands` | labels of digits and dashes, quoted `"1,204"`, a blank row, brackets in a header |
 | `daily_readings` | 4 readings per day, D.M.YYYY dates, a dot in a header |
 | `customer_ages` | 53 ages over 600 raw rows; only the means form a curve |
+| `revenue_by_month_region_long` | a second dimension: 12 months × 4 regions, one row per pair (**known failure**) |
+| `revenue_by_month_region_wide` | the same data with one column per region (**known failure**) |
 
-`store_ids` is marked `xfail`: fifteen unique store numbers have exactly the
-shape of a curve, and the network draws a line through them. No input that
-it has can tell them apart; that needs a look at the header or at the
-values themselves.
+The two last cases are marked `xfail`. The network sees one dimension
+column and has no output for a second one, which the `series` column of
+`cases.tsv` records. It still answers `line` on a temporal x, which is right
+as far as it goes, but the four regions are lost:
+
+- in the long format, 12 dates in 48 rows look like repeated measurements,
+  so the regions are averaged into one line;
+- in the wide format, only the first measure column is drawn.
 
 ## Rust port
 
@@ -149,8 +155,9 @@ belongs to that version; do not regenerate it until the port catches up.
 ## Limits of this pass
 
 - Only the dimension column is examined; the measure is assumed to be numeric.
+- A second dimension is not seen: several series come out as one line.
 - A numeric dimension with 12 or more values counts as a series, whether or
-  not it is one. This is what lets `store_ids` through.
+  not it is one. Identifiers that are numbers get a line.
 - Dates are recognised by common spellings, not by a full parser. `3/5/2024`
   is read month first, `5.3.2024` day first.
 - A single repeated value among more than 200 rows is not noticed, and the

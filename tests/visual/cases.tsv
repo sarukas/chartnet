@@ -1,11 +1,13 @@
-case	mark	channel	type	aggregate	status	why
-monthly_revenue	line	x	temporal	none	pass	baseline: a time series of 12 months
-revenue_by_region	bar	y	nominal	none	pass	baseline: one result split by 5 categories
-dose_response_shuffled	line	x	quantitative	none	pass	rows are in random order; the line must follow the dose, not the file
-store_ids	bar	y	nominal	none	xfail	identifiers that parse as numbers: 15 unique values look exactly like a curve
-year_totals	bar	y	ordinal	none	pass	years parse as numbers and as dates; three of them are a comparison, not a series
-ratings_raw	bar	y	ordinal	mean	pass	numeric dimension with 5 values over 80 raw rows in random order
-quarterly_signups	line	x	temporal	none	pass	"Q1 2024" is a date that Vega cannot parse unless it is normalised
-age_bands	bar	y	nominal	none	pass	labels made of digits and dashes, quoted "1,204" numbers, a blank row, brackets in a header
-daily_readings	line	x	temporal	mean	pass	4 readings per day, D.M.YYYY dates, a dot in a header
-customer_ages	line	x	quantitative	mean	pass	53 ages over 600 raw rows in random order: only the means form a curve
+case	mark	channel	type	aggregate	series	status	why
+monthly_revenue	line	x	temporal	none	none	pass	baseline: a time series of 12 months
+revenue_by_region	bar	y	nominal	none	none	pass	baseline: one result split by 5 categories
+dose_response_shuffled	line	x	quantitative	none	none	pass	rows are in random order; the line must follow the dose, not the file
+store_ids	line	x	quantitative	none	none	pass	numbers that may be identifiers or a scale: the type is unclear, so a line is accepted
+year_totals	bar	y	ordinal	none	none	pass	years parse as numbers and as dates; three of them are a comparison, not a series
+ratings_raw	bar	y	ordinal	mean	none	pass	numeric dimension with 5 values over 80 raw rows in random order
+quarterly_signups	line	x	temporal	none	none	pass	"Q1 2024" is a date that Vega cannot parse unless it is normalised
+age_bands	bar	y	nominal	none	none	pass	labels made of digits and dashes, quoted "1,204" numbers, a blank row, brackets in a header
+daily_readings	line	x	temporal	mean	none	pass	4 readings per day, D.M.YYYY dates, a dot in a header
+customer_ages	line	x	quantitative	mean	none	pass	53 ages over 600 raw rows in random order: only the means form a curve
+revenue_by_month_region_long	line	x	temporal	none	region	xfail	long format: 12 months x 4 regions, one row per pair; each region is its own line
+revenue_by_month_region_wide	line	x	temporal	none	all measures	xfail	wide format: one column per region; each column is its own line

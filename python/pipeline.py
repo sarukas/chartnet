@@ -126,7 +126,10 @@ def column_index(header, name, default):
 def recommend(header, body, dimension=None, measure=None):
     """Runs the network on a table. Returns everything a caller may need."""
     di = column_index(header, dimension, 0)
-    mi = column_index(header, measure, 1 if di == 0 else 0)
+    # Default measure: the first other column that holds numbers.
+    numeric = [i for i in range(len(header)) if i != di
+               and column_shape(r[i] if i < len(r) else "" for r in body)[0] == "numeric"]
+    mi = column_index(header, measure, numeric[0] if numeric else (1 if di == 0 else 0))
     kind, distinct, rows = column_shape(r[di] if di < len(r) else "" for r in body)
     probs = forward(features(kind, distinct, rows))
     mark, channel, dtype, aggregate = decode(probs)
@@ -177,7 +180,7 @@ def main():
     ap = argparse.ArgumentParser(description="Recommend a chart with the hand-wired network.")
     ap.add_argument("csv", help="CSV file with a header row, or - for standard input")
     ap.add_argument("--dimension", help="dimension column, by header name or 1-based position (default: first)")
-    ap.add_argument("--measure", help="measure column (default: second)")
+    ap.add_argument("--measure", help="measure column (default: the first other numeric column)")
     ap.add_argument("--spec", action="store_true", help="print a complete Vega-Lite spec with the data")
     args = ap.parse_args()
     header, body = read_csv(args.csv)
