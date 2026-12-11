@@ -4,15 +4,17 @@ of the chart network, in one forward pass.
 Nothing here parses a date or a number. The network reads characters:
 
     cell encoder    characters -> embedding -> convolution -> pooling -> MLP
-                    one vector per cell: nonempty, number, date, year, geo
-                    and a fingerprint of the cell's text
+                    one vector per cell: nonempty, number, date, year, geo,
+                    digit, word; and a fingerprint of the cell's text
     orientation     are the records in rows (tall) or in columns (wide)?
     header          is the first row a header?
     distinct        an attention layer compares the fingerprints of a
                     column and counts the values not seen before
     column roles    measure | dimension | date | geo, per column
+    relations       how each other dimension lies to the chosen one:
+                    crossed with it, or a parent level of it
     slots           attention over the columns: which one is the dimension,
-                    which one the series, which ones the measures
+                    which ones colour and facet, which ones are measures
 
 The header decision is a soft mask on the first row. The orientation
 decision blends the readings of the table as it lies and turned.
@@ -146,21 +148,24 @@ C2.unit("date_c", merge(r("slashes2"), r("groups3"), r("letter", -1), r("slashes
 # year: a year and nothing else                                      2024
 C2.unit("year", merge(r("year"), r("groups2", -1), r("non_digit", -1)))
 C2.unit("geo", r("place"))
+C2.unit("digit", r("digit"))                       # a label with a digit or a month in it
+C2.unit("word", r("period_word"))                  # carries an order of its own: 18-24, Jan
 C2.freeze()
 
 C3 = Layer(C2.names)                               # layer 3: OR of the dates, clamped to 1
-for name in ["nonempty", "number", "year", "geo"]:
+for name in ["nonempty", "number", "year", "geo", "digit", "word"]:
     C3.unit(name, {name: 1})
 C3.unit("date+", {"date_a": 1, "date_b": 1, "date_c": 1})
 C3.unit("date-", {"date_a": 1, "date_b": 1, "date_c": 1}, -1)
 C3.freeze()
-CELL_OUT = ["nonempty", "number", "date", "year", "geo"]
-C4 = read_out(C3, [{"nonempty": 1}, {"number": 1}, r("date"), {"year": 1}, {"geo": 1}])   # layer 4: linear
+CELL_OUT = ["nonempty", "number", "date", "year", "geo", "digit", "word"]
+C4 = read_out(C3, [{"nonempty": 1}, {"number": 1}, r("date"), {"year": 1}, {"geo": 1},
+                   {"digit": 1}, {"word": 1}])     # layer 4: linear
 
 
 def encode_cell(text):
     """Runs the cell encoder on one cell.
-    Returns the 5 values of CELL_OUT and the fingerprint."""
+    Returns the 7 values of CELL_OUT and the fingerprint."""
     text = text.strip()
     codes = [ord(c) if ord(c) < 128 else 0 for c in text]
     x = np.zeros((len(codes) + TAPS, len(CHANNELS)))          # zero padding: 1 before, 10 after
@@ -177,7 +182,7 @@ def encode_cell(text):
 
 
 def encode(grid):
-    """Encodes a rectangle of text. Returns cell vectors [rows, columns, 5]
+    """Encodes a rectangle of text. Returns cell vectors [rows, columns, 7]
     and fingerprints [rows, columns, FP_DIM]."""
     out = [[encode_cell(t) for t in row] for row in grid]
     return (np.array([[c[0] for c in row] for row in out]),
@@ -187,9 +192,9 @@ def encode(grid):
 def pool(cells, weights=None):
     """Weighted mean of the cell vectors of a line. The weight of a cell is
     its nonempty value, times `weights` if given.
-    Returns (total weight, fractions number/date/year/geo)."""
+    Returns (total weight, fractions number/date/year/geo/digit/word)."""
     if len(cells) == 0:
-        return 0.0, np.zeros(4)
+        return 0.0, np.zeros(6)
     w = cells[:, 0] if weights is None else cells[:, 0] * weights
     total = w.sum()
     return total, (w @ cells[:, 1:]) / max(total, 1.0)
@@ -302,6 +307,8 @@ R1.ramp("grid", {"grid": 1}, SHARE, K)                       # evenly spaced val
 R1.at_least("five", {"distinct": 1}, 5)
 R1.at_least("several", {"distinct": 1}, 2)
 R1.at_least("many", {"distinct": 1}, 11)
+R1.ramp("growing", {"distinct": 1}, 10, 1 / 20)              # distinct / 20, up to 1
+R1.ramp("too_many", {"distinct": 1}, 40, 1 / 40)             # falls back to 0 from 20 to 60 values
 R1.freeze()
 R2 = Layer(R1.names)
 R2.unit("date", r("dates"))
@@ -312,6 +319,9 @@ R2.unit("number", merge(r("numbers"), r("dates", -1)))
 R2.unit("scale", merge(r("numbers"), r("dates", -1), r("grid"), r("five")), -2)
 R2.unit("text", merge(r("numbers", -1), r("dates", -1), r("places", -1)), 1)
 R2.unit("few", merge(r("several"), r("many", -1)))           # 2 to 10 values: good for colour
+# detail: text or a place with many values, peaking at 20. The finest level
+# of a hierarchy has the most values; an identifier has too many.
+R2.unit("detail", merge(r("growing"), r("too_many", -1), r("numbers", -1), r("dates", -2)))
 R2.freeze()
 ROLES = ["measure", "dimension", "date", "geo"]
 ROLE_W = read_out(R2, [{"number": G, "scale": -G}, {"text": G, "scale": G}, {"date": G}, {"geo": G}])
@@ -332,89 +342,175 @@ def grid_of(texts):
 
 
 def column_role(cells, fp, weights, grid):
-    """Returns (role probabilities, layer-2 activations by name, rows, distinct)
-    for one column, given a weight per row."""
+    """Returns (role probabilities, layer-2 activations by name, rows, distinct,
+    share of ordered labels) for one column, given a weight per row."""
     rows, f = pool(cells, weights)
     distinct = count_distinct(fp, cells[:, 0] * weights)
-    h = R2(R1(np.concatenate([f, [distinct, grid]])))
-    return softmax(ROLE_W @ h), dict(zip(R2.names, h)), rows, distinct
+    h = R2(R1(np.concatenate([f[:4], [distinct, grid]])))
+    return softmax(ROLE_W @ h), dict(zip(R2.names, h)), rows, distinct, f[4] + f[5]
 
 
-# ---- slots --------------------------------------------------------------
-# Two attention heads point at columns. Each also has a "none" option.
-# Scores: a date beats a place or text, which beat a number. Among numbers
-# a scale comes first, and a number only counts if there is another one
-# left over to be the measure. Earlier columns win ties.
-SHARP = 10.0
+# ---- relations and slots ---------------------------------------------------
+# Attention heads point at columns. Each also has a "none" option. The
+# attention is sharp: two columns that are nearly as good must not share
+# a slot, or the slot would read a blend of both.
+SHARP = 200.0
+POSITION = 0.2             # earlier columns win ties
+NONE_DIMENSION, NONE_OTHER = 0.75, 1.0
+MAX_FACET_ROWS = 60        # ten screens of six short panels
+MAX_FACET_COLUMNS = 4      # side by side, more are not legible
+MAX_COLOURS = 10
+
+# The dimension. A date beats a place or text, which beat a number. Among
+# places and text the one with most detail wins. Among numbers a scale
+# comes first, and a number only counts if there is another one left over
+# to be the measure.
 MULTI = Layer(["numbers"])
 MULTI.at_least("multi", {"numbers": 1}, 2)
 MULTI.freeze()
-SLOT1 = Layer(["date", "geo", "text", "number", "scale", "multi"])
-SLOT1.unit("pass", {"date": 4, "geo": 2.5, "text": 2.5, "number": 0.5, "scale": 1})
+SLOT1 = Layer(["date", "geo", "text", "number", "scale", "detail", "multi"])
+SLOT1.unit("pass", {"date": 4, "geo": 2.5, "text": 2.5, "number": 0.5, "scale": 1, "detail": 0.5})
 SLOT1.unit("number_with_company", {"number": 0.5, "multi": 0.5}, -0.5)
 SLOT1.freeze()
-NONE_DIMENSION, NONE_SERIES, POSITION = 0.75, 1.0, 0.2
+
+# How another text or place column lies to the dimension, from three counts:
+# its distinct values, the dimension's, and the distinct pairs of the two.
+#   crossed   its values repeat under several dimension values, and the
+#             other way round: the same products under every region
+#   parent    every dimension value has one value of it: the region of a country
+REL1 = Layer(["pairs", "axis_distinct", "distinct", "candidate", "axis_categorical", "is_axis"])
+REL1.at_least("axis_repeats", {"pairs": 1, "axis_distinct": -1}, 1)
+REL1.at_least("value_repeats", {"pairs": 1, "distinct": -1}, 1)
+REL1.at_least("several", {"distinct": 1}, 2)
+REL1.at_least("over_colours", {"distinct": 1}, MAX_COLOURS + 1)
+REL1.at_least("over_columns", {"distinct": 1}, MAX_FACET_COLUMNS + 1)
+REL1.at_least("over_rows", {"distinct": 1}, MAX_FACET_ROWS + 1)
+REL1.ramp("size", {"distinct": 1}, MAX_FACET_ROWS / 2, 1 / MAX_FACET_ROWS)     # distinct / 60, up to 1
+for name in ["candidate", "axis_categorical", "is_axis"]:
+    REL1.unit(name, {name: 1})
+REL1.freeze()
+REL2 = Layer(REL1.names)
+REL2.unit("crossed", merge(r("axis_repeats"), r("value_repeats"), {"candidate": 1, "is_axis": -5}), -2)
+# a parent only splits bars: a quarter must not cut a line over its months
+REL2.unit("parent", merge(r("value_repeats"), r("axis_repeats", -1), r("several"),
+                          {"candidate": 1, "axis_categorical": 1, "is_axis": -5}), -3)
+REL2.unit("few", merge(r("several"), r("over_colours", -1)))
+REL2.unit("fits_rows", r("over_rows", -1), 1)
+REL2.unit("fits_columns", r("over_columns", -1), 1)
+REL2.unit("size", r("size"))
+REL2.freeze()
+REL3 = Layer(REL2.names)
+REL3.unit("colour_crossed", {"crossed": 1, "few": 1}, -1)
+REL3.unit("colour_parent", {"parent": 1, "few": 1}, -1)
+REL3.unit("facet_crossed", {"crossed": 1, "fits_rows": 1}, -1)
+REL3.unit("facet_parent", {"parent": 1, "fits_rows": 1}, -1)
+REL3.unit("facet_size", {"crossed": 1, "parent": 1, "fits_rows": 1, "size": 1}, -2)
+REL3.unit("facet2", {"crossed": 1, "fits_columns": 1}, -1)
+REL3.unit("size", {"size": 1})
+REL3.unit("parent", {"parent": 1})
+REL3.freeze()
 
 
-def slots(roles):
+def attend(scores, none):
+    return softmax(SHARP * np.append(scores, none))
+
+
+def slots(roles, relate):
     """roles: one dict of layer-2 role activations per column.
-    Returns attention over columns + none for the dimension and for the
-    series, and the measure weight of each column."""
+    relate: a function from the dimension attention to the REL3 activations
+    of every column, as a dict of arrays.
+
+    Returns the attention of each slot over columns + none, the measure
+    weight of each column, and the relation activations."""
     n = len(roles)
     m = MULTI(np.array([sum(c["number"] for c in roles)]))
     multi = m[0] - m[1]
     position = POSITION * np.arange(n) / max(n, 1)
-    s = np.array([SLOT1(np.array([c["date"], c["geo"], c["text"], c["number"], c["scale"], multi])).sum()
-                  for c in roles]) - position
-    dim = softmax(SHARP * np.append(s, NONE_DIMENSION))
-    s2 = np.array([2 * (c["text"] + c["geo"]) + c["few"] for c in roles]) - 3 * dim[:n] - position
-    series = softmax(SHARP * np.append(s2, NONE_SERIES))
+    s = np.array([SLOT1(np.array([c["date"], c["geo"], c["text"], c["number"], c["scale"], c["detail"],
+                                  multi])).sum() for c in roles]) - position
+    dim = attend(s, NONE_DIMENSION)
+    rel = relate(dim)
+
+    # Colour: the crossed column with the fewest values, 2 to 10.
+    colour1 = attend(3 * rel["colour_crossed"] - 9 * rel["size"] - position, NONE_OTHER)
+    # First facet: the nearest parent level, else the crossed column with the
+    # most values. It may run down the page, so it may have up to 60.
+    facet1 = attend(5 * rel["facet_parent"] + 3 * rel["facet_crossed"] + 1.2 * rel["facet_size"]
+                    - 5 * colour1[:n] - position, NONE_OTHER)
+    # Second facet: another crossed column, of at most 4 values, for the columns.
+    facet2 = attend(3 * rel["facet2"] - 5 * colour1[:n] - 5 * facet1[:n] - position, NONE_OTHER)
+    # Colour, if still free: a further parent level, such as the region of a city.
+    colour2 = attend(3 * rel["colour_parent"] - 5 * facet1[:n] - 5 * (1 - colour1[n]) - position, NONE_OTHER)
+    colour = colour1 + colour2
+    colour[n] = colour1[n] + colour2[n] - 1
+
     measures = np.maximum(np.array([c["number"] for c in roles]) - dim[:n], 0)
-    return dim, series, measures
+    return dict(dim=dim, colour=colour, facet1=facet1, facet2=facet2), measures, rel
 
 
 # ---- one reading of the table --------------------------------------------
-PAIR = Layer(["dimension", "series"])
-PAIR.unit("both", {"dimension": 1, "series": 1}, -1)     # a row counts if both cells are there
-PAIR.freeze()
+KEY = Layer(["dimension", "colour", "facet1", "facet2"])
+KEY.unit("all", {"dimension": 1, "colour": 1, "facet1": 1, "facet2": 1}, -3)   # a row counts if no key cell is missing
+KEY.freeze()
 
 
 def read(grid, cells, fp):
-    """Reads the table as it lies: header, roles, slots, and the inputs of
-    the chart network. Nothing is cut: the header is a soft mask on row 0."""
+    """Reads the table as it lies: header, roles, relations, slots, and the
+    inputs of the chart network. Nothing is cut: the header is a soft mask
+    on row 0."""
     n_rows, n = cells.shape[:2]
     p_header = header(cells)
     weights = np.ones(n_rows)
     weights[0] = 1 - p_header[0]
     rows_total = weights.sum()
+    here = cells[:, :, 0] * weights[:, None]
 
-    p_roles, acts, rows, distinct = [], [], [], []
+    p_roles, acts, rows, distinct, ordered = [], [], [], [], []
     for c in range(n):
         texts = [row[c] for row in grid]
         grid_stat = p_header[0] * grid_of(texts[1:]) + (1 - p_header[0]) * grid_of(texts)
-        p, a, r_, d = column_role(cells[:, c], fp[:, c], weights, grid_stat)
-        p_roles.append(p), acts.append(a), rows.append(r_), distinct.append(d)
-    rows, distinct = np.array(rows), np.array(distinct)
-    dim, series, measure_w = slots(acts)
-
-    # Distinct (dimension, series) pairs: the attention weights gather the
-    # two fingerprints of each row, and the same equality attention counts.
-    here = cells[:, :, 0] * weights[:, None]
-    pair_fp = np.concatenate([np.einsum("rcd,c->rd", fp, dim[:n]),
-                              np.einsum("rcd,c->rd", fp, series[:n])], axis=1)
-    pair_w = PAIR(np.stack([here @ dim[:n], here @ series[:n] + series[n] * weights], axis=1))[:, 0]
-    pair_repeats = pair_w.sum() - count_distinct(pair_fp, pair_w)
-
+        p, a, r_, d, o = column_role(cells[:, c], fp[:, c], weights, grid_stat)
+        p_roles.append(p), acts.append(a), rows.append(r_), distinct.append(d), ordered.append(o)
+    rows, distinct, ordered = np.array(rows), np.array(distinct), np.array(ordered)
     get = lambda key: np.array([a[key] for a in acts])
+    gather = lambda attention: np.einsum("rcd,c->rd", fp, attention[:n])
+    present = lambda attention: here @ attention[:n] + attention[n] * weights
+
+    def relate(dim):
+        """Counts the distinct pairs of the dimension with every column by
+        equality attention on the joined fingerprints, and runs the
+        relation layers."""
+        axis_fp, axis_here = gather(dim), here @ dim[:n]
+        axis_distinct = dim[:n] @ distinct
+        axis_categorical = dim[:n] @ (get("text") + get("geo"))
+        out = []
+        for c in range(n):
+            both = np.maximum(axis_here + here[:, c] - 1, 0)
+            pairs = count_distinct(np.concatenate([axis_fp, fp[:, c]], axis=1), both)
+            out.append(REL3(REL2(REL1(np.array([pairs, axis_distinct, distinct[c],
+                                                acts[c]["text"] + acts[c]["geo"], axis_categorical, dim[c]])))))
+        return dict(zip(REL3.names, np.array(out).T))
+
+    att, measure_w, rel = slots(acts, relate)
+    dim, colour, facet1, facet2 = att["dim"], att["colour"], att["facet1"], att["facet2"]
+
+    # Rows per mark: the attention heads gather the fingerprints of their
+    # columns for each row, and the equality attention counts distinct keys.
+    key_fp = np.concatenate([gather(a) for a in (dim, colour, facet1, facet2)], axis=1)
+    key_w = KEY(np.stack([present(a) for a in (dim, colour, facet1, facet2)], axis=1))[:, 0]
+    key_repeats = key_w.sum() - count_distinct(key_fp, key_w)
+
     x = np.array([
         dim[:n] @ get("date"), dim[:n] @ get("number"), dim[:n] @ (get("text") + get("geo")),
         dim[:n] @ distinct + dim[n],                       # no dimension: one group
         dim[:n] @ (rows - distinct) + dim[n] * (rows_total - 1),
         dim[:n] @ rows + dim[n] * rows_total,
-        1 - series[n], series[:n] @ distinct, pair_repeats, measure_w.sum(),
+        1 - colour[n], colour[:n] @ distinct, key_repeats, measure_w.sum(),
+        1 - facet1[n], facet1[:n] @ distinct, facet1[:n] @ rel["parent"], 1 - facet2[n],
+        dim[:n] @ ordered,
     ])
-    return dict(p_header=p_header, p_roles=p_roles, dim=dim, series=series, measure_w=measure_w,
-                inputs=x, rows=rows_total)
+    return dict(p_header=p_header, p_roles=p_roles, measure_w=measure_w, inputs=x, rows=rows_total,
+                acts=acts, **att)
 
 
 def forward(grid):

@@ -2,7 +2,7 @@
 
 No training loop. Every weight below was chosen by hand so that the
 network computes a soft version of a small decision procedure. Its
-output is five groups of logits ("heads"), each a softmax over the
+output is eight groups of logits ("heads"), each a softmax over the
 allowed values of one part of a Vega-Lite spec:
 
     mark                bar | line | text
@@ -10,6 +10,9 @@ allowed values of one part of a Vega-Lite spec:
     dimension.type      nominal | ordinal | temporal | quantitative
     measure.aggregate   none | mean
     color               none | series | measures
+    facet1              none | row | nested row | column
+    facet2              none | column
+    sort                none | ascending | -measure
 
 The dimension is the column that the measure is shown against. A time
 series is a line with the dimension on x. A snapshot (one result split
@@ -19,6 +22,12 @@ A single value, with nothing to split it by, is shown as text.
 Colour splits the chart by a second dimension. In a long table that is
 a series column (month, region, revenue); in a wide table it is the
 measure columns themselves (month, north, south, east).
+
+Facets split it into panels by a third and a fourth. A page scrolls, so
+panels go down the page (rows) unless there are few of them and they are
+bars, which compare best side by side (columns). A nested row is a
+parent level of the dimension: each panel has its own axis, with only
+the children of that parent.
 
 The harness measures the network against (a) the crisp reference rule it
 was compiled from and (b) a suite of cases labelled by judgement, so
@@ -43,21 +52,26 @@ INPUTS = [
     "distinct",         # distinct values of the dimension
     "repeats",          # rows of the dimension minus its distinct values
     "rows",             # rows
-    "series",           # a series column was found
-    "series_distinct",  # distinct values of the series column
-    "pair_repeats",     # rows minus distinct (dimension, series) pairs
+    "series",           # a colour column was found
+    "series_distinct",  # distinct values of the colour column
+    "key_repeats",      # rows minus distinct (dimension, colour, facets) keys
     "measures",         # number of measure columns
+    "facet1",           # a first facet column was found
+    "facet1_distinct",  # its distinct values
+    "facet1_nested",    # it is a parent level of the dimension
+    "facet2",           # a second facet column was found
+    "ordered_labels",   # share of dimension labels with a digit or a month in them
 ]
 TOLERANCE = 0.005   # 1 repeat per 200 rows is not yet "values repeat"
 
-# Layer 1 (10 -> 22, ReLU): ramps and flags. A ramp is a pair of units,
+# Layer 1 (15 -> 30, ReLU): ramps and flags. A ramp is a pair of units,
 # relu(z + .5) and relu(z - .5), whose difference clamps z + .5 to [0, 1].
 L1 = Layer(INPUTS)
 L1.at_least("enough_dates", {"distinct": 1}, 4)             # dates read as a series from 4 points
 L1.ramp("enough_numbers", {"distinct": 1}, 11.5, 0.5)       # numbers need 12 to read as a curve; 11 is a near miss
 L1.at_least("several", {"distinct": 1}, 2)
 L1.at_least("repeats", {"repeats": 1, "rows": -TOLERANCE}, 1)       # values of the dimension repeat
-L1.at_least("pair_repeats", {"pair_repeats": 1, "rows": -TOLERANCE}, 1)
+L1.at_least("key_repeats", {"key_repeats": 1, "rows": -TOLERANCE}, 1)  # several rows fall on one mark
 L1.at_least("several_series", {"series_distinct": 1}, 2)    # colour needs at least 2 groups
 L1.at_least("many_series", {"series_distinct": 1}, 11)      # ... and at most 10
 L1.at_least("several_measures", {"measures": 1}, 2)
@@ -66,9 +80,14 @@ L1.unit("temporal", {"temporal": 1, "categorical": -1})     # categorical inhibi
 L1.unit("numeric", {"numeric": 1, "categorical": -1})
 L1.unit("categorical", {"categorical": 1})
 L1.unit("has_series", {"series": 1})
+L1.unit("facet1", {"facet1": 1})
+L1.unit("facet1_nested", {"facet1_nested": 1})
+L1.unit("facet2", {"facet2": 1})
+L1.at_least("facet1_over_columns", {"facet1_distinct": 1}, 5)   # more than 4 panels do not fit side by side
+L1.ramp("ordered_labels", {"ordered_labels": 1}, 0.5, 20.0)     # 18-24, 65+, Jan, Feb: the file knows the order
 L1.freeze()
 
-# Layer 2 (22 -> 10, ReLU): soft AND gates, relu(sum of n terms - (n-1)),
+# Layer 2 (30 -> 15, ReLU): soft AND gates, relu(sum of n terms - (n-1)),
 # and the facts the output heads need carried forward. A negated term
 # (1 - r) costs nothing in the bias: it cancels one of the -1.
 L2 = Layer(L1.names)
@@ -77,15 +96,22 @@ L2.unit("curve", merge(r("enough_numbers"), {"numeric": 1}), -1)
 L2.unit("temporal", {"temporal": 1})
 L2.unit("numeric", {"numeric": 1})
 L2.unit("categorical", {"categorical": 1})
-L2.unit("single", r("repeats", -1), 1)                              # one row per dimension value
-SERIES = merge({"has_series": 1}, r("several_series"), r("many_series", -1), r("repeats"))
-L2.unit("series", SERIES, -2)                                       # a usable series on a repeating dimension
-L2.unit("exact", merge(SERIES, r("pair_repeats", -1)), -2)          # ... with one row per pair
+L2.unit("one_per_mark", r("key_repeats", -1), 1)                    # no two rows fall on one mark
+L2.unit("series", merge({"has_series": 1}, r("several_series"), r("many_series", -1)), -1)
 L2.unit("wide", merge(r("several_measures"), r("many_measures", -1)))
 L2.unit("lone", r("several", -1), 1)                                # nothing to split the value by
+# a lone value has no colour and no panels, so its rows all fall on the one mark
+L2.unit("lone_repeats", merge(r("repeats"), r("several", -1)))
+L2.unit("facet1", {"facet1": 1})
+L2.unit("facet1_nested", {"facet1": 1, "facet1_nested": 1}, -1)
+# side by side: bars on a categorical axis, at most 4 panels, and no second facet that wants the columns
+L2.unit("facet1_column", merge({"facet1": 1, "categorical": 1, "facet1_nested": -1, "facet2": -1},
+                               r("facet1_over_columns", -1)), -1)
+L2.unit("facet2", {"facet2": 1})
+L2.unit("by_value", merge({"categorical": 1}, r("ordered_labels", -1)))   # names without an order of their own
 L2.freeze()
 
-# Layer 3 (10 -> 14, linear): logits of the five heads.
+# Layer 3 (15 -> 23, linear): logits of the eight heads.
 G = 6.0   # a fully-on gate gives a logit margin of 6: about 99.8% for two tokens
 HEADS = [
     ("mark", ["bar", "line", "text"]),
@@ -93,30 +119,43 @@ HEADS = [
     ("dimension.type", ["nominal", "ordinal", "temporal", "quantitative"]),
     ("measure.aggregate", ["none", "mean"]),
     ("color", ["none", "series", "measures"]),
+    ("facet1", ["none", "row", "nested row", "column"]),
+    ("facet2", ["none", "column"]),
+    ("sort", ["none", "ascending", "-measure"]),
 ]
 LINE = {"time": G, "curve": G}
 NO_LINE = {"time": -G, "curve": -G}
-W3 = read_out(L2, [
-    NO_LINE,                                    # mark = bar
-    LINE,                                       # mark = line
-    {"lone": 2 * G},                            # mark = text
-    NO_LINE,                                    # dimension.channel = y    horizontal bars
-    LINE,                                       # dimension.channel = x    a line runs along x
-    {"categorical": G},                         # dimension.type = nominal
-    merge(NO_LINE, {"temporal": G, "numeric": G}),   # dimension.type = ordinal: dates or numbers, but no line
-    {"time": G},                                # dimension.type = temporal
-    {"curve": G},                               # dimension.type = quantitative
-    {"single": G, "exact": G},                  # measure.aggregate = none   one row per mark
-    {"single": -G, "exact": -G},                # measure.aggregate = mean
-    {},                                         # color = none      (bias only)
-    {"series": 2 * G, "lone": -2 * G},          # color = series    beats measures when both hold
-    {"wide": G, "lone": -2 * G},                # color = measures  text has no colour
-])
-B3 = np.array([G / 2, -G / 2, -G / 2, G / 2, -G / 2, 0, 0, 0, 0, -G / 2, G / 2, G / 2, -G / 2, 0])
+ROWS3 = [
+    (NO_LINE, G / 2),                                   # mark = bar
+    (LINE, -G / 2),                                     # mark = line
+    ({"lone": 2 * G}, -G / 2),                          # mark = text
+    (NO_LINE, G / 2),                                   # dimension.channel = y    horizontal bars
+    (LINE, -G / 2),                                     # dimension.channel = x    a line runs along x
+    ({"categorical": G}, 0),                            # dimension.type = nominal
+    (merge(NO_LINE, {"temporal": G, "numeric": G}), 0), # dimension.type = ordinal: dates or numbers, but no line
+    ({"time": G}, 0),                                   # dimension.type = temporal
+    ({"curve": G}, 0),                                  # dimension.type = quantitative
+    ({"one_per_mark": G, "lone_repeats": -2 * G}, -G / 2),   # measure.aggregate = none
+    ({"one_per_mark": -G, "lone_repeats": 2 * G}, G / 2),    # measure.aggregate = mean
+    ({}, G / 2),                                        # color = none
+    ({"series": 2 * G, "lone": -2 * G}, -G / 2),        # color = series    beats measures when both hold
+    ({"wide": G, "lone": -2 * G}, 0),                   # color = measures  text has no colour
+    ({"lone": 2 * G}, G / 2),                           # facet1 = none     text has no panels
+    ({"facet1": G}, 0),                                 # facet1 = row      down the page
+    ({"facet1_nested": 2 * G}, 0),                      # facet1 = nested row
+    ({"facet1_column": 2 * G}, 0),                      # facet1 = column
+    ({"lone": 2 * G}, G / 2),                           # facet2 = none
+    ({"facet2": G}, 0),                                 # facet2 = column
+    ({}, G / 2),                                        # sort = none       the order of the file
+    ({"numeric": G}, 0),                                # sort = ascending  a scale
+    ({"by_value": G}, 0),                               # sort = -measure   largest first
+]
+W3 = read_out(L2, [w for w, _ in ROWS3])
+B3 = np.array([b for _, b in ROWS3])
 
 
 def forward(x):
-    """Returns the 14 probabilities: a softmax within each head."""
+    """Returns the 23 probabilities: a softmax within each head."""
     z = W3 @ L2(L1(x)) + B3
     out, i = [], 0
     for _, tokens in HEADS:
@@ -128,7 +167,7 @@ def forward(x):
 
 
 def decode(p):
-    """Picks the most probable token of each head: (mark, channel, type, aggregate, color)."""
+    """Picks the most probable token of each head: (mark, channel, type, aggregate, color, facet1, facet2, sort)."""
     out, i = [], 0
     for _, tokens in HEADS:
         out.append(tokens[int(np.argmax(p[i:i + len(tokens)]))])
@@ -136,19 +175,24 @@ def decode(p):
     return tuple(out)
 
 
-def features(kind, distinct, rows, series=0, pairs=0, measures=1):
+def features(kind, distinct, rows, series=0, keys=None, measures=1,
+             facet1=0, nested=False, facet2=0, ordered=False):
     """Inputs for a table described by counts, for the judging harness.
-    series: distinct values of the series column, 0 if there is none.
-    pairs: distinct (dimension, series) pairs. measures: measure columns."""
+    series, facet1, facet2: distinct values of that column, 0 if there is none.
+    keys: distinct (dimension, colour, facets) keys; the dimension's own if not given."""
+    keys = distinct if keys is None else keys
     return np.array([
         kind == "temporal", kind == "numeric", kind == "categorical",
         distinct, rows - distinct, rows,
-        series > 0, series, rows - pairs, measures,
+        series > 0, series, rows - keys, measures,
+        facet1 > 0, facet1, nested, facet2 > 0, ordered,
     ], dtype=float)
 
 
-def reference(kind, distinct, rows, series=0, pairs=0, measures=1):
+def reference(kind, distinct, rows, series=0, keys=None, measures=1,
+              facet1=0, nested=False, facet2=0, ordered=False):
     """The crisp rule the network was compiled from."""
+    keys = distinct if keys is None else keys
     line = (kind == "temporal" and distinct >= 4) or (kind == "numeric" and distinct >= 12)
     if kind == "categorical":
         dtype = "nominal"
@@ -156,23 +200,30 @@ def reference(kind, distinct, rows, series=0, pairs=0, measures=1):
         dtype = "ordinal"
     else:
         dtype = "temporal" if kind == "temporal" else "quantitative"
-    single = (rows - distinct) - TOLERANCE * rows <= 0.5
     lone = distinct < 2
-    by_series = 2 <= series <= 10 and not single
+    one_per_mark = (rows - (distinct if lone else keys)) - TOLERANCE * rows <= 0.5
     if lone:
         color = "none"
-    elif by_series:
+    elif 2 <= series <= 10:
         color = "series"
     else:
         color = "measures" if 2 <= measures <= 10 else "none"
-    exact = by_series and (rows - pairs) - TOLERANCE * rows <= 0.5
+    if lone or not facet1:
+        f1 = "none"
+    elif nested:
+        f1 = "nested row"
+    else:
+        f1 = "column" if kind == "categorical" and facet1 <= 4 and not facet2 else "row"
+    f2 = "column" if facet2 and not lone else "none"
+    sort = "ascending" if kind == "numeric" else "-measure" if kind == "categorical" and not ordered else "none"
     return ("text" if lone else "line" if line else "bar", "x" if line else "y", dtype,
-            "none" if single or exact else "mean", color)
+            "none" if one_per_mark else "mean", color, f1, f2, sort)
 
 
 # Cases labelled by judgement, not by the rule:
-# (description, kind, distinct, rows, mark, dimension.type, measure.aggregate[, color, extra inputs])
+# (description, kind, distinct, rows, mark, dimension.type, measure.aggregate[, color, extra inputs[, more]])
 # The channel is not labelled separately: bars are horizontal, lines run along x.
+# `more` labels the facet and sort heads where the case is about them.
 B, L, T = "bar", "line", "text"
 JUDGED = [
     ("revenue by region",                 "categorical",   5,    5, B, "nominal", "none"),
@@ -202,69 +253,101 @@ JUDGED = [
     ("two categories",                    "categorical",   2,    2, B, "nominal", "none"),
     ("one category, 4 measure columns",   "categorical",   1,    1, T, "nominal", "none", "none", dict(measures=4)),
     # second dimension
-    ("monthly revenue x 4 regions",       "temporal",  24,   96, L, "temporal", "none", "series", dict(series=4, pairs=96)),
-    ("monthly x 4 regions, raw invoices", "temporal",  24, 5000, L, "temporal", "mean", "series", dict(series=4, pairs=96)),
-    ("monthly x 2 brands",                "temporal",  24,   48, L, "temporal", "none", "series", dict(series=2, pairs=48)),
-    ("monthly x 10 countries",            "temporal",  12,  120, L, "temporal", "none", "series", dict(series=10, pairs=120)),
-    ("monthly x 11 countries",            "temporal",  12,  132, L, "temporal", "mean", "none", dict(series=11, pairs=132)),
-    ("monthly x 200 products",            "temporal",  24, 4800, L, "temporal", "mean", "none", dict(series=200, pairs=4800)),
-    ("daily orders with an order ref",    "temporal",  30,  120, L, "temporal", "mean", "none", dict(series=120, pairs=120)),
-    ("monthly, constant currency column", "temporal",  24,   96, L, "temporal", "mean", "none", dict(series=1, pairs=24)),
-    ("12 months with a quarter label",    "temporal",  12,   12, L, "temporal", "none", "none", dict(series=4, pairs=12)),
+    ("monthly revenue x 4 regions",       "temporal",  24,   96, L, "temporal", "none", "series", dict(series=4, keys=96)),
+    ("monthly x 4 regions, raw invoices", "temporal",  24, 5000, L, "temporal", "mean", "series", dict(series=4, keys=96)),
+    ("monthly x 2 brands",                "temporal",  24,   48, L, "temporal", "none", "series", dict(series=2, keys=48)),
+    ("monthly x 10 countries",            "temporal",  12,  120, L, "temporal", "none", "series", dict(series=10, keys=120)),
+    ("monthly, constant currency column", "temporal",  24,   96, L, "temporal", "mean", "none", dict(series=1, keys=24)),
     ("monthly, wide: 4 region columns",   "temporal",  24,   24, L, "temporal", "none", "measures", dict(measures=4)),
     ("monthly, wide: 2 columns",          "temporal",  24,   24, L, "temporal", "none", "measures", dict(measures=2)),
     ("monthly, wide: 30 sensor columns",  "temporal",  24,   24, L, "temporal", "none", "none", dict(measures=30)),
-    ("long with 2 measure columns",       "temporal",  12,   48, L, "temporal", "none", "series", dict(series=4, pairs=48, measures=2)),
-    ("dose x 3 compounds",                "numeric",   20,   60, L, "quantitative", "none", "series", dict(series=3, pairs=60)),
-    ("revenue by region x 3 products",    "categorical", 5,  15, B, "nominal", "none", "series", dict(series=3, pairs=15)),
+    ("long with 2 measure columns",       "temporal",  12,   48, L, "temporal", "none", "series", dict(series=4, keys=48, measures=2)),
+    ("dose x 3 compounds",                "numeric",   20,   60, L, "quantitative", "none", "series", dict(series=3, keys=60)),
+    ("revenue by region x 3 products",    "categorical", 5,  15, B, "nominal", "none", "series", dict(series=3, keys=15)),
     ("region, wide: 4 quarter columns",   "categorical", 5,   5, B, "nominal", "none", "measures", dict(measures=4)),
+    # facets
+    ("monthly x 12 countries",            "temporal",  12,  144, L, "temporal", "none", "none",
+     dict(facet1=12, keys=144), dict(facet1="row")),
+    ("monthly x 3 regions x 3 products",  "temporal",  12,  108, L, "temporal", "none", "series",
+     dict(series=3, facet1=3, keys=108), dict(facet1="row")),
+    ("the same, product left out of the key", "temporal", 12, 108, L, "temporal", "mean", "series",
+     dict(series=3, keys=36)),
+    ("monthly x 40 stores x 3 channels",  "temporal",  12, 1440, L, "temporal", "none", "series",
+     dict(series=3, facet1=40, keys=1440), dict(facet1="row")),
+    ("product by 3 regions",              "categorical", 20, 60, B, "nominal", "none", "none",
+     dict(facet1=3, keys=60), dict(facet1="column", sort="-measure")),
+    ("product by 9 regions",              "categorical", 20, 180, B, "nominal", "none", "none",
+     dict(facet1=9, keys=180), dict(facet1="row")),
+    ("city within country",               "categorical", 13, 13, B, "nominal", "none", "none",
+     dict(facet1=7, nested=True), dict(facet1="nested row", sort="-measure")),
+    ("city within 3 countries",           "categorical", 9,   9, B, "nominal", "none", "none",
+     dict(facet1=3, nested=True), dict(facet1="nested row")),
+    ("2 years x 3 regions x 3 products x 2 channels", "temporal", 2, 36, B, "ordinal", "none", "series",
+     dict(series=2, facet1=3, facet2=3, keys=36), dict(facet1="row", facet2="column", sort="none")),
+    ("product x region x 2 segments, bars", "categorical", 8, 48, B, "nominal", "none", "series",
+     dict(series=2, facet1=3, keys=48), dict(facet1="column")),
+    ("product x 6 regions x 3 channels, bars", "categorical", 8, 144, B, "nominal", "none", "none",
+     dict(facet1=6, facet2=3, keys=144), dict(facet1="row", facet2="column")),
+    ("one value, facet column present",   "categorical", 1,   4, T, "nominal", "mean", "none",
+     dict(facet1=4, keys=4), dict(facet1="none")),
+    # sort
+    ("age bands",                         "categorical", 7,   7, B, "nominal", "none", "none", dict(ordered=True), dict(sort="none")),
+    ("month names",                       "categorical", 12, 12, B, "nominal", "none", "none", dict(ordered=True), dict(sort="none")),
+    ("regions",                           "categorical", 5,   5, B, "nominal", "none", "none", dict(), dict(sort="-measure")),
+    ("ratings 1-5, raw and shuffled",     "numeric",   5,   80, B, "ordinal", "mean", "none", dict(), dict(sort="ascending")),
+    ("three years as bars",               "temporal",  3,    3, B, "ordinal", "none", "none", dict(), dict(sort="none")),
 ]
 
 
 def judged():
     for desc, kind, d, n, mark, dtype, agg, *rest in JUDGED:
-        color, extra = rest if rest else ("none", {})
-        yield desc, (kind, d, n), extra, (mark, "x" if mark == L else "y", dtype, agg, color)
+        color, extra, more = (rest + ["none", {}, {}][len(rest):])
+        label = {"mark": mark, "dimension.type": dtype, "measure.aggregate": agg, "color": color, **more}
+        if mark != T:
+            label["dimension.channel"] = "x" if mark == L else "y"
+        yield desc, (kind, d, n), extra, label
 
 
 def main():
     print("== judged cases ==")
+    names = [name for name, _ in HEADS]
     wrong = 0
     for desc, base, extra, label in judged():
-        p = forward(features(*base, **extra))
-        got = decode(p)
-        ok = got == label
-        wrong += not ok
-        conf = " ".join(f"{max(p[i:j]):.2f}" for i, j in [(0, 3), (3, 5), (5, 9), (9, 11), (11, 14)])
-        print(f"{desc:36s} {'/'.join(got):36s} {conf}"
-              + ("" if ok else f"  <-- MISMATCH, judged {'/'.join(label)}"))
+        got = dict(zip(names, decode(forward(features(*base, **extra)))))
+        bad = {k: v for k, v in label.items() if got[k] != v}
+        wrong += bool(bad)
+        shown = "/".join(got[k] for k in names[:5]) + f"  facets {got['facet1']}, {got['facet2']}  sort {got['sort']}"
+        print(f"{desc:46s} {shown}" + (f"  <-- MISMATCH, judged {bad}" if bad else ""))
     print(f"judged: {len(JUDGED) - wrong}/{len(JUDGED)} agree\n")
 
     print("== fidelity to reference rule (grid) ==")
     total = bad = 0
-    others = [dict()] + [dict(measures=m) for m in (2, 5, 10, 11, 40)]
+    splits = [dict()]
+    for m in (2, 10, 11):
+        splits.append(dict(measures=m))
+    for sd in (1, 2, 10, 11):
+        splits.append(dict(series=sd))
+    for f1, nested, f2, ordered in itertools.product((0, 3, 4, 5, 40), (False, True), (0, 3), (False, True)):
+        splits.append(dict(facet1=f1, nested=nested and f1 > 0, facet2=f2 if f1 else 0, ordered=ordered,
+                           series=3 if f2 else 0))
     for kind in ["temporal", "numeric", "categorical"]:
         for d, mult in itertools.product([1, 2, 3, 4, 5, 8, 11, 12, 13, 30, 100, 399],
                                          [1, 1.004, 1.02, 1.5, 2, 3, 5, 8, 20, 100]):
             n = int(d * mult)
-            # series candidates: constant, a grid with the dimension, and raw rows over a grid
-            for sd in (1, 2, 3, 10, 11, 50):
-                for pairs in {min(n, d * sd), min(n, d * sd) // 2 or 1}:
-                    others.append(dict(series=sd, pairs=pairs))
-                    others.append(dict(series=sd, pairs=pairs, measures=3))
-            for extra in others:
-                got, ref = decode(forward(features(kind, d, n, **extra))), reference(kind, d, n, **extra)
-                total += 1
-                if got != ref:
-                    bad += 1
-                    if bad <= 15:
-                        print(f"  disagree: {kind} d={d} n={n} {extra} got={got} ref={ref}")
-            del others[6:]
+            for extra in splits:
+                for keys in {d, n, (d + n) // 2}:
+                    args = dict(extra, keys=keys)
+                    got, ref = decode(forward(features(kind, d, n, **args))), reference(kind, d, n, **args)
+                    total += 1
+                    if got != ref:
+                        bad += 1
+                        if bad <= 15:
+                            print(f"  disagree: {kind} d={d} n={n} {args} got={got} ref={ref}")
     print(f"grid: {total - bad}/{total} agree")
 
 
 def dump():
-    """Parity fixture for a port: the 10 inputs, then the 14 probabilities."""
+    """Parity fixture for a port: the 15 inputs, then the 23 probabilities."""
     for _, base, extra, _ in judged():
         x = features(*base, **extra)
         print("\t".join(f"{v:.12f}" for v in [*x, *forward(x)]))

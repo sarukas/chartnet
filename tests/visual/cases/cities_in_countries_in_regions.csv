@@ -1,0 +1,14 @@
+region,country,city,headcount
+Europe,Germany,Berlin,75
+Europe,Germany,Munich,48
+Europe,France,Paris,6
+Europe,France,Lyon,58
+Europe,Spain,Madrid,79
+Americas,USA,New York,45
+Americas,USA,Austin,7
+Americas,USA,Seattle,53
+Americas,Brazil,Sao Paulo,80
+Asia,Japan,Tokyo,22
+Asia,Japan,Osaka,12
+Asia,India,Mumbai,47
+Asia,India,Pune,64

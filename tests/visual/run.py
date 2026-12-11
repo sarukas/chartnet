@@ -32,9 +32,10 @@ def main():
     for c in cases:
         r = recommend(read_grid(HERE / "cases" / f"{c['case']}.csv"))
         spec = full_spec(r)
-        # Channel, type and colour mean nothing under a text mark.
+        # Channel, type, colour and facets mean nothing under a text mark; sort only matters for bars.
         chart = (r["mark"], r["aggregate"]) if r["mark"] == "text" else \
-                (r["mark"], r["channel"], r["type"], r["aggregate"], r["color"])
+                (r["mark"], r["channel"], r["type"], r["aggregate"], r["color"],
+                 r["facet1"], r["facet2"], r["sort"] if r["mark"] == "bar" else "-")
         got = (r["orientation"], r["header"], ",".join(r["roles"]), "/".join(chart))
         want = (c["orientation"], c["header"], c["roles"], c["chart"])
         png = vlc.vegalite_to_png(spec, scale=2)
@@ -57,7 +58,13 @@ def main():
         if panel["mark"] == "text":
             panel["mark"] = {"type": "text", "fontSize": 30}
         tag = "" if verdict == "ok" else f"  [{verdict.split()[0]}]"
-        panel.update(width=220, height=140,
+        enc = panel.get("encoding", {})
+        if "row" in enc or "column" in enc:        # small panels, so the sheet stays a sheet
+            size = dict(width=60 if "column" in enc else 220,
+                        height=28 if panel["mark"] == "line" else {"step": 10})
+        else:
+            size = dict(width=220, height=140)
+        panel.update(**size,
                      title={"text": c["case"] + tag, "subtitle": [f"{got[0]}, {got[1]}: {got[2]}", got[3]],
                             "color": "black" if verdict == "ok" else "firebrick"})
         panels.append(panel)

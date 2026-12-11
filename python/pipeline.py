@@ -100,7 +100,7 @@ def recommend(grid):
     p_orientation, readings = type_net.forward(grid)
     per_reading = [chart_net.forward(rd["inputs"]) for rd in readings]
     probs = p_orientation[0] * per_reading[0] + p_orientation[1] * per_reading[1]
-    mark, channel, dtype, aggregate, color = chart_net.decode(probs)
+    mark, channel, dtype, aggregate, color, facet1, facet2, sort = chart_net.decode(probs)
 
     # From here on, plumbing: make the table the networks decided on, so
     # that the spec writer has concrete rows and columns to take data from.
@@ -119,10 +119,15 @@ def recommend(grid):
                 roles=[type_net.ROLES[int(p.argmax())] for p in rd["p_roles"]], p_roles=rd["p_roles"],
                 orientation=type_net.ORIENTATION[k], p_orientation=p_orientation,
                 header="header" if has_header else "no header", p_header=rd["p_header"],
-                di=pointed(rd["dim"]), si=pointed(rd["series"]),
+                di=pointed(rd["dim"]), si=pointed(rd["colour"]),
+                f1=pointed(rd["facet1"]), f2=pointed(rd["facet2"]),
                 measures=[c for c in range(n) if rd["measure_w"][c] > 0.5],
                 inputs=rd["inputs"], probs=probs,
-                mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color)
+                mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color,
+                facet1=facet1, facet2=facet2, sort=sort)
+
+
+ROW_SORT = {"op": "mean", "order": "descending"}     # panels down the page: largest first
 
 
 def fragment(r):
@@ -135,7 +140,10 @@ def fragment(r):
     m = {"aggregate": r["aggregate"]} if r["aggregate"] != "none" else {}
     if r["mark"] == "text":
         return {"mark": "text", "encoding": {"text": {"type": "quantitative", **m}}}
-    enc = {r["channel"]: {"type": r["type"]}}
+    dim = {"type": r["type"]}
+    if r["mark"] == "bar":
+        dim["sort"] = {"none": None, "ascending": "ascending", "-measure": "-x"}[r["sort"]]
+    enc = {r["channel"]: dim}
     spec = {"mark": r["mark"]}
     if r["color"] == "series":
         enc["color"] = {"type": "nominal"}
@@ -145,19 +153,28 @@ def fragment(r):
         enc["color"] = {"field": "key", "type": "nominal"}
     if m:
         enc["x" if r["channel"] == "y" else "y"] = m
-    return {**spec, "encoding": enc}
+    if r["facet1"] in ("row", "nested row"):
+        enc["row"] = {"type": "nominal", "sort": dict(ROW_SORT)}
+    elif r["facet1"] == "column":
+        enc["column"] = {"type": "nominal"}
+    if r["facet2"] == "column":
+        enc["column"] = {"type": "nominal"}
+    spec["encoding"] = enc
+    if r["facet1"] == "nested row":           # each parent shows only its own children
+        spec["resolve"] = {"scale": {r["channel"]: "independent"}}
+    return spec
 
 
 def full_spec(r):
-    """The fragment, plus data and field names, as a spec that renders.
+    """The fragment, plus data, field names and sizes, as a spec that renders.
 
-    Data fields get safe names (dim, value, series, or a cleaned header)
-    with the column names as titles, so that a header such as "a.b" or
-    "rate[%]" cannot be read as a path.
+    Data fields get safe names (dim, value, series, facet1, facet2, or a
+    cleaned header) with the column names as titles, so that a header such
+    as "a.b" or "rate[%]" cannot be read as a path.
     """
     if not r["measures"]:
         raise SystemExit("the network found no measure column, so there is nothing to draw")
-    names, di, si = r["names"], r["di"], r["si"]
+    names, di = r["names"], r["di"]
     schema = {"$schema": "https://vega.github.io/schema/vega-lite/v5.json"}
     first = r["measures"][0]
     spec = fragment(r)
@@ -168,7 +185,16 @@ def full_spec(r):
         return {**schema, "data": {"values": values}, "title": names[first],
                 "config": {"text": {"fontSize": 44}, "view": {"stroke": None}}, **spec}
 
+    enc = spec["encoding"]
     wide = r["color"] == "measures"
+    # Which column feeds which extra field of the data.
+    extra = {}
+    if r["color"] == "series":
+        extra["series"] = ("color", r["si"])
+    for token, index, field in ((r["facet1"], r["f1"], "facet1"), (r["facet2"], r["f2"], "facet2")):
+        if token != "none":
+            extra[field] = ("row" if "row" in token else "column", index)
+
     safe = {}
     for i in r["measures"]:
         name = re.sub(r"[^\w ]", "_", names[i])
@@ -189,17 +215,11 @@ def full_spec(r):
             v["value"] = parse_number(row[first])
             if v["value"] is None:
                 continue
-        if r["color"] == "series":
-            v["series"] = row[si]
-            if not v["series"]:
-                continue
-        values.append(v)
+        v.update({field: row[index] for field, (_, index) in extra.items()})
+        if all(v[field] for field in extra):
+            values.append(v)
 
-    enc = spec["encoding"]
-    dim = enc[r["channel"]]
-    dim.update(field="dim", title=names[di])
-    if r["type"] in ("nominal", "ordinal") and not isinstance(values[0]["dim"] if values else "", float):
-        dim["sort"] = None      # keep the order of the file
+    enc[r["channel"]].update(field="dim", title=names[di])
     m = enc.setdefault("x" if r["channel"] == "y" else "y", {})
     name = "value" if wide else names[first]
     m.update(field="value", type="quantitative",
@@ -207,8 +227,20 @@ def full_spec(r):
     if wide:
         spec["transform"][0]["fold"] = list(safe.values())
         enc["color"].update(title=None, sort=None)
-    elif r["color"] == "series":
-        enc["color"].update(field="series", title=names[si], sort=None)
+    for field, (channel, index) in extra.items():
+        enc[channel].update(field=field, title=names[index])
+        if channel == "color":
+            enc[channel]["sort"] = None
+        elif "sort" in enc[channel]:
+            enc[channel]["sort"]["field"] = "value"
+        if channel == "row" and r["mark"] == "bar":
+            # One title for the nesting, not the dimension's name on every panel.
+            enc[channel]["title"] = f"{names[index]} / {names[di]}"
+            enc[r["channel"]]["title"] = None
+    # Panel sizes: short panels, so that many fit on a screen.
+    if "row" in enc or "column" in enc:
+        spec["width"] = 180 if "column" in enc else 360
+        spec["height"] = 90 if r["mark"] == "line" else {"step": 14}
     return {**schema, "data": {"values": values}, **spec}
 
 
@@ -219,8 +251,13 @@ def report(r):
              f"{r['header']} ({r['p_header'].max():.0%}), {len(r['grid'])} rows"]
     for name, role, p in zip(r["names"], r["roles"], r["p_roles"]):
         lines.append(f"column     {name}: {role} ({p.max():.0%})")
-    lines.append(f"slots      dimension = {pick(r['di'])}; series = {pick(r['si'])}; "
+    lines.append(f"slots      dimension = {pick(r['di'])}; colour = {pick(r['si'])}; "
+                 f"facets = {pick(r['f1'])}, {pick(r['f2'])}; "
                  f"measures = {', '.join(r['names'][i] for i in r['measures']) or 'none'}")
+    used = {r["di"], r["si"], r["f1"], r["f2"], *r["measures"]}
+    left = [name for i, name in enumerate(r["names"]) if i not in used]
+    if left:
+        lines.append(f"           not shown, averaged over: {', '.join(left)}")
     conf, i = [], 0
     for name, tokens in chart_net.HEADS:
         p = r["probs"][i:i + len(tokens)]

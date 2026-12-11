@@ -6,28 +6,32 @@ architecture, layers and every weight were chosen by hand, by an LLM acting
 as designer, judge and tweaker.
 
 ```
-$ python3 python/pipeline.py tests/visual/cases/pivot_regions_by_month.csv
-table      wide (100%), header (100%), 12 rows
-column     region: date (99%)
-column     North: measure (99%)
-...
-slots      dimension = region; series = none; measures = North, South, East, West, Central
-chart      mark = line (100%); dimension.channel = x (100%); dimension.type = temporal (99%); ...
-{"mark": "line", "transform": [{"fold": []}], "encoding": {"x": {"type": "temporal"}, "color": {"field": "key", "type": "nominal"}, "y": {"field": "value"}}}
+$ python3 python/pipeline.py tests/visual/cases/cities_in_countries_in_regions.csv
+table      tall (100%), header (100%), 13 rows
+column     region: dimension (99%)
+column     country: geo (99%)
+column     city: dimension (99%)
+column     headcount: measure (99%)
+slots      dimension = city; colour = region; facets = country, none; measures = headcount
+chart      mark = bar (100%); ...; color = series (100%); facet1 = nested row (100%); facet2 = none (95%); sort = -measure (95%)
+{"mark": "bar", "encoding": {"y": {"type": "nominal", "sort": "-x"}, "color": {"type": "nominal"}, "row": {"type": "nominal", "sort": {"op": "mean", "order": "descending"}}}, "resolve": {"scale": {"y": "independent"}}}
 ```
 
 The **type network** works out what the table is: which way it lies,
-whether it has a header, what each column holds, and which columns to
-chart. The **chart network** then decides between three displays, and
-whether to split by colour:
+whether it has a header, what each column holds, how the columns relate to
+each other, and which column goes where in a chart. The **chart network**
+then decides the display:
 
 - a **line chart** for a series: a measure followed along time, or along
   another continuous dimension;
 - a **bar chart**, with horizontal bars, for a snapshot: one result split by
   a dimension;
 - **text** for a single value, with nothing to split it by;
-- **colour** when the table holds a second dimension, such as one line per
-  region.
+- **colour** for a second dimension of up to 10 values, such as one line
+  per region;
+- **panels** (facets) for further dimensions: up to 60 down the page, which
+  scrolls, and up to 4 side by side, which must stay legible;
+- the **order** of the bars: by value, along a scale, or as in the file.
 
 ![The test cases as rendered](tests/visual/out/contact.png)
 
@@ -40,6 +44,10 @@ whether to split by colour:
   are columns.
 - A second dimension is either a **series** column (`month, region, revenue`)
   or it is spread over several measure columns (`month, north, south, east`).
+- Two dimensions are **crossed** if the values of each repeat under the
+  values of the other: the same products under every region. A column is a
+  **parent** of the dimension if every value of the dimension has one value
+  of it: the region of a country. Parents make a hierarchy.
 
 ## The method
 
@@ -56,7 +64,7 @@ whether to split by colour:
 4. **Tweak the weights by hand** and repeat from 3.
 5. **Port to Rust** once the Python version has settled.
 
-Judging has changed the networks seven times so far (the move of data
+Judging has changed the networks ten times so far (the move of data
 preparation from code into the networks, described below, changed no
 decision and is not counted):
 
@@ -80,6 +88,14 @@ decision and is not counted):
 - Three yearly totals that happened to rise evenly (120, 132, 144) were
   taken for a scale and so for a dimension. A scale now needs 5 distinct
   values, not 3.
+- A table of months, regions and products drew zigzag lines. Two columns
+  were equally good as the series, the attention split 60/40 between them,
+  and the slot read a blend. The attention was sharpened, and colour and
+  panels became separate slots that push each other away.
+- 12 countries over 12 months came out as one averaged line, which hides
+  every country. They are now 12 short panels down the page.
+- A single value in a table that also had a panel column was not averaged.
+  The aggregate head got a gate for "one value, and its rows repeat".
 
 ## The type network
 
@@ -89,7 +105,8 @@ nothing is cut off or turned on the way.
 
 ### Cell encoder
 
-One vector per cell: `nonempty`, `number`, `date`, `year`, `geo`. And a
+One vector per cell: `nonempty`, `number`, `date`, `year`, `geo`, `digit`,
+`word`. And a
 fingerprint, used only to tell whether two cells hold the same text.
 
 1. **Character embedding.** Each character becomes a vector of 42 channels:
@@ -118,7 +135,9 @@ fingerprint, used only to tell whether two cells hold the same text.
      | year | a year and nothing else | `2024` |
      | geo | the place bit is on | `France` `LT` `Texas` |
 
-   - layer 3 joins the three date gates.
+   - layer 3 joins the three date gates. `digit` and `word` pass through:
+     a label that holds a digit or a month word, such as `18-24` or `Jan`,
+     has an order of its own.
 5. **Fingerprint.** Each character adds the product of a vector for the
    character and a vector for its position; the sum over the cell is 16
    numbers. The same text gives the same fingerprint, and different text
@@ -183,28 +202,59 @@ numbers.
 "Nearly all" is a ramp around 85%, so a few `n/a` cells do not turn a
 measure into text.
 
+Text and place columns also get a **detail** unit, which grows with the
+number of values and peaks at 20. It marks the finest level of a hierarchy.
+
+### Relation head: crossed or parent
+
+For every text or place column, three counts say how it lies to the
+dimension: its distinct values, those of the dimension, and the distinct
+pairs of the two. The pairs are counted as distinct values are: the
+attention gathers the two fingerprints for each row, and the equality
+attention runs on the joined fingerprint.
+
+| Relation | Rule |
+| --- | --- |
+| crossed | more pairs than dimension values, and more pairs than its own values |
+| parent | as many pairs as dimension values, fewer values of its own, and the dimension is text or a place |
+
+A parent only counts on bars. A quarter is a parent of its months, and
+must not cut a line into pieces.
+
+Further gates say what the column would fit: colour (2 to 10 values), rows
+of panels (up to 60) and columns of panels (up to 4).
+
 ### Slots
 
-Two attention heads point at columns, each with a "none" option:
+Five attention heads point at columns, each with a "none" option. The
+attention is sharp, so that two candidates that are nearly as good do not
+share a slot.
 
 - **Dimension.** A date beats a place or text, which beat a number. Among
-  numbers a scale comes first, and a number only counts if another one is
-  left to be the measure. Earlier columns win ties.
-- **Series.** A text or place column that is not the dimension, with a
-  preference for one with 2 to 10 values.
+  text and places, the one with most detail wins: cities before countries
+  before regions. Among numbers a scale comes first, and a number only
+  counts if another one is left to be the measure. Earlier columns win
+  ties.
+- **Colour.** The crossed column with the fewest values, if it has 2 to 10.
+- **First facet.** The nearest parent, else the crossed column with the
+  most values. It may run down the page, so it may have up to 60. It
+  cannot be the colour column.
+- **Second facet.** Another crossed column of at most 4 values.
+- **Colour, if still free.** A further parent, such as the region above
+  the country of a city.
 
-Every numeric column that is not the dimension is a measure. The inputs of
-the chart network are what the attention reads off the chosen columns.
+Every numeric column that is not the dimension is a measure. A dimension
+that fits no slot is left out, and the measure is averaged over it; the
+report says so.
 
-The number of distinct pairs of dimension and series is counted in the
-same way as distinct values: the two attention heads gather the
-fingerprints of their columns for each row, and the equality attention
-runs on the joined fingerprint.
+The inputs of the chart network are what the attention reads off the
+chosen columns. The number of distinct keys (dimension, colour and both
+facets together) is counted with the same equality attention.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 10 inputs → 22 ReLU → 10 ReLU
-→ 14 logits. All counts are raw counts.
+[`python/chart_net.py`](python/chart_net.py): 15 inputs → 29 ReLU → 15 ReLU
+→ 23 logits. All counts are raw counts.
 
 | Input | Meaning |
 | --- | --- |
@@ -214,25 +264,33 @@ runs on the joined fingerprint.
 | `distinct` | distinct values of the dimension |
 | `repeats` | rows minus distinct values of the dimension |
 | `rows` | rows |
-| `series` | a series column was found |
-| `series_distinct` | distinct values of the series |
-| `pair_repeats` | rows minus distinct pairs of dimension and series |
+| `series` | a colour column was found |
+| `series_distinct` | distinct values of the colour column |
+| `key_repeats` | rows minus distinct keys: dimension, colour and facets together |
 | `measures` | number of measure columns |
+| `facet1` | a first facet column was found |
+| `facet1_distinct` | its distinct values |
+| `facet1_nested` | it is a parent of the dimension |
+| `facet2` | a second facet column was found |
+| `ordered_labels` | share of dimension labels that hold a digit or a month word |
 
-- **Layer 1** has nine ramps. Two units `relu(k(v − t) + ½)` and
+- **Layer 1** has eleven ramps. Two units `relu(k(v − t) + ½)` and
   `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
   are steps between two whole numbers. "Values repeat" allows 1 repeat
   per 200 rows, and "enough numbers for a curve" is a slow ramp: 11
   values give 25%, 12 give 75%.
-- **Layer 2** has six AND gates of the form `relu(sum of n terms − (n − 1))`:
+- **Layer 2** has AND gates of the form `relu(sum of n terms − (n − 1))`:
   - *line over time*: temporal and at least 4 values;
   - *curve*: numeric and at least 12 values;
-  - *series*: a series column with 2 to 10 values, on a dimension whose
-    values repeat;
-  - *exact*: series, and one row per pair;
+  - *series*: a colour column with 2 to 10 values;
+  - *one per mark*: no two rows share a key;
   - *wide measures*: 2 to 10 measure columns;
-  - *lone*: the dimension has fewer than 2 values.
-- **Layer 3** writes the logits of five heads, each a softmax over the
+  - *lone*: the dimension has fewer than 2 values;
+  - *nested facet*: a facet that is a parent;
+  - *facet in columns*: a crossed facet of at most 4 values, on bars, with
+    no second facet;
+  - *by value*: a categorical dimension whose labels carry no order.
+- **Layer 3** writes the logits of eight heads, each a softmax over the
   values that one place in the spec may take:
 
 | Head | Tokens |
@@ -242,12 +300,41 @@ runs on the joined fingerprint.
 | dimension `type` | `nominal`, `ordinal`, `temporal`, `quantitative` |
 | measure `aggregate` | `none`, `mean` |
 | `color` | `none`, `series`, `measures` |
+| first facet | `none`, `row`, `nested row`, `column` |
+| second facet | `none`, `column` |
+| `sort` | `none`, `ascending`, `-measure` |
 
 The fragment is the most probable token of each head, written at its place
 in the spec. `none` means the property is left out. `series` adds a nominal
 colour channel. `measures` adds a `fold` transform, which turns the measure
 columns into the pair (`key`, `value`), and colours by `key`. The measure
 is averaged if several rows fall on one mark.
+
+### Panels
+
+The page scrolls down and not sideways, and that decides the direction.
+
+| Case | Panels |
+| --- | --- |
+| lines, any facet | rows: the time axes line up under each other |
+| bars, a parent | `nested row`: one row per parent, each with only its own children on the axis, as Tableau nests dimensions |
+| bars, one crossed facet of up to 4 values | columns: the bars line up side by side |
+| bars, a larger facet, or two facets | rows, and the second facet in columns |
+
+The limits are 10 colours, 4 panels side by side and 60 down the page:
+about ten screens of six short panels. Large sets of panels are for
+exploring, so this limit is about what can still be displayed, not what
+can be read at a glance. Rows of panels are ordered by their mean, largest
+first.
+
+### Order of the bars
+
+| Dimension | Sort |
+| --- | --- |
+| names with no order: regions, countries | by value, largest first |
+| labels with an order of their own: `18-24`, `65+`, `Jan` | as in the file |
+| a scale: ratings 1 to 5 | ascending |
+| dates | none; Vega orders them |
 
 ## What code still does
 
@@ -273,8 +360,9 @@ After the networks have decided ([`python/pipeline.py`](python/pipeline.py)):
   respells dates as ISO for Vega.
 
 What used to be code and is now network: finding month and quarter words,
-counting distinct values and distinct pairs, removing the header, and
-turning the table.
+counting distinct values and distinct keys, removing the header, and
+turning the table. The relations between columns, the slots, the panels
+and the sort order were network from the start.
 
 ## Use
 
@@ -291,16 +379,16 @@ in any order.
 
 ```
 python3 python/type_net.py         # 58 judged cells, 27 judged columns, 32 distinct counts
-python3 python/chart_net.py        # 42 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 55 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 ```
 
-The visual suite has 29 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 33 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
-and the chart tokens, and renders `tests/visual/out/<case>.png`, plus the
+and the chart tokens, facets and sort included, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. The PNG files are committed, so a change in a chart
-shows in a diff. All 29 come out as expected.
+shows in a diff. All 33 come out as expected.
 
 | Case | Trap |
 | --- | --- |
@@ -319,7 +407,7 @@ shows in a diff. All 29 come out as expected.
 | `revenue_by_region_product` | a snapshot with a second dimension |
 | `orders_log` | the text column is an identifier with one value per row, not a series |
 | `monthly_with_quarter_label` | a label on unique dates; colouring by it would cut the line into pieces |
-| `revenue_by_month_12_countries` | 12 series are too many colours; falls back to one averaged line |
+| `revenue_by_month_12_countries` | 12 series are too many colours; each country gets its own panel down the page |
 | `single_number_bare` | one cell: data, not a header, and nothing to split it by |
 | `single_number_header` | a name over one number |
 | `label_and_number` | a dimension with a single value does not make a bar chart |
@@ -332,6 +420,10 @@ shows in a diff. All 29 come out as expected.
 | `response_then_dose` | two numeric columns, the dimension second and shuffled; only the even spacing of the doses tells them apart |
 | `population_by_country` | country names: the geo role |
 | `monthly_with_missing` | one `n/a` among the numbers must not turn the measure into text |
+| `countries_in_regions` | two nested levels: regions as rows, each with its own countries, largest first |
+| `month_region_product` | a time series crossed with two dimensions: one colours the lines, the other stacks panels |
+| `cities_in_countries_in_regions` | three nested levels: cities as bars, countries as rows, the region as colour |
+| `year_channel_region_product` | four crossed levels: bars, colour, rows and columns all in use |
 
 ## Rust port
 
@@ -370,8 +462,17 @@ Charts:
 - Bars with colour are stacked, which is Vega-Lite's default. That suits
   parts of a whole, and misleads for measures that do not add up.
 - Colour by measure column assumes the columns share a unit.
-- With more than 10 series the network averages them into one line. Small
-  multiples would be the better answer, and it has no token for them.
+- A chart shows at most four dimensions: bars or line, colour, rows and
+  columns. A fifth is averaged over, and so is one with more than 60
+  values that is not the dimension.
+- A parent is found by counting. In a small table a column may look like a
+  parent by chance.
+- Among several parents, the preference for the nearest level is weak.
+  With levels of similar size, column order can outweigh it.
+- Panels in rows share the measure axis. A small panel next to a large one
+  shows little.
+- 60 panels is a guess at "ten screens"; no chart that large has been
+  looked at.
 - A table with no measure column cannot be drawn; there is no count yet.
 - A single repeated value among more than 200 rows is not noticed, and the
   measure is then not aggregated.
