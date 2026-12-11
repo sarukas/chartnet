@@ -66,6 +66,10 @@ describe("parity with the Python networks", () => {
       expect(difference(r.inputs, c.inputs, "inputs", 1e-4)).toBeNull();
       expect(difference(r.probs, c.probs, "probs", 1e-4)).toBeNull();
       expect(Object.values(r.tokens)).toEqual(c.tokens);
+      if (c.spec === null) {
+        expect(() => fullSpec(r)).toThrow("no measure column");
+        return;
+      }
       expect(difference(plain(fullSpec(r)), c.spec, "spec")).toBeNull();
       const alts = alternatives(r);
       expect(alts.map((a) => a.name)).toEqual(c.alternatives.map((a) => a[0]));

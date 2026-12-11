@@ -1,0 +1,103 @@
+Name,Miles_per_Gallon,Horsepower,Weight_in_lbs,Year,Origin
+chevrolet chevelle malibu,18,130,3504,1970-01-01,USA
+ford torino,17,140,3449,1970-01-01,USA
+pontiac catalina,14,225,4425,1970-01-01,USA
+ford torino (sw),,153,4034,1970-01-01,USA
+plymouth 'cuda 340,14,160,3609,1970-01-01,USA
+toyota corona mark ii,24,95,2372,1970-01-01,Japan
+datsun pl510,27,88,2130,1970-01-01,Japan
+saab 99e,25,95,2375,1970-01-01,Europe
+chevy c20,10,200,4376,1970-01-01,USA
+chevrolet vega 2300,28,90,2264,1971-01-01,USA
+amc gremlin,19,100,2634,1971-01-01,USA
+amc matador,18,100,3288,1971-01-01,USA
+plymouth fury iii,14,150,4096,1971-01-01,USA
+amc hornet sportabout (sw),18,110,2962,1971-01-01,USA
+mercury capri 2000,23,86,2220,1971-01-01,USA
+toyota corolla 1200,31,65,1773,1971-01-01,Japan
+toyota corona hardtop,24,95,2278,1972-01-01,Japan
+ford pinto runabout,21,86,2226,1972-01-01,USA
+ford galaxie 500,14,153,4129,1972-01-01,USA
+oldsmobile delta 88 royale,12,160,4456,1972-01-01,USA
+chevrolet chevelle concours (sw),13,130,4098,1972-01-01,USA
+volkswagen 411 (sw),22,76,2511,1972-01-01,Europe
+datsun 510 (sw),28,92,2288,1972-01-01,Japan
+buick century 350,13,175,4100,1973-01-01,USA
+dodge coronet custom,15,150,3777,1973-01-01,USA
+plymouth fury gran sedan,14,150,4237,1973-01-01,USA
+plymouth valiant,18,105,3121,1973-01-01,USA
+plymouth duster,23,95,2904,1973-01-01,USA
+plymouth custom suburb,13,170,4654,1973-01-01,USA
+chevrolet vega,21,72,2401,1973-01-01,USA
+mercury capri v6,21,107,2472,1973-01-01,USA
+fiat 128,29,49,1867,1973-01-01,Europe
+dodge dart custom,15,150,3399,1973-01-01,USA
+plymouth duster,20,95,3102,1974-01-01,USA
+datsun b210,31,67,1950,1974-01-01,Japan
+chevrolet chevelle malibu classic,16,100,3781,1974-01-01,USA
+buick century luxus (sw),13,150,4699,1974-01-01,USA
+audi fox,29,83,2219,1974-01-01,Europe
+datsun 710,32,61,2003,1974-01-01,Japan
+honda civic,24,97,2489,1974-01-01,Japan
+chevrolet nova,18,105,3459,1975-01-01,USA
+chevrolet bel air,15,145,4440,1975-01-01,USA
+chevroelt chevelle malibu,16,105,3897,1975-01-01,USA
+chevrolet monza 2+2,20,110,3221,1975-01-01,USA
+amc gremlin,20,100,2914,1975-01-01,USA
+datsun 710,24,97,2545,1975-01-01,Japan
+audi 100ls,23,95,2694,1975-01-01,Europe
+honda civic cvcc,33,53,1795,1975-01-01,Japan
+dodge colt,26,79,2255,1976-01-01,USA
+amc matador,15.5,120,3962,1976-01-01,USA
+ford maverick,24,81,3012,1976-01-01,USA
+vw rabbit,29,70,1937,1976-01-01,Europe
+pontiac ventura sj,18.5,110,3645,1976-01-01,USA
+toyota corolla,28,75,2155,1976-01-01,Japan
+peugeot 504,19,88,3270,1976-01-01,Europe
+chevy c10,13,145,4055,1976-01-01,USA
+buick opel isuzu deluxe,30,80,2155,1977-01-01,USA
+chevrolet caprice classic,17.5,145,3880,1977-01-01,USA
+chevrolet concours,17.5,110,3520,1977-01-01,USA
+pontiac grand prix lj,16,180,4220,1977-01-01,USA
+volkswagen rabbit custom,29,78,1940,1977-01-01,Europe
+chevrolet chevette,30.5,63,2051,1977-01-01,USA
+datsun 810,22,97,2815,1977-01-01,Japan
+ford fiesta,36.1,66,1800,1978-01-01,USA
+oldsmobile cutlass salon brougham,19.9,110,3365,1978-01-01,USA
+chevrolet malibu,20.5,95,3155,1978-01-01,USA
+amc concord,19.4,90,3210,1978-01-01,USA
+amc concord d/l,18.1,120,3410,1978-01-01,USA
+dodge magnum xe,17.5,140,4080,1978-01-01,USA
+dodge omni,30.9,75,2230,1978-01-01,USA
+datsun 200-sx,23.9,97,2405,1978-01-01,Japan
+peugeot 604sl,16.2,133,3410,1978-01-01,Europe
+mercury zephyr 6,19.8,85,2990,1979-01-01,USA
+chevrolet caprice classic,17,130,3840,1979-01-01,USA
+buick estate wagon (sw),16.9,155,4360,1979-01-01,USA
+vw rabbit custom,31.9,71,1925,1979-01-01,Europe
+mercedes benz 300d,25.4,77,3530,1979-01-01,Europe
+plymouth horizon,34.2,70,2200,1979-01-01,USA
+buick skylark limited,28.4,90,2670,1979-01-01,USA
+vw rabbit,41.5,76,2144,1980-01-01,Europe
+chevrolet citation,28,90,2678,1980-01-01,USA
+audi 4000,34.3,78,2188,1980-01-01,Europe
+toyota corolla,32.2,75,2265,1980-01-01,Japan
+vw rabbit c (diesel),44.3,48,2085,1980-01-01,Europe
+honda civic 1500 gl,44.6,67,1850,1980-01-01,Japan
+datsun 280-zx,32.7,132,2910,1980-01-01,Japan
+honda Accelerationord,32.4,72,2290,1980-01-01,Japan
+chevrolet citation,23.5,110,2725,1982-01-01,USA
+honda civic 1300,35.1,60,1760,1982-01-01,Japan
+mazda glc 4,34.1,68,1985,1982-01-01,Japan
+volkswagen jetta,33,74,2190,1982-01-01,Europe
+datsun 200sx,32.9,100,2615,1982-01-01,Japan
+volvo diesel,30.7,76,3160,1982-01-01,Europe
+oldsmobile cutlass ls,26.6,105,3725,1982-01-01,USA
+chevrolet cavalier wagon,27,88,2640,1982-01-01,USA
+pontiac phoenix,27,90,2735,1982-01-01,USA
+mazda glc custom l,37,68,2025,1982-01-01,Japan
+nissan stanza xe,36,88,2160,1982-01-01,Japan
+honda civic (auto),32,67,1965,1982-01-01,Japan
+chrysler lebaron medallion,26,92,2585,1982-01-01,USA
+chevrolet camaro,27,90,2950,1982-01-01,USA
+ford ranger,28,79,2625,1982-01-01,USA

@@ -486,9 +486,6 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
   const square =
     relu(L.SQUARE, [countDistinct([...dimFp, ...colourFp], lineW), over(dim, distinct), over(colour, distinct)])[0] *
     (1 - colour[n]);
-  // How many powers of ten the first measure spans, if all its values are above zero.
-  const span = rowsI.filter((i) => weights[i] * over(first, isNumber[i]) > 0.5).map((i) => over(first, values[i]));
-  const orders = span.length && Math.min(...span) > 0 ? Math.log10(Math.max(...span) / Math.min(...span)) : 0;
 
   // The measures in groups that share an axis each. Min and max pooling give
   // the range of every column. The same layers run once per axis: an
@@ -527,10 +524,20 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
           ]),
         )[0],
     );
+    for (const c of cols) joins[c] = Math.max(joins[c], lead[c]); // the lead is on its own axis
     groups.push(joins);
     free = cols.map((c) => Math.max(free[c] - joins[c] - lead[c], 0));
   }
   const together = Math.max(0, ...groups.map((g) => g.reduce((a, b) => a + b, 0)));
+  // How many powers of ten the values span that one colour scale would show,
+  // if all of them are above zero: the first measure, or without a colour
+  // column the measures that share its place, which are then the colours.
+  const groupSizes = groups.map((g) => g.reduce((a, b) => a + b, 0));
+  const shown = colour[n] > 0.5 && groups.length ? groups[groupSizes.indexOf(Math.max(...groupSizes))] : first;
+  const span: number[] = [];
+  for (const i of rowsI) for (const c of cols) if (weights[i] * isNumber[i][c] * shown[c] > 0.5) span.push(values[i][c]);
+  const lowest = span.reduce((a, b) => Math.min(a, b), Infinity);
+  const orders = span.length && lowest > 0 ? Math.log10(span.reduce((a, b) => Math.max(a, b), -Infinity) / lowest) : 0;
 
   // Do the values add up, or are they ratios? Answered from the numbers.
   const flat = (spread: number) => relu(L.FLAT, [spread])[0];

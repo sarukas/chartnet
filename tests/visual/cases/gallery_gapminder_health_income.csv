@@ -1,0 +1,95 @@
+country,income,health,population,region
+Afghanistan,1925,57.63,32526562,south_asia
+Algeria,13434,76.5,39666519,middle_east_north_africa
+Angola,7615,61,25021974,sub_saharan_africa
+Argentina,17344,76.2,43416755,america
+Australia,44056,81.8,23968973,east_asia_pacific
+Azerbaijan,16986,72.9,9753968,europe_central_asia
+Bahrain,44138,79.2,1377237,middle_east_north_africa
+Barbados,12984,75.8,284215,america
+Belgium,41240,80.4,11299192,europe_central_asia
+Benin,1830,65.5,10879829,sub_saharan_africa
+Bolivia,6295,72.3,10724705,america
+Botswana,17196,66.4,2262485,sub_saharan_africa
+Brunei,73003,78.7,423188,east_asia_pacific
+Burkina Faso,1654,62.8,18105570,sub_saharan_africa
+Cambodia,3267,68.4,15577899,east_asia_pacific
+Canada,43294,81.7,35939927,america
+Central African Republic,599,53.8,4900274,sub_saharan_africa
+Chile,22465,79.3,17948141,america
+Colombia,12761,75.8,48228704,america
+"Congo, Dem. Rep.",809,58.3,77266814,sub_saharan_africa
+Costa Rica,14132,80,4807850,america
+Croatia,20260,78,4240317,europe_central_asia
+Cyprus,29797,82.6,1165300,europe_central_asia
+Denmark,43495,80.1,5669081,europe_central_asia
+Dominica,10503,74.6,72680,america
+Ecuador,10996,75.2,16144363,america
+El Salvador,7776,74.1,6126583,america
+Eritrea,1129,62.9,5227791,sub_saharan_africa
+Ethiopia,1520,63.6,99390750,sub_saharan_africa
+Finland,38923,80.8,5503457,europe_central_asia
+Gabon,18627,60.53,1725292,sub_saharan_africa
+Georgia,7474,73.3,3999812,europe_central_asia
+Ghana,4099,65.5,27409893,sub_saharan_africa
+Grenada,11593,71.7,106825,america
+Guinea,1225,60.8,12608590,sub_saharan_africa
+Guyana,6816,64.4,767085,america
+Honduras,4270,72.4,8075060,america
+Iceland,42182,82.8,329425,europe_central_asia
+Indonesia,10504,70.9,257563815,east_asia_pacific
+Iraq,14646,72.1,36423395,middle_east_north_africa
+Israel,31590,82.4,8064036,middle_east_north_africa
+Jamaica,8606,75.5,2793335,america
+Jordan,11752,78.3,7594547,middle_east_north_africa
+Kenya,2898,66.63,46050302,sub_saharan_africa
+Kuwait,82633,80.7,3892115,middle_east_north_africa
+Lao,5212,66.4,6802023,east_asia_pacific
+Lebanon,17050,78.5,5850743,middle_east_north_africa
+Liberia,958,63.9,4503438,sub_saharan_africa
+Lithuania,26665,75.4,2878405,europe_central_asia
+"Macedonia, FYR",12547,77,2078453,europe_central_asia
+Malawi,799,60.22,17215232,sub_saharan_africa
+Maldives,14408,79.5,363657,south_asia
+Malta,30265,82.1,418670,europe_central_asia
+Mauritania,3877,65.7,4067564,sub_saharan_africa
+Mexico,16850,74.5,127017224,america
+Moldova,4896,72.7,4068897,europe_central_asia
+Montenegro,14833,75.8,625781,europe_central_asia
+Mozambique,1176,56.4,27977863,sub_saharan_africa
+Namibia,10040,61,2458830,sub_saharan_africa
+Netherlands,45784,80.6,16924929,europe_central_asia
+Nicaragua,4712,76.8,6082032,america
+Nigeria,5727,61.33,182201962,sub_saharan_africa
+Norway,64304,81.6,5210967,europe_central_asia
+Pakistan,4743,66.5,188924874,south_asia
+Papua New Guinea,2529,60.6,7619321,east_asia_pacific
+Peru,11903,77.5,31376670,america
+Poland,24787,77.3,38611794,europe_central_asia
+Qatar,132877,82,2235355,middle_east_north_africa
+Russia,23038,73.13,143456918,europe_central_asia
+Samoa,5558,72.2,193228,east_asia_pacific
+Saudi Arabia,52469,78.1,31540372,middle_east_north_africa
+Serbia,12908,78.1,8850975,europe_central_asia
+Sierra Leone,2085,58.5,6453184,sub_saharan_africa
+Slovak Republic,27204,76.4,5426258,europe_central_asia
+Solomon Islands,2047,64.1,583591,east_asia_pacific
+South Africa,12509,63.72,54490406,sub_saharan_africa
+South Sudan,3047,58,12339812,sub_saharan_africa
+Sri Lanka,10624,76.5,20715010,south_asia
+St. Vincent and the Grenadines,10435,72.9,109462,america
+Suriname,17125,70.5,542975,america
+Sweden,44892,82,9779426,europe_central_asia
+Syria,4637,70.26,18502413,middle_east_north_africa
+Tanzania,2571,63.43,53470420,sub_saharan_africa
+Timor-Leste,2086,72.4,1184765,east_asia_pacific
+Tonga,5069,70.5,106170,east_asia_pacific
+Tunisia,11126,77.3,11253554,middle_east_north_africa
+Turkmenistan,15865,67.9,5373502,europe_central_asia
+Ukraine,8449,72.1,44823765,europe_central_asia
+United Kingdom,38225,81.4,64715810,europe_central_asia
+Uruguay,20438,77.3,3431555,america
+Vanuatu,2912,65,264652,east_asia_pacific
+Vietnam,5623,76.5,93447601,east_asia_pacific
+Yemen,3887,67.6,26832215,middle_east_north_africa
+Zimbabwe,1801,60.01,15602751,sub_saharan_africa

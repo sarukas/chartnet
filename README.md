@@ -452,8 +452,10 @@ equality scores. `reciprocal` is the share of those pairs whose two
 values multiply to 1, within 2%.
 
 **How far do the values range?** `orders` is the number of powers of ten
-between the smallest and the largest value of the first measure, and 0 if
-any value is not above zero.
+between the smallest and the largest value that one colour scale would
+show, and 0 if any of them is not above zero. That is the first measure,
+or, where the measure columns themselves are the colours, all the
+measures that share its place.
 
 ### Smoothness: curve or cloud
 
@@ -515,7 +517,7 @@ reads all the layers before it. All counts are raw counts.
 | `together` | the largest number of measure columns that share one axis |
 | `groups` | number of axes the measure columns need: 1 if they all lie near each other |
 | `square` | the dimension and the colour hold the same set of values: a cross table |
-| `orders` | powers of ten between the smallest and the largest value of the first measure |
+| `orders` | powers of ten between the smallest and the largest value that one colour scale would show |
 | `whole` | share of the measure cells that are whole numbers |
 | `parts` | a measure column is the sum of others, in every row |
 | `shares` | the values add up to the same total for every dimension value, or in every row |
@@ -859,13 +861,14 @@ python3 python/export.py           # weights and expected answers for web/
 cd web && npm test                 # TypeScript against Python, on every visual case
 ```
 
-The visual suite has 60 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 76 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. All 60 come out as expected. Every unit of the
+chart shows in a diff. 62 come out as expected, and 14 are targets that the networks do not
+reach yet (see below). Every unit of the
 chart network fires in at least one of them.
 
 Every table that came out wrong so far lacked a fact about its measures,
@@ -947,6 +950,48 @@ through in the browser, chart by chart and alternative by alternative.
 | `json_lines` | JSON, one object per line; a key that is always null is dropped |
 | `irregular_smooth_curve` | x is irregular and shuffled, but the measure follows it smoothly: still a line |
 
+### Targets from the Vega-Lite gallery
+
+The cases above were written to trap the networks. The last 16 were not:
+they are samples of the datasets that the
+[Vega-Lite example gallery](https://vega.github.io/vega-lite/examples/)
+draws, taken from [vega-datasets](https://github.com/vega/vega-datasets)
+and cut down by [`tests/visual/gallery_samples.py`](tests/visual/gallery_samples.py)
+so that each keeps the shape of its table. The expected answer of each is
+what the gallery makes of the same columns, as judged.
+
+Two pass. The other 14 have the status `xfail`: the line in `cases.tsv`
+is the target, and the run reports what the networks give instead. A
+target that starts to pass fails the run, so that its status gets
+updated. A target may use a token that no head has yet, and leaves its
+alternatives open with a `*`. The sample picker of the page lists the
+targets too, marked "Not right yet".
+
+| Case | Today | Target | What is missing |
+| --- | --- | --- | --- |
+| `gallery_stocks` | a line per symbol | the same | |
+| `gallery_iowa_electricity` | a line per source, stacked area as alternative | the same | |
+| `gallery_seattle_weather` | four lines on one axis | the readings in panels | `wind` is read as a dimension; it needs a panel of its own |
+| `gallery_weather_types` | no chart | stacked bars of the number of days per month, by type of weather | a count where there is no measure (`count`), and dates grouped by month (`by month`) |
+| `gallery_cars` | lines of means over the model year | a scatter of the cars, coloured by origin | a table with one row per thing: a date column is then an attribute, not the axis |
+| `gallery_penguins` | three bars of means | a scatter, coloured by species | the same: many rows per name are a cloud, not a mean |
+| `gallery_population` | lines over age, with `sex` as a measure | bars by age group, split by sex | a number with two values is a code, not a measure |
+| `gallery_barley` | bars by year | bars by variety, the two years as colours | a date column with two values is a comparison |
+| `gallery_crimea` | bars by date, as names | lines over time | the dates of 1854 to 1856 are not read as dates |
+| `gallery_monarchs` | a scatter of start against end | a bar from start to end (`range`) | two columns where the first never exceeds the second; years before 1900 |
+| `gallery_obesity` | points over the id | bars by state, by value | a running number is an identifier; two-letter states are places |
+| `gallery_airports` | bars of mean latitude and longitude | a dot per airport on a map (`map`) | latitude and longitude as a position |
+| `gallery_movie_ratings` | no chart | a histogram (`binned`, `count`) | one column of numbers is a distribution |
+| `gallery_unemployment` | lines over the year, `month` as a measure | a line per industry over the date, a panel per measure | year and month repeat the date |
+| `gallery_gapminder_health_income` | bars by country in panels | a bubble per country, region as colour | names with three measures and a grouping column |
+| `gallery_wheat` | a bubble scatter | lines over the years | years before 1900; steps of five years are a time axis |
+
+Adding the samples turned up three faults that no trap had found, and
+these are repaired: a log colour scale was chosen from the first measure
+alone and then drawn over measures that hold zeros; a measure whose
+values lie between 1 and 2 was left without an axis, and the chart could
+not be written; and a table without a measure stopped the whole run.
+
 ## The TypeScript version
 
 `web/` holds the networks a second time, for the browser:
@@ -959,14 +1004,15 @@ through in the browser, chart by chart and alternative by alternative.
 | `src/useRecommendation.ts` | the React hooks: text in, a clean table out; a clean table in, charts out |
 | `src/App.tsx`, `src/Chart.tsx` | the page, and the fitting of a spec to its width |
 | `src/samples.json` | every visual case with its trap, for the sample picker of the page, written by `python/export.py` |
-| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 60 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
+| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 76 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
 slot, the 27 inputs and 61 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
-network. All 76 agree. Numbers may differ in the last digits, since the two languages
+network. All 92 agree: on a target the two languages must give the same wrong
+answer. Numbers may differ in the last digits, since the two languages
 add in a different order; nothing else may differ.
 
 What the design sessions decide stays in Python: the rules, the layers,

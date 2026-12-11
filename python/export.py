@@ -99,8 +99,9 @@ def parity():
             "orientation": r["orientation"], "header": r["header"], "roles": r["roles"], "names": r["names"],
             "slots": [r["di"], r["si"], r["f1"], r["f2"]], "measures": r["measures"], "together": r["together"], "groups": r["groups"], "totals": r["totals"],
             "inputs": r["inputs"], "probs": r["probs"], "tokens": chart_net.decode(r["probs"]),
-            "spec": pipeline.full_spec(r),
-            "alternatives": [[name, p, spec] for name, p, spec in pipeline.alternatives(r)],
+            # a table without a measure column has no chart yet: both languages must say so
+            "spec": pipeline.full_spec(r) if r["measures"] else None,
+            "alternatives": [[name, p, spec] for name, p, spec in pipeline.alternatives(r)] if r["measures"] else [],
         })
     return out
 
@@ -118,7 +119,8 @@ if __name__ == "__main__":
     # Every visual case is a sample of the page: the list grows with the suite.
     cases = csv.DictReader(open(ROOT / "tests/visual/cases.tsv", encoding="utf-8"), delimiter="\t",
                            quoting=csv.QUOTE_NONE)
-    samples = [{"name": c["case"].replace("_", " "), "why": c["why"],
+    samples = [{"name": c["case"].replace("_", " "),
+                "why": ("Not right yet. The target: " if c["status"] == "xfail" else "") + c["why"],
                 "text": (ROOT / "tests/visual/cases" / f"{c['case']}.csv").read_text(encoding="utf-8-sig")}
                for c in cases]
     (ROOT / "web/src/samples.json").write_text(json.dumps(samples, ensure_ascii=False, separators=(",", ":")))

@@ -6,9 +6,11 @@ chart tokens and the workable alternatives) with what is expected, and
 renders the spec to out/<case>.png. out/contact.png shows all cases on one
 sheet. out/alts/<case>.png shows the chart next to its alternatives.
 
-A case with status xfail is a known wrong answer: it is rendered, and
-reported, and does not fail the run. It fails the run if it starts to pass,
-so that the status gets updated.
+A case with status xfail is a target: cases.tsv says what the right answer
+is, and the networks do not give it yet. It is rendered and reported, and
+does not fail the run. It fails the run if it starts to pass, so that the
+status gets updated. A target may name a token the networks do not have
+yet, and may leave its alternatives open with a *.
 
     pip install numpy vl-convert-python
     python3 tests/visual/run.py
@@ -32,6 +34,10 @@ def main():
     failures, panels = 0, []
     for c in cases:
         r = recommend(*read_table(HERE / "cases" / f"{c['case']}.csv"))
+        if not r["measures"]:       # nothing to draw: possible only for a target
+            assert c["status"] == "xfail", c["case"]
+            print(f"xfail  {c['case']:30s} no measure column, so no chart\n       {c['why']}")
+            continue
         spec = full_spec(r)
         # Channel, type, colour and facets mean nothing under a text mark; sort only matters for bars.
         chart = (r["mark"], r["aggregate"]) if r["mark"] == "text" else \
@@ -43,7 +49,7 @@ def main():
                 + ((f"measures in {r['measure_facet']}s",) if r["measure_facet"] != "none" else ())
         alts = ",".join(a for a, p in ranked_alternatives(r) if p > 0.5) or "none"
         got = (r["orientation"], r["header"], ",".join(r["roles"]), "/".join(chart), alts)
-        want = (c["orientation"], c["header"], c["roles"], c["chart"], c["alternatives"])
+        want = (c["orientation"], c["header"], c["roles"], c["chart"], alts if c["alternatives"] == "*" else c["alternatives"])
         png = vlc.vegalite_to_png(spec, scale=2)
         (out / f"{c['case']}.png").write_bytes(png)
         (out / f"{c['case']}.vl.json").write_text(json.dumps(spec, indent=1) + "\n")

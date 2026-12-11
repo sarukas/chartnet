@@ -702,7 +702,7 @@ def axis_groups(values, counted, measure_w):
     free, groups = measure_w.copy(), []
     while free.max(initial=0) > 0.5:
         lead = attend(free - POSITION * np.arange(n) / max(n, 1), 0.5)
-        joins = share_axis(values, counted, lead, free)
+        joins = np.maximum(share_axis(values, counted, lead, free), lead[:n])     # the lead is on its own axis
         groups.append(joins)
         free = np.maximum(free - joins - lead[:n], 0)
     return groups
@@ -845,11 +845,14 @@ def read(grid, cells, fp):
     line_w = np.concatenate([here @ dim[:n], here @ colour[:n]])
     square = SQUARE(np.array([count_distinct(line_fp, line_w), dim[:n] @ distinct, colour[:n] @ distinct]))[0] \
         * (1 - colour[n])
-    # How many powers of ten the first measure spans, if all its values are above zero.
-    span = (values @ first[:n])[both_first := weights * (is_number @ first[:n]) > 0.5]
-    orders = float(np.log10(span.max() / span.min())) if len(span) and span.min() > 0 else 0.0
 
     groups = axis_groups(values, weights[:, None] * is_number, measure_w)
+    # How many powers of ten the values span that one colour scale would show,
+    # if all of them are above zero: the first measure, or without a colour
+    # column the measures that share its place, which are then the colours.
+    shown = max(groups, key=lambda g: g.sum(), default=first[:n]) if colour[n] > 0.5 else first[:n]
+    span = values[weights[:, None] * is_number * shown[None, :] > 0.5]
+    orders = float(np.log10(span.max() / span.min())) if len(span) and span.min() > 0 else 0.0
     together = max((g.sum() for g in groups), default=0.0)
 
     # Do the values add up, or are they ratios? Answered from the numbers.
