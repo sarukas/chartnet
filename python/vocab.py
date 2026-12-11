@@ -54,8 +54,7 @@ vermont, virginia, washington, west virginia, wisconsin, wyoming
 PLACES = COUNTRIES + ISO2 + US_STATES
 
 # What stands for "no value" in exports of databases, sheets and statistics tools.
-NULLS = """null nil none na n/a nan #n/a #na #null! - -- --- ? . .. (null) <null> [null] \\n missing
-undefined unknown""".split() + ["n.a.", "not available"]
+NULLS = """null nil none na n/a nan #n/a #na #null! - -- --- ? . .. (null) <null> [null] \\n undefined""".split() + ["n.a.", "not available"]
 
 # Currency symbols and codes: the only labels that may stand before a number.
 CURRENCIES = """$ € £ ¥ ₹ ₽ ₩ ₺ ₴ ₪ ฿ us$ c$ a$ r$ kr zł kč ft lei chf usd eur gbp jpy cny rmb sek nok dkk pln czk
