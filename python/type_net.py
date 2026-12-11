@@ -1027,6 +1027,63 @@ def main():
         print(f"{desc:36s} {got:12s} {p.max():.2f}" + ("" if got == label else f"  <-- MISMATCH, judged {label}"))
     print(f"places and date order: {len(places) + len(orders) - wrong}/{len(places) + len(orders)} agree")
 
+    # What the reading says about the measures. Every table that came out
+    # wrong so far lacked one of these, so each is judged here on a small
+    # table of its own: (description, header, rows, expected).
+    print("\n== measures: copies, axes, rates, cross tables, labels ==")
+    months = [f"2025-{m:02d}" for m in range(1, 9)]
+    names = ["North", "South", "East", "West", "Centre", "Coast", "Hills", "Plain"]
+    pairs = [(a, b) for a in names[:3] for b in names[:3]]
+    jig = [0.0, 0.31, 0.12, 0.77, 0.45, 0.93, 0.26, 0.58, 0.69]      # so that no column of numbers is an even scale
+    tables = [
+        ("revenue and cost of one size", ["month", "revenue", "cost"],
+         [[m, round(100 + 90 * jig[i]), round(80 + 60 * jig[7 - i])] for i, m in enumerate(months)], dict(groups=[[1, 2]])),
+        ("income and life expectancy", ["area", "income", "life expectancy"],
+         [[n, round(22000 + 70000 * jig[i]), round(75 + 9 * jig[7 - i], 1)] for i, n in enumerate(names)], dict(groups=[[1], [2]])),
+        ("two costs and kilowatt-hours", ["month", "base", "above", "kwh"],
+         [[m, round(30 + 250 * jig[i]), round(20 + 130 * jig[i]), round(300 + 2000 * jig[i])] for i, m in enumerate(months)],
+         dict(groups=[[1, 2], [3]])),
+        ("rates, inverse rates, day counts", ["month", "units", "inverse", "days"],
+         [[m, 3.7 + 0.1 * i, round(1 / (3.7 + 0.1 * i), 4), 20 + i % 4] for i, m in enumerate(months)],
+         dict(groups=[[1], [2], [3]])),
+        ("a column of labels for the rate", ["from", "to", "rate", "label"],
+         [[a, b, 1 + jig[i], "" if a == b else 1 + jig[i]] for i, (a, b) in enumerate(pairs)],
+         dict(groups=[[2]], square=True)),
+        ("nearly a copy: one cell differs", ["month", "revenue", "booked"],
+         [[m, round(100 + 90 * jig[i]), round(100 + 90 * jig[i]) + (i == 3)] for i, m in enumerate(months)], dict(groups=[[1, 2]])),
+        ("regions against products", ["region", "product", "revenue"],
+         [[a, ["Pens", "Ink", "Paper"][i % 3], round(10 + 40 * jig[i])] for i, (a, _) in enumerate(pairs)],
+         dict(square=False, rates=False)),
+        ("a name that says mean and percent", ["area", "avg_growth_pct"],
+         [[n, round(2 + 9 * jig[i], 1)] for i, n in enumerate(names)], dict(rates=True)),
+        ("price per unit", ["area", "Price per unit"], [[n, round(2 + 9 * jig[i], 1)] for i, n in enumerate(names)], dict(rates=True)),
+        ("operating profit holds no rate word", ["area", "operating profit"],
+         [[n, round(2 + 9 * jig[i], 1)] for i, n in enumerate(names)], dict(rates=False)),
+        ("counts in brackets after the names", ["area", "sales"],
+         [[f"{n} ({3 * i + 1})", round(20 + 30 * jig[i])] for i, n in enumerate(names)], dict(ordered=False)),
+        ("age bands", ["age", "sales"],
+         [[b, round(20 + 30 * jig[i])] for i, b in enumerate(["18-24", "25-34", "35-44", "45-54", "55-64", "65+"])],
+         dict(ordered=True)),
+        ("ratios around 1 over four decades", ["from", "to", "rate"],
+         [[a, b, [1, 0.005, 0.9, 190, 1, 170, 1.1, 0.006, 1][i]] for i, (a, b) in enumerate(pairs)],
+         dict(square=True, wide=True, both_sides=True)),
+        ("distances over three decades", ["from", "to", "km"],
+         [[a, b, [3, 40, 900, 40, 3, 5000, 900, 5000, 3][i]] for i, (a, b) in enumerate(pairs)],
+         dict(square=True, wide=True, both_sides=False)),
+    ]
+    wrong = 0
+    for desc, head, rows, want in tables:
+        grid = [head] + [[str(v) for v in row] for row in rows]
+        p_orientation, readings = forward(grid)
+        rd = readings[int(p_orientation.argmax())]
+        x = rd["inputs"]
+        got = dict(groups=[[c for c in range(len(head)) if g[c] > 0.5] for g in rd["groups"]],
+                   ordered=x[14] > 0.5, rates=x[-4] > 0.5, square=x[-3] > 0.5, wide=x[-2] >= 2, both_sides=0.1 < x[-1] < 0.9)
+        bad = {k: got[k] for k in want if got[k] != want[k]}
+        wrong += bool(bad)
+        print(f"{desc:36s} " + ", ".join(f"{k} = {got[k]}" for k in want) + (f"  <-- MISMATCH, judged {want}" if bad else ""))
+    print(f"measures: {len(tables) - wrong}/{len(tables)} agree")
+
 
 if __name__ == "__main__":
     main()

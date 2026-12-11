@@ -798,7 +798,7 @@ columns themselves, so the types a database reports are not needed.
 
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
-python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order
+python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures
 python3 python/chart_net.py        # 110 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
@@ -814,6 +814,13 @@ contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
 chart shows in a diff. All 57 come out as expected. Every unit of the
 chart network fires in at least one of them.
+
+Every table that came out wrong so far lacked a fact about its measures,
+not a rule for the chart: a copied column, two scales, a rate, a cross
+table. So what the type network says about the measures has a judged
+section of its own, on small tables: which measures share an axis, which
+column is a copy, whether a name says rate, whether the table is square,
+whether labels carry an order, and how wide the values range.
 
 The suite accumulates. A table that came out wrong becomes a case: its
 file goes into `tests/visual/cases/`, and a line in `cases.tsv` says what
