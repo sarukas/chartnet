@@ -3,11 +3,14 @@
 // is plumbing: once the networks have decided, it writes their tokens
 // into a spec with the data of the columns that the attention points at.
 import * as chartNet from "./net/chartNet";
+import type { InputInfo } from "./net/inputNet";
 import { argmax } from "./net/layers";
 import * as typeNet from "./net/typeNet";
 import type { Grid } from "./net/typeNet";
 
-export type { Grid };
+export type { Grid, InputInfo };
+export { cleanRecords, cleanText } from "./net/inputNet";
+export type { Table } from "./net/inputNet";
 export type Spec = Record<string, any>;
 
 /** Raised where the networks leave nothing to draw. */
@@ -68,6 +71,8 @@ export function toIso(text: string, dayFirst: boolean | null = null): string | n
 export interface Recommendation {
   grid: Grid; // the records, as rows, without the header
   names: string[];
+  titles: string[]; // the names, with the unit of the column
+  units: string[];
   columns: string[][];
   roles: string[];
   pRoles: number[][];
@@ -98,10 +103,13 @@ export interface Recommendation {
   measureScale: string;
   altScores: Record<string, number>;
   rough: number;
+  input: InputInfo | null;
 }
 
-/** Runs both networks on a rectangle of text. */
-export function recommend(input: Grid): Recommendation {
+/** Runs both networks on a clean rectangle of text. `info` is what the
+ *  input network decided, if it cleaned the table: the units it took off
+ *  the numbers go into the names of their columns. */
+export function recommend(input: Grid, info: InputInfo | null = null): Recommendation {
   if (!input.length || !input[0].length) throw new NoChart("the input has no cells");
   // One forward pass. The type network reads the table both as it lies and
   // turned; the chart network runs on each reading, and the two answers
@@ -129,12 +137,20 @@ export function recommend(input: Grid): Recommendation {
   let grid = k === 1 ? input[0].map((_, c) => input.map((row) => row[c])) : input;
   const hasHeader = rd.pHeader[0] > 0.5;
   const names = grid[0].map((t, i) => (hasHeader && t ? t : `column ${i + 1}`));
+  // A unit that the input network took off the numbers goes into the title of its column.
+  const lineUnits = (k === 1 ? info?.rowUnits : info?.columnUnits) ?? [];
+  const units = names.map((_, i) => lineUnits[i] ?? "");
+  const titles = names.map((name, i) =>
+    units[i] && !name.toLowerCase().includes(units[i].toLowerCase()) ? `${name} (${units[i]})` : name,
+  );
   if (hasHeader) grid = grid.slice(1);
   const n = names.length;
   const pointed = (attention: number[]) => (argmax(attention) < n ? argmax(attention) : null);
   return {
     grid,
     names,
+    titles,
+    units,
     columns: names.map((_, c) => grid.map((row) => row[c])),
     roles: rd.pRoles.map((p) => typeNet.ROLES[argmax(p)]),
     pRoles: rd.pRoles,
@@ -165,6 +181,7 @@ export function recommend(input: Grid): Recommendation {
     measureScale: tokens["measure.scale"],
     altScores,
     rough: rd.rough,
+    input: info,
   };
 }
 
@@ -240,7 +257,7 @@ function extraFields(r: Recommendation, label: number | null = null): [string, s
  *  as "a.b" or "rate[%]" cannot be read as a path. */
 export function fullSpec(r: Recommendation): Spec {
   if (!r.measures.length) throw new NoChart("the network found no measure column, so there is nothing to draw");
-  const { names } = r;
+  const names = r.titles;
   const first = r.measures[0];
   const sm = r.scatterMeasures;
   if (r.mark === "point" && r.channel === "detail")
@@ -271,7 +288,7 @@ export function fullSpec(r: Recommendation): Spec {
 
   const safe = new Map<number, string>();
   for (const i of r.measures) {
-    const name = names[i].replace(/[^\p{L}\p{N}_ ]/gu, "_");
+    const name = r.names[i].replace(/[^\p{L}\p{N}_ ]/gu, "_");
     safe.set(i, ![...safe.values()].includes(name) && name !== "dim" ? name : `${name} (${i + 1})`);
   }
   const values: Spec[] = [];
@@ -294,7 +311,8 @@ export function fullSpec(r: Recommendation): Spec {
   Object.assign(enc[r.channel], { field: "dim", title: names[di] });
   const measureChannel = r.channel === "y" ? "x" : "y";
   const m: Spec = (enc[measureChannel] ??= {});
-  const name = wide ? "value" : names[first];
+  const shared = new Set(r.measures.map((i) => r.units[i])); // measure columns in one unit: it goes on their axis
+  const name = !wide ? names[first] : shared.size === 1 && !shared.has("") ? `value (${[...shared][0]})` : "value";
   Object.assign(m, { field: "value", type: "quantitative", title: "aggregate" in m ? `${m.aggregate} of ${name}` : name });
   if (wide) {
     spec.transform[0].fold = [...safe.values()];
@@ -338,7 +356,7 @@ export function scatterSpec(
   label: number | null = null,
 ): Spec {
   if (xi === undefined || yi === undefined || xi === null) throw new NoChart("a scatter needs two columns of numbers");
-  const { names } = r;
+  const names = r.titles;
   const cols: [string, number][] = [
     ["x", xi],
     ["y", yi],
@@ -381,7 +399,7 @@ const TABLE_ROWS = 15;
 export function tableSpec(r: Recommendation): Spec {
   const shown = r.grid.slice(0, TABLE_ROWS);
   const values: Spec[] = shown.flatMap((row, i) => row.map((text, column) => ({ row: i, column, text })));
-  r.names.forEach((text, column) => values.push({ row: -1, column, text }));
+  r.titles.forEach((text, column) => values.push({ row: -1, column, text }));
   const spec: Spec = {
     data: { values },
     width: { step: 84 },
@@ -464,13 +482,13 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
       field: dim.field,
       type: ordered ? "ordinal" : "nominal",
       sort: null,
-      title: dim.title || r.names[r.di!],
+      title: dim.title || r.titles[r.di!],
     };
     if (r.sort === "-measure") enc.order = { field: "value", type: "quantitative", sort: "descending" };
     spec.mark = { type: "arc", stroke: "white" };
     delete spec.resolve;
     spec.width = spec.height = faceted ? 80 : 150;
-    spec.title ??= { text: measure.title || r.names[r.measures[0]], fontSize: 11, anchor: "middle" };
+    spec.title ??= { text: measure.title || r.titles[r.measures[0]], fontSize: 11, anchor: "middle" };
   }
   return spec;
 }
@@ -489,60 +507,4 @@ export function alternatives(r: Recommendation, threshold = 0.5): Alternative[] 
     .sort((a, b) => b[1] - a[1])
     .filter(([, p]) => p > threshold)
     .map(([name, score]) => ({ name, score, spec: alternativeSpec(r, name) }));
-}
-
-// ---- getting a table in ------------------------------------------------------
-/** Makes a plain rectangle of text: cells trimmed, empty rows and columns dropped. */
-export function tidy(rows: string[][]): Grid {
-  const trimmed = rows.map((row) => row.map((c) => c.trim())).filter((row) => row.some(Boolean));
-  const width = Math.max(0, ...trimmed.map((row) => row.length));
-  const keep = [...Array(width).keys()].filter((c) => trimmed.some((row) => row[c]));
-  return trimmed.map((row) => keep.map((c) => row[c] ?? ""));
-}
-
-/** Reads delimited text as a rectangle of text: no row or column is special.
- *  Commas, or tabs where the first line has tabs (a paste from a sheet). */
-export function gridFromText(text: string): Grid {
-  const s = text.replace(/^﻿/, "");
-  const firstLine = s.split(/\r?\n/, 1)[0];
-  const delimiter = firstLine.includes("\t") ? "\t" : ",";
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (quoted) {
-      if (ch === '"' && s[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else if (ch === '"') quoted = false;
-      else cell += ch;
-    } else if (ch === '"' && cell === "") quoted = true;
-    else if (ch === delimiter) {
-      row.push(cell);
-      cell = "";
-    } else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && s[i + 1] === "\n") i++;
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = "";
-    } else cell += ch;
-  }
-  if (cell !== "" || row.length) {
-    row.push(cell);
-    rows.push(row);
-  }
-  return tidy(rows);
-}
-
-/** The result of a query as a rectangle of text: the column names, then
- *  one row per record. The networks read it like any other table. */
-export function gridFromRecords(columns: string[], records: Record<string, unknown>[] | unknown[][]): Grid {
-  const text = (v: unknown) => (v === null || v === undefined ? "" : v instanceof Date ? v.toISOString() : String(v));
-  const rows = records.map((rec) =>
-    Array.isArray(rec) ? rec.map(text) : columns.map((c) => text((rec as Record<string, unknown>)[c])),
-  );
-  return tidy([columns, ...rows]);
 }

@@ -1,7 +1,7 @@
 // The reactive entry point: a table in, the charts out. The networks are
 // pure functions, so the result is simply recomputed when the table changes.
 import { useDeferredValue, useMemo } from "react";
-import { Grid, NoChart, Recommendation, Spec, alternatives, fullSpec, gridFromText, recommend } from "./pipeline";
+import { NoChart, Recommendation, Spec, Table, alternatives, cleanText, fullSpec, recommend } from "./pipeline";
 
 export interface ChartOption {
   name: string; // "recommended", or the name of the alternative
@@ -12,24 +12,23 @@ export interface ChartOption {
 
 export type Result =
   | { status: "empty" }
-  | { status: "none"; message: string; recommendation?: Recommendation }
+  | { status: "none"; message: string }
   | { status: "ok"; recommendation: Recommendation; charts: ChartOption[]; ms: number };
 
-/** Runs the networks on a table: the recommended chart first, then every
- *  workable alternative, best first. */
-export function recommendCharts(grid: Grid | null): Result {
-  if (!grid || !grid.length || !grid[0].length) return { status: "empty" };
+/** Runs the networks on a clean table: the recommended chart first, then
+ *  every workable alternative, best first. */
+export function recommendCharts(table: Table | null): Result {
+  if (!table || !table.grid.length || !table.grid[0].length) return { status: "empty" };
   const start = performance.now();
-  let recommendation: Recommendation | undefined;
   try {
-    const r = (recommendation = recommend(grid));
+    const r = recommend(table.grid, table.info);
     const charts: ChartOption[] = [
       { name: "recommended", label: MARK_NAMES[r.mark] ?? r.mark, score: null, spec: fullSpec(r) },
       ...alternatives(r).map((a) => ({ name: a.name, label: a.name, score: a.score, spec: { ...SCHEMA, ...a.spec } })),
     ];
     return { status: "ok", recommendation: r, charts, ms: performance.now() - start };
   } catch (e) {
-    if (e instanceof NoChart) return { status: "none", message: e.message, recommendation };
+    if (e instanceof NoChart) return { status: "none", message: e.message };
     throw e;
   }
 }
@@ -37,15 +36,16 @@ export function recommendCharts(grid: Grid | null): Result {
 const SCHEMA = { $schema: "https://vega.github.io/schema/vega-lite/v5.json" };
 const MARK_NAMES: Record<string, string> = { bar: "bars", line: "line", text: "number", point: "scatter" };
 
-/** The charts for a table, recomputed as the table changes. The table is
- *  any rectangle of text: use gridFromText for a paste, gridFromRecords
- *  for the result of a query. */
-export function useRecommendation(grid: Grid | null): Result {
-  const deferred = useDeferredValue(grid);
+/** The charts for a table, recomputed as the table changes. The table
+ *  comes from the input network: cleanText for a paste, cleanRecords for
+ *  the result of a query. */
+export function useRecommendation(table: Table | null): Result {
+  const deferred = useDeferredValue(table);
   return useMemo(() => recommendCharts(deferred), [deferred]);
 }
 
-/** The table in a text field. */
-export function useTextGrid(text: string): Grid {
-  return useMemo(() => gridFromText(text), [text]);
+/** The table in a text field: the input network decides how the text is
+ *  spelled and cleans it. */
+export function useTextTable(text: string): Table {
+  return useMemo(() => cleanText(text), [text]);
 }

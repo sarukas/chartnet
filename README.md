@@ -1,7 +1,8 @@
 # chartnet
 
-Two neural networks that read a table as raw text and write the part of a
-Vega-Lite spec that depends on it. Nothing in them was trained: the
+Three neural networks that read a table as raw text, however it is
+spelled, and write the part of a Vega-Lite spec that depends on it.
+Nothing in them was trained: the
 architecture, layers and every weight were chosen by hand, by an LLM acting
 as designer, judge and tweaker.
 
@@ -16,6 +17,12 @@ slots      dimension = city; colour = region; facets = country, none; measures =
 chart      mark = bar (100%); ...; color = series (100%); facet1 = nested row (100%); facet2 = none (95%); sort = -measure (95%)
 {"mark": "bar", "encoding": {"y": {"type": "nominal", "sort": "-x"}, "color": {"type": "nominal"}, "row": {"type": "nominal", "sort": {"op": "mean", "order": "descending"}}}, "resolve": {"scale": {"y": "independent"}}}
 ```
+
+The **input network** comes first and works out how the text is spelled:
+JSON or delimited text, which delimiter, point or comma as the decimal
+sign, which cells are words for "no value", which labels on numbers are
+units. One cleanup function then rewrites every cell from those decisions,
+and the other two networks get a clean table.
 
 The **type network** works out what the table is: which way it lies,
 whether it has a header, what each column holds, how the columns relate to
@@ -127,6 +134,40 @@ decision and is not counted):
 - Stacked columns were offered for profit with losses. Parts below zero do
   not stack to a total, so columns are no longer offered where there is
   colour and a value below zero.
+
+## The input network
+
+[`python/input_net.py`](python/input_net.py). Data arrives in many
+spellings: `1.204,50 €` between semicolons, `1,204.50` between tabs,
+`NULL`, `'quoted'`, or one JSON object per line. This network decides
+which spelling it is. It decides; it does not repair. One function,
+`clean`, then rewrites every cell from the decisions in a single pass, so
+that several problems in one file are solved together.
+
+| Decision | How it is made |
+| --- | --- |
+| **Format**: JSON or delimited | The share of lines that open and close with a brace, or a text that is one `[...]`. |
+| **Delimiter**: comma, semicolon, tab or pipe | A gated recurrent cell counts each candidate per line, and stops counting while a quote is open. A candidate fits if every line has it, and as often as the first line. Where two fit, a small bias decides: a tab or a semicolon is rare inside a value, a comma is common, so `1,5;2,3` is two cells. |
+| **Number, under each reading** | A cell encoder like the type network's: embedding, convolution, pooling, MLP. It answers twice: is this a number if the point is the decimal sign, and if the comma is? A separator of thousands must have exactly three digits after it; convolution filters find the ones that do not. |
+| **Decimal sign**, one for the table | A cell that is a number under one reading only is evidence for that reading: `12,5` and `1.204,50` for the comma, `12.5` for the point. `1,204` is evidence for neither. The head sums the evidence over all cells. With none, it takes the comma in a semicolon file and the point elsewhere. |
+| **No value** | A memory of 25 words (`NULL`, `n/a`, `NaN`, `-`, `None`, `#N/A` ...), read by the same equality attention that finds places: 1 for a cell that is one of them, in any case and inside quotes, else 0. |
+| **Label on a number** | Filters find where a label meets the digits. After the number any label may stand (`12 kg`, `40 €`, `15 %`, `3 stars`); before it only a currency, from a second memory (`$40`, `EUR 40`), so that `Room 12` and `Q1` stay text. |
+| **Unit** | A label counts as a unit only if its line agrees on it: nearly all cells of the column, or of the row, are numbers, and the equality attention counts exactly one distinct label among them. `12 Main St`, `4 Oak Ave` have three labels and stay text. |
+| **Wrapped in quotes** | Two filters: a quote at the very start and one at the very end. |
+
+The cleanup then does four things, each from a decision above: a cell
+for "no value" becomes empty; a number keeps its digits, its decimal sign
+becomes a point, and everything else in it goes, a minus in front
+excepted; wrapping quotes go; and the unit of a line is kept aside and
+shows in the title of its column (`Umsatz (€)`, or `value (€)` on the
+axis where several measure columns share it). A column that is empty
+below its name is dropped. Dates, identifiers and plain text pass through
+untouched, since no reading calls them a number: `05.03.2024`,
+`ORD-1007`, `18-24`.
+
+JSON takes the same road. The keys become the first row, `null` becomes
+an empty cell, and the rectangle is cleaned like any other. This is also
+the way in for the result of a query.
 
 ## The type network
 
@@ -554,7 +595,11 @@ It is worth being exact about where the line runs.
 
 Before and inside the networks:
 
-- **Reading the file** into a rectangle of text.
+- **Cutting the text into cells**, at the delimiter the input network
+  chose, or with a JSON parser if it chose JSON.
+- **Rewriting the cells**, character by character, as the input network
+  decided: which characters of a number are kept is itself a small
+  table of weights over the character classes.
 - **Character indices.** A character becomes the index of its row in the
   embedding tables.
 
@@ -570,8 +615,8 @@ What used to be code and is now network: finding month and quarter words,
 counting distinct values and distinct keys, removing the header, turning
 the table, reading the value of a number, judging how evenly a column is
 spaced, looking a cell up among the places, choosing day first or month
-first, ordering the measures of a scatter, and ordering alternatives of
-equal score. No statistic of the data is computed by code, and no number
+first, ordering the measures of a scatter, ordering alternatives of
+equal score, and telling how a file is delimited and spelled. No statistic of the data is computed by code, and no number
 is parsed by it.
 
 Two things are done for speed and change no decision: a text that occurs
@@ -600,12 +645,13 @@ npm run build          # a static page in web/dist
 ```
 
 The page has two parts and works on a phone as on a desk. **Data**, on
-top, is a text field that folds away: paste comma separated text, or cells
-copied from a sheet. **Output**, below, scrolls. A bar above the chart
+top, is a text field that folds away: paste text with commas, semicolons
+or tabs, cells copied from a sheet, or JSON with one object per line. **Output**, below, scrolls. A bar above the chart
 holds a `‹ ›` toggle that steps through the recommended chart and its
 workable alternatives, each with the network's score (the arrow keys do
 the same), and an **i** button that shows how the networks read the
-table: orientation, header, the role of every column, the slots, and the
+table: the format and decimal sign of the input and what was cleaned,
+orientation, header, the role of every column, the slots, and the
 alternatives that were not offered. A choice of alternative is kept while
 the data changes, for as long as the network still calls it workable.
 
@@ -617,17 +663,18 @@ shrink below 90 pixels and the table keeps its column width; those two
 scroll sideways inside the chart's card instead.
 
 There is no button: the page is a function of the data. The hook
-`useRecommendation(grid)` in [`web/src/useRecommendation.ts`](web/src/useRecommendation.ts)
-takes a rectangle of text and returns the recommended chart and its
+`useRecommendation(table)` in [`web/src/useRecommendation.ts`](web/src/useRecommendation.ts)
+takes a clean table and returns the recommended chart and its
 alternatives as Vega-Lite specs. The text field is one source of such a
-rectangle (`gridFromText`); the result of a query is another
-(`gridFromRecords(columns, rows)`), which is how the field is meant to be
-replaced. Either way the networks get text: they do the typing of the
+table (`cleanText`); the result of a query is another
+(`cleanRecords(rows)`, an array of objects), which is how the field is
+meant to be replaced. Either way the networks get text: they do the typing of the
 columns themselves, so the types a database reports are not needed.
 
 ## Test
 
 ```
+python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order
 python3 python/chart_net.py        # 91 judged tables, and fidelity to the rule
 pip install vl-convert-python
@@ -636,13 +683,13 @@ python3 python/export.py           # weights and expected answers for web/
 cd web && npm test                 # TypeScript against Python, on every visual case
 ```
 
-The visual suite has 46 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 49 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. All 46 come out as expected. Every unit of the
+chart shows in a diff. All 49 come out as expected. Every unit of the
 chart network fires in at least one of them.
 
 | Case | Trap |
@@ -691,6 +738,9 @@ chart network fires in at least one of them.
 | `regions_by_quarter_columns` | measure columns named Q1 to Q4: the colours get one hue from light to dark |
 | `one_label_many_rows` | one label over 40 rows: a single averaged number |
 | `profit_two_units_wide` | two profit columns, one below zero: no stacked columns or area |
+| `semicolon_decimal_comma` | semicolons, and `1.204,50 €`: the numbers are respelled and the unit goes on the axis |
+| `tab_units_nulls` | tabs, weights with `kg` and a thousands comma, `N/A`, a quoted name, and a column of `NULL`, which is dropped |
+| `json_lines` | JSON, one object per line; a key that is always null is dropped |
 | `irregular_smooth_curve` | x is irregular and shuffled, but the measure follows it smoothly: still a line |
 
 ## The TypeScript version
@@ -699,18 +749,19 @@ chart network fires in at least one of them.
 
 | File | What it is |
 | --- | --- |
-| `src/net/weights.json` | every layer, table and constant of both networks, written by `python/export.py` |
-| `src/net/typeNet.ts`, `src/net/chartNet.ts` | the forward passes: the same operations in the same order as the Python files, with no weight of their own |
-| `src/pipeline.ts` | the plumbing: text to a rectangle, tokens to a Vega-Lite spec, the specs of the alternatives |
-| `src/useRecommendation.ts` | the React hook: a rectangle of text in, charts out |
+| `src/net/weights.json` | every layer, table and constant of the three networks, written by `python/export.py` |
+| `src/net/inputNet.ts`, `src/net/typeNet.ts`, `src/net/chartNet.ts` | the forward passes: the same operations in the same order as the Python files, with no weight of their own |
+| `src/pipeline.ts` | the plumbing: tokens to a Vega-Lite spec, the specs of the alternatives |
+| `src/useRecommendation.ts` | the React hooks: text in, a clean table out; a clean table in, charts out |
 | `src/App.tsx`, `src/Chart.tsx` | the page, and the fitting of a spec to its width |
-| `test/parity.json` | what Python decides and draws for each of the 46 visual cases, written by `python/export.py` |
-| `test/parity.test.ts` | runs the TypeScript networks on the same 46 tables and compares |
+| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 49 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
+| `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
-The parity test compares the orientation, the header, every role and
+The parity test compares the clean table, the orientation, the header, every role and
 slot, the 19 inputs and 47 probabilities of the chart network, the tokens,
-the complete spec, and the list, scores and specs of the alternatives. All
-46 agree. Numbers may differ in the last digits, since the two languages
+the complete spec, and the list, scores and specs of the alternatives;
+for the messy tables, the clean table and every decision of the input
+network. All 65 agree. Numbers may differ in the last digits, since the two languages
 add in a different order; nothing else may differ.
 
 What the design sessions decide stays in Python: the rules, the layers,
@@ -718,11 +769,32 @@ the judged cases. After a change there, `python3 python/export.py` and
 `npm test` carry it over and check it. The forward passes in TypeScript
 change only when an operation changes, not when a weight does.
 
-Both networks and all specs take a few milliseconds for a table of tens
+The networks and all specs take a few milliseconds for a table of tens
 of rows, about 70 ms for 300 rows and about a second for 3,000, because
 the equality attention compares every row with every other.
 
 ## Limits of this pass
+
+Input:
+
+- **One decimal sign per table.** A file that mixes `1,204.50` and
+  `1.204,50` is read by the majority, and the minority stays text.
+- **Decimal commas between commas cannot be told apart** unless the
+  numbers are quoted: `1,5,2,3` is four cells.
+- **`1.204` alone is ambiguous.** It is read as thousands in a semicolon
+  file and as a decimal elsewhere.
+- **`NA` is "no value", also where it means Namibia.**
+- **A minus is read in front only.** `(40)` and `40-` are not negative
+  numbers, and `€-40` is read as 40.
+- **A unit needs two cells that agree,** besides the first of the line. A
+  single `12 kg` under a name stays text.
+- **Multipliers are not units.** `12k` becomes 12 with the unit `k`.
+- **Apostrophes as thousands** (`1'204`) are not read.
+- **Epoch timestamps are numbers.** `1136073600000` in JSON is a date in
+  milliseconds; the type network takes it for a measure.
+- **A line break inside a quoted cell** is counted as two lines by the
+  format head, and JSON keys that look like whole numbers come out in
+  numeric order in the browser.
 
 Type detection:
 
@@ -749,8 +821,6 @@ Type detection:
   rows for the count. In the browser the networks run on the page's own
   thread, so a table of thousands of rows makes typing in the data field
   lag by about a second per change; a worker would take that away.
-- **The data field reads commas, or tabs if the first line has one.**
-  Semicolons are not recognised as separators.
 
 Charts:
 

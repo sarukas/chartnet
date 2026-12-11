@@ -45,3 +45,6 @@ product_region_segment	tall	header	dimension,dimension,dimension,measure	bar/y/n
 regions_by_quarter_columns	tall	header	dimension,measure,measure,measure,measure	bar/y/nominal/none/measures ordinal/none/none/-measure	dots,heatmap,table	pass	measure columns named Q1 to Q4: the colours get one hue from light to dark
 one_label_many_rows	tall	header	dimension,measure	text/mean	none	pass	one label over 40 rows: a single averaged number
 profit_two_units_wide	tall	header	date,measure,measure	line/x/temporal/none/measures/none/none/-	dots,heatmap,scatter,table	pass	two profit columns, one below zero: no stacked columns or area
+semicolon_decimal_comma	tall	header	date,measure,measure	line/x/temporal/none/measures/none/none/-	dots,columns,area,heatmap,scatter,table	pass	semicolons, 1.204,50 with a euro sign after it: the input network respells the numbers and the unit goes into the titles
+tab_units_nulls	tall	header	dimension,measure	bar/y/nominal/none/none/none/none/-measure	dots,table	pass	tabs, weights with kg and a thousands comma, N/A, a quoted name, and a column of NULL, which is dropped
+json_lines	tall	header	dimension,measure	bar/y/nominal/none/none/none/none/-measure	dots,pie,table	pass	JSON, one object per line; a key that is always null is dropped

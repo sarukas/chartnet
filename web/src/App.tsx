@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Chart } from "./Chart";
 import type { Recommendation } from "./pipeline";
 import { SAMPLES } from "./samples";
-import { useRecommendation, useTextGrid } from "./useRecommendation";
+import { useRecommendation, useTextTable } from "./useRecommendation";
 
 const percent = (p: number) => `${Math.round(p * 100)}%`;
 
@@ -11,8 +11,9 @@ export function App() {
   const [open, setOpen] = useState(true);
   const [chosen, setChosen] = useState("recommended");
   const [info, setInfo] = useState(false);
-  const grid = useTextGrid(text);
-  const result = useRecommendation(grid);
+  const table = useTextTable(text);
+  const grid = table.grid;
+  const result = useRecommendation(table);
 
   const charts = result.status === "ok" ? result.charts : [];
   const found = charts.findIndex((c) => c.name === chosen);
@@ -63,7 +64,7 @@ export function App() {
             value={text}
             onChange={(e) => setText(e.target.value)}
             spellCheck={false}
-            placeholder="Paste a table here: comma separated, or copied from a sheet"
+            placeholder="Paste a table here: commas, semicolons or tabs, or JSON with one object per line"
             aria-label="Table data"
           />
         )}
@@ -110,11 +111,23 @@ export function App() {
 
 /** What the networks decided, for a person to read. */
 function Reading({ r, ms }: { r: Recommendation; ms: number }) {
-  const pick = (i: number | null) => (i === null ? "none" : r.names[i]);
+  const pick = (i: number | null) => (i === null ? "none" : r.titles[i]);
   const top = (p: number[]) => percent(Math.max(...p));
   return (
     <section className="reading" aria-label="How the networks read this table">
       <dl>
+        {r.input && (
+          <>
+            <dt>Input</dt>
+            <dd>
+              {r.input.format === "json" ? "JSON" : `${r.input.format} separated`} ({top(r.input.pFormat)}), decimal{" "}
+              {r.input.decimal} ({top(r.input.pDecimal)})
+              {r.input.nulls > 0 && `, ${r.input.nulls} cells without a value`}
+              {r.input.numbers > 0 && `, ${r.input.numbers} numbers respelled`}
+              {r.input.quoted > 0 && `, ${r.input.quoted} quotes removed`}
+            </dd>
+          </>
+        )}
         <dt>Table</dt>
         <dd>
           {r.orientation === "tall" ? "records in rows" : "records in columns"} ({top(r.pOrientation)}), {r.header} (
@@ -122,7 +135,7 @@ function Reading({ r, ms }: { r: Recommendation; ms: number }) {
         </dd>
         <dt>Columns</dt>
         <dd>
-          {r.names.map((name, i) => (
+          {r.titles.map((name, i) => (
             <span key={i} className="column">
               {name}: {r.roles[i]} ({top(r.pRoles[i])})
             </span>
@@ -131,7 +144,7 @@ function Reading({ r, ms }: { r: Recommendation; ms: number }) {
         <dt>Slots</dt>
         <dd>
           dimension = {pick(r.di)}; colour = {pick(r.si)}; panels = {pick(r.f1)}, {pick(r.f2)}; measures ={" "}
-          {r.measures.map((i) => r.names[i]).join(", ") || "none"}
+          {r.measures.map((i) => r.titles[i]).join(", ") || "none"}
         </dd>
         <dt>Not offered</dt>
         <dd>

@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 import chart_net
+import input_net
 import limits
 import pipeline
 import type_net
@@ -37,11 +38,31 @@ def layer(l):
     return {"W": l.W, "b": l.b, "names": l.names, "lookup": l.lookup}
 
 
+def sparse(filters):
+    return [[[int(pos), int(ch), float(w[pos, ch])] for pos, ch in zip(*np.nonzero(w))] for w in filters]
+
+
+def input_weights():
+    n = input_net
+    names = ["SAME1", "SAME2", "FITS", "FORMAT1", "I1", "I2", "I3", "SIGN1", "LINE1", "LINE2", "TAKE1", "TAKE2"]
+    return {
+        "layers": {name: layer(getattr(n, name)) for name in names},
+        "charEmb": n.CHAR_EMB, "sameAs": {k: ord(v) for k, v in n.SAME_AS.items()},
+        "filters": sparse(n.FILTERS), "filterBias": n.FILTER_BIAS, "convPool": n.CONV_POOL,
+        "nullMemory": n.NULL_MEMORY, "currencyMemory": n.CURRENCY_MEMORY,
+        "keep": n.KEEP, "asPoint": n.AS_POINT, "formatW": n.FORMAT_W, "formatB": n.FORMAT_B,
+        "delimiters": n.DELIMITERS, "delimiterNames": n.DELIMITER_NAMES, "delimiterBias": n.DELIMITER_BIAS,
+        "channels": n.CHANNELS, "cellOut": n.CELL_OUT, "decimal": n.DECIMAL,
+        "const": {"G": n.G, "TAPS": n.TAPS, "MAX_LINES": n.MAX_LINES, "W_EVIDENCE": n.W_EVIDENCE,
+                  "W_SEMICOLON": n.W_SEMICOLON},
+    }
+
+
 def weights():
     t, c = type_net, chart_net
     type_layers = ["C1", "C2", "C3", "PURITY", "PURE", "HEAD1", "HEAD2", "ROWS2", "R1", "R2", "ORDER1", "MULTI",
                    "SLOT1", "REL1", "REL2", "REL3", "KEY", "CLOUD1", "CLOUD2"]
-    filters = [[[int(pos), int(ch), float(w[pos, ch])] for pos, ch in zip(*np.nonzero(w))] for w in t.FILTERS]
+    filters = sparse(t.FILTERS)
     return {
         "type": {
             "layers": {name: layer(getattr(t, name)) for name in type_layers},
@@ -60,6 +81,7 @@ def weights():
             "layers": {name: layer(getattr(c, name)) for name in ["L1", "L2", "L3"]},
             "wOut": c.W_OUT, "bOut": c.B_OUT, "heads": c.HEADS, "alternatives": c.ALTERNATIVES, "inputs": c.INPUTS,
         },
+        "input": input_weights(),
         "limits": {k: getattr(limits, k) for k in dir(limits) if k.isupper()},
     }
 
@@ -70,9 +92,10 @@ def parity():
     out = []
     for c in cases:
         path = ROOT / "tests/visual/cases" / f"{c['case']}.csv"
-        r = pipeline.recommend(pipeline.read_grid(path))
+        grid, info = pipeline.read_table(path)
+        r = pipeline.recommend(grid, info)
         out.append({
-            "case": c["case"], "csv": path.read_text(encoding="utf-8-sig"),
+            "case": c["case"], "csv": path.read_text(encoding="utf-8-sig"), "clean": grid, "input": info,
             "orientation": r["orientation"], "header": r["header"], "roles": r["roles"], "names": r["names"],
             "slots": [r["di"], r["si"], r["f1"], r["f2"]], "measures": r["measures"],
             "inputs": r["inputs"], "probs": r["probs"], "tokens": chart_net.decode(r["probs"]),
@@ -82,7 +105,14 @@ def parity():
     return out
 
 
+def dirty():
+    """The judged tables of the input network: text, the clean rectangle, and what was decided."""
+    return [dict(zip(("case", "text", "clean", "input"), (desc, text, *input_net.clean(text))))
+            for desc, text, *_ in input_net.JUDGED_TABLES]
+
+
 if __name__ == "__main__":
+    (ROOT / "web/test/input.json").write_text(json.dumps(clean(dirty()), separators=(",", ":")))
     (ROOT / "web/src/net/weights.json").write_text(json.dumps(clean(weights()), separators=(",", ":")))
     (ROOT / "web/test/parity.json").write_text(json.dumps(clean(parity()), separators=(",", ":")))
-    print("wrote web/src/net/weights.json and web/test/parity.json")
+    print("wrote web/src/net/weights.json, web/test/parity.json and web/test/input.json")

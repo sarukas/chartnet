@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent / "python"))
 
 import vl_convert as vlc  # noqa: E402
-from pipeline import alternatives_sheet, full_spec, ranked_alternatives, read_grid, recommend  # noqa: E402
+from pipeline import alternatives_sheet, full_spec, ranked_alternatives, read_table, recommend  # noqa: E402
 
 
 def main():
@@ -31,7 +31,7 @@ def main():
     cases = list(csv.DictReader(open(HERE / "cases.tsv", encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE))
     failures, panels = 0, []
     for c in cases:
-        r = recommend(read_grid(HERE / "cases" / f"{c['case']}.csv"))
+        r = recommend(*read_table(HERE / "cases" / f"{c['case']}.csv"))
         spec = full_spec(r)
         # Channel, type, colour and facets mean nothing under a text mark; sort only matters for bars.
         chart = (r["mark"], r["aggregate"]) if r["mark"] == "text" else \

@@ -23,6 +23,7 @@ import re
 import sys
 
 import chart_net
+import input_net
 import type_net
 
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
@@ -73,22 +74,26 @@ def to_iso(s, day_first=None):
 
 
 # ---- the pipeline ---------------------------------------------------------
-def read_grid(path):
-    """Reads a CSV as a plain rectangle of text: no row or column is special."""
-    f = sys.stdin if path == "-" else open(path, newline="", encoding="utf-8-sig")
-    rows = [[c.strip() for c in r] for r in csv.reader(f)]
-    width = max((len(r) for r in rows), default=0)
-    rows = [r + [""] * (width - len(r)) for r in rows if any(r)]
-    keep = [c for c in range(width) if any(r[c] for r in rows)]
-    grid = [[r[c] for c in keep] for r in rows]
+def read_table(path):
+    """Reads a file as text and lets the input network clean it. Returns a
+    plain rectangle of text, in which no row or column is special, and
+    what the input network decided."""
+    text = sys.stdin.read() if path == "-" else open(path, newline="", encoding="utf-8-sig").read()
+    grid, info = input_net.clean(text)
     if not grid or not grid[0]:
         raise SystemExit("the input has no cells")
-    return grid
+    return grid, info
 
 
-def recommend(grid):
-    """Runs both networks on a rectangle of text. Returns a dict with every
-    decision and what the spec writer needs."""
+def read_grid(path):
+    return read_table(path)[0]
+
+
+def recommend(grid, info=None):
+    """Runs both networks on a clean rectangle of text. Returns a dict with
+    every decision and what the spec writer needs. `info` is what the input
+    network decided, if it cleaned the table: the units it took off the
+    numbers go into the names of their columns."""
     # One forward pass. The type network reads the table both as it lies
     # and turned; the chart network runs on each reading, and the two
     # answers are mixed by the orientation probabilities.
@@ -113,9 +118,13 @@ def recommend(grid):
             [f"column {i + 1}" for i in range(len(grid[0]))]
     if has_header:
         grid = grid[1:]
+    # A unit that the input network took off the numbers goes into the title of its column.
+    units = ((info or {}).get("row_units" if k == 1 else "column_units") or []) + [""] * len(names)
+    titles = [f"{name} ({unit})" if unit and unit.lower() not in name.lower() else name
+              for name, unit in zip(names, units)]
     n = len(names)
     pointed = lambda attention: int(attention.argmax()) if attention.argmax() < n else None
-    return dict(grid=grid, names=names, columns=[[row[c] for row in grid] for c in range(n)],
+    return dict(grid=grid, names=names, titles=titles, units=units[:n], columns=[[row[c] for row in grid] for c in range(n)],
                 roles=[type_net.ROLES[int(p.argmax())] for p in rd["p_roles"]], p_roles=rd["p_roles"],
                 orientation=type_net.ORIENTATION[k], p_orientation=p_orientation,
                 header="header" if has_header else "no header", p_header=rd["p_header"],
@@ -128,7 +137,7 @@ def recommend(grid):
                 mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color,
                 facet1=facet1, facet2=facet2, sort=sort, size=size, alt_scores=alt_scores,
                 color_scale=color_scale, measure_scale=measure_scale,
-                rough=rd["rough"])
+                rough=rd["rough"], input=info)
 
 
 ROW_SORT = {"op": "mean", "order": "descending"}     # panels down the page: largest first
@@ -201,7 +210,7 @@ def full_spec(r):
     """
     if not r["measures"]:
         raise SystemExit("the network found no measure column, so there is nothing to draw")
-    names, di = r["names"], r["di"]
+    names, di = r["titles"], r["di"]
     schema = {"$schema": "https://vega.github.io/schema/vega-lite/v5.json"}
     first = r["measures"][0]
     if r["mark"] == "point" and r["channel"] == "detail":
@@ -228,7 +237,7 @@ def full_spec(r):
 
     safe = {}
     for i in r["measures"]:
-        name = re.sub(r"[^\w ]", "_", names[i])
+        name = re.sub(r"[^\w ]", "_", r["names"][i])
         safe[i] = name if name not in safe.values() and name != "dim" else f"{name} ({i + 1})"
     values = []
     for row in r["grid"]:
@@ -252,7 +261,8 @@ def full_spec(r):
 
     enc[r["channel"]].update(field="dim", title=names[di])
     m = enc.setdefault("x" if r["channel"] == "y" else "y", {})
-    name = "value" if wide else names[first]
+    shared = {r["units"][i] for i in r["measures"]}        # measure columns in one unit: it goes on their axis
+    name = names[first] if not wide else f"value ({shared.pop()})" if len(shared) == 1 and "" not in shared else "value"
     m.update(field="value", type="quantitative",
              title=f"{m['aggregate']} of {name}" if "aggregate" in m else name)
     if wide:
@@ -288,7 +298,7 @@ def full_spec(r):
 
 def scatter_spec(r, xi, yi, zi=None, label=None):
     """Points on two numeric columns, a third as size, a label column as detail."""
-    names = r["names"]
+    names = r["titles"]
     cols = {"x": xi, "y": yi}
     if zi is not None:
         cols["size"] = zi
@@ -329,7 +339,7 @@ TABLE_ROWS = 15
 
 def table_spec(r):
     """The table itself, as text marks: the first rows of what the networks read."""
-    names, shown = r["names"], r["grid"][:TABLE_ROWS]
+    names, shown = r["titles"], r["grid"][:TABLE_ROWS]
     values = [{"row": i, "column": c, "text": cell} for i, row in enumerate(shown) for c, cell in enumerate(row)]
     values += [{"row": -1, "column": c, "text": name} for c, name in enumerate(names)]
     spec = {"data": {"values": values}, "width": {"step": 84}, "height": {"step": 16},
@@ -391,13 +401,13 @@ def alternative_spec(r, name):
         # slices with an order of their own (the file order is kept) get a ramp
         ordered = r["type"] == "nominal" and r["sort"] == "none"
         enc["color"] = {"field": dim["field"], "type": "ordinal" if ordered else "nominal", "sort": None,
-                        "title": dim.get("title") or r["names"][r["di"]]}
+                        "title": dim.get("title") or r["titles"][r["di"]]}
         if r["sort"] == "-measure":
             enc["order"] = {"field": "value", "type": "quantitative", "sort": "descending"}
         spec["mark"] = {"type": "arc", "stroke": "white"}
         spec.pop("resolve", None)
         spec["width"] = spec["height"] = 80 if faceted else 150
-        spec.setdefault("title", {"text": measure.get("title") or r["names"][r["measures"][0]],
+        spec.setdefault("title", {"text": measure.get("title") or r["titles"][r["measures"][0]],
                                   "fontSize": 11, "anchor": "middle"})
     return spec
 
@@ -428,10 +438,17 @@ def alternatives_sheet(r):
 
 def report(r):
     """What the networks decided, for a person to read."""
-    pick = lambda i: r["names"][i] if i is not None else "none"
-    lines = [f"table      {r['orientation']} ({r['p_orientation'].max():.0%}), "
+    pick = lambda i: r["titles"][i] if i is not None else "none"
+    lines = []
+    if r["input"]:
+        i = r["input"]
+        units = [u for u in i["column_units"] + i["row_units"] if u]
+        lines.append(f"input      {i['format']} ({max(i['p_format']):.0%}), decimal {i['decimal']} ({max(i['p_decimal']):.0%}), "
+                     f"{i['nulls']} without a value, {i['numbers']} numbers respelled, {i['quoted']} quotes removed"
+                     + (f", units: {', '.join(dict.fromkeys(units))}" if units else ""))
+    lines += [f"table      {r['orientation']} ({r['p_orientation'].max():.0%}), "
              f"{r['header']} ({r['p_header'].max():.0%}), {len(r['grid'])} rows"]
-    for name, role, p in zip(r["names"], r["roles"], r["p_roles"]):
+    for name, role, p in zip(r["titles"], r["roles"], r["p_roles"]):
         lines.append(f"column     {name}: {role} ({p.max():.0%})")
     lines.append(f"slots      dimension = {pick(r['di'])}; colour = {pick(r['si'])}; "
                  f"facets = {pick(r['f1'])}, {pick(r['f2'])}; "
@@ -462,7 +479,7 @@ def main():
     ap.add_argument("--alts", action="store_true",
                     help="print a spec that shows the chart next to its workable alternatives")
     args = ap.parse_args()
-    r = recommend(read_grid(args.csv))
+    r = recommend(*read_table(args.csv))
     print(report(r), file=sys.stderr)
     print(json.dumps(alternatives_sheet(r), indent=2) if args.alts else
           json.dumps(full_spec(r), indent=2) if args.spec else json.dumps(fragment(r)))

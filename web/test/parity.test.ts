@@ -2,7 +2,7 @@
 // written by python/export.py from the visual cases.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { alternatives, fullSpec, gridFromText, recommend } from "../src/pipeline";
+import { alternatives, cleanText, fullSpec, recommend } from "../src/pipeline";
 
 interface Case {
   case: string;
@@ -16,6 +16,8 @@ interface Case {
   inputs: number[];
   probs: number[];
   tokens: string[];
+  clean: string[][];
+  input: Record<string, any>;
   spec: unknown;
   alternatives: [string, number, unknown][];
 }
@@ -45,7 +47,10 @@ const plain = (v: unknown) => JSON.parse(JSON.stringify(v));
 describe("parity with the Python networks", () => {
   for (const c of cases) {
     it(c.case, () => {
-      const r = recommend(gridFromText(c.csv));
+      const { grid, info } = cleanText(c.csv);
+      expect(grid).toEqual(c.clean);
+      expect(info.format).toBe(c.input.format);
+      const r = recommend(grid, info);
       expect(r.orientation).toBe(c.orientation);
       expect(r.header).toBe(c.header);
       expect(r.names).toEqual(c.names);
@@ -62,6 +67,31 @@ describe("parity with the Python networks", () => {
         expect(difference(a.score, c.alternatives[i][1], `${a.name} score`, 1e-4)).toBeNull();
         expect(difference(plain(a.spec), c.alternatives[i][2], a.name)).toBeNull();
       });
+    });
+  }
+});
+
+// The judged tables of the input network: messy text in, a clean rectangle out.
+const dirty: { case: string; text: string; clean: string[][]; input: Record<string, any> }[] = JSON.parse(
+  readFileSync(new URL("./input.json", import.meta.url), "utf-8"),
+);
+
+describe("parity of the input network", () => {
+  for (const c of dirty) {
+    it(c.case, () => {
+      const { grid, info } = cleanText(c.text);
+      expect(grid).toEqual(c.clean);
+      expect([info.format, info.decimal, info.nulls, info.numbers, info.quoted]).toEqual([
+        c.input.format,
+        c.input.decimal,
+        c.input.nulls,
+        c.input.numbers,
+        c.input.quoted,
+      ]);
+      expect(info.columnUnits).toEqual(c.input.column_units);
+      expect(info.rowUnits).toEqual(c.input.row_units);
+      expect(difference(info.pFormat, c.input.p_format, "pFormat", 1e-6)).toBeNull();
+      expect(difference(info.pDecimal, c.input.p_decimal, "pDecimal", 1e-6)).toBeNull();
     });
   }
 });

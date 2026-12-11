@@ -100,7 +100,7 @@ function pool(cells: Vec[], weights?: Vec): [number, Vec] {
 /** Every cell attends to the cells before it with relu(1 - squared distance):
  *  1 for the same text, 0 for any other. The weighted sum of the cells that
  *  find no earlier match is the number of distinct values. */
-function countDistinct(fpAll: Vec[], weightsAll: Vec): number {
+export function countDistinct(fpAll: Vec[], weightsAll: Vec): number {
   const n = Math.min(fpAll.length, K.MAX_ROWS);
   const dims = n ? fpAll[0].length : 0;
   const sq = new Array(n);
