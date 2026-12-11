@@ -977,9 +977,14 @@ The cases above were written to trap the networks. The last 16 were not:
 they are samples of the datasets that the
 [Vega-Lite example gallery](https://vega.github.io/vega-lite/examples/)
 draws, taken from [vega-datasets](https://github.com/vega/vega-datasets)
-and cut down by [`tests/visual/gallery_samples.py`](tests/visual/gallery_samples.py)
-so that each keeps the shape of its table. The expected answer of each is
-what the gallery makes of the same columns, as judged.
+written out whole by [`tests/visual/gallery_samples.py`](tests/visual/gallery_samples.py):
+every row and every column, up to 3,376 airports and nine columns of
+cars. Two cases are one file seen through the columns of one gallery
+chart: the types of weather per day, and the ratings of 3,000 films. The
+expected answer of each is what the gallery makes of the data, as judged.
+Real tables carry columns that a chart must leave alone, so the whole
+table is the fair test. A rendered chart with a side over 3,000 pixels is
+scaled down before it is written.
 
 Four pass. The other 12 have the status `xfail`: the line in `cases.tsv`
 is the target, and the run reports what the networks give instead. A
@@ -994,16 +999,16 @@ targets too, marked "Not right yet".
 | `gallery_iowa_electricity` | a line per source, stacked area as alternative | the same | |
 | `gallery_seattle_weather` | four lines on one axis | the readings in panels | `wind` is read as a dimension; it needs a panel of its own |
 | `gallery_weather_types` | a line of the number of rows per day, which is 1 | stacked bars of the number of days per month, by type of weather | dates grouped by month (`by month`), and then the type as colour |
-| `gallery_cars` | lines of means over the model year | a scatter of the cars, coloured by origin | a table with one row per thing: a date column is then an attribute, not the axis |
-| `gallery_penguins` | three bars of means | a scatter, coloured by species | the same: many rows per name are a cloud, not a mean |
-| `gallery_population` | lines over age, with `sex` as a measure | bars by age group, split by sex | a number with two values is a code, not a measure |
+| `gallery_cars` | lines of the means of six measures over the model year | a scatter of the cars, coloured by origin | a table with one row per thing: a date column is then an attribute, not the axis; and which two of six measures to set against each other |
+| `gallery_penguins` | lines of means over beak depth, in panels by island and sex | a scatter, coloured by species | the same; and two of the four measurements are read as dimensions |
+| `gallery_population` | lines over the year, with age and sex as measures | bars by age group, split by sex, a panel per census year | a number with two values is a code, not a measure; age groups are a scale |
 | `gallery_barley` | bars by year | bars by variety, the two years as colours | a date column with two values is a comparison |
 | `gallery_crimea` | bars by date, as names | lines over time | the dates of 1854 to 1856 are not read as dates |
-| `gallery_monarchs` | a scatter of start against end | a bar from start to end (`range`) | two columns where the first never exceeds the second; years before 1900 |
+| `gallery_monarchs` | two lines over the index | a bar from start to end (`range`) | two columns where the first never exceeds the second; years before 1900; an index that only repeats the row order |
 | `gallery_obesity` | bars by state, by value | the same | |
-| `gallery_airports` | bars of mean latitude and longitude | a dot per airport on a map (`map`) | latitude and longitude as a position |
+| `gallery_airports` | bars of mean latitude and longitude by state | a dot per airport on a map (`map`) | latitude and longitude as a position |
 | `gallery_movie_ratings` | a histogram | the same | |
-| `gallery_unemployment` | lines over the year, `month` as a measure | a line per industry over the date, a panel per measure | year and month repeat the date |
+| `gallery_unemployment` | lines over the year in a row per industry, `month` as a measure and `rate` as a dimension | a row per industry over the date, count and rate side by side | year and month repeat the date; `rate` is a measure |
 | `gallery_gapminder_health_income` | bars by country in panels | a bubble per country, region as colour | names with three measures and a grouping column |
 | `gallery_wheat` | a bubble scatter | lines over the years | years before 1900; steps of five years are a time axis |
 

@@ -12,10 +12,11 @@ does not fail the run. It fails the run if it starts to pass, so that the
 status gets updated. A target may name a token the networks do not have
 yet, and may leave its alternatives open with a *.
 
-    pip install numpy vl-convert-python
+    pip install numpy vl-convert-python pillow
     python3 tests/visual/run.py
 """
 import csv
+import io
 import json
 import sys
 from pathlib import Path
@@ -24,7 +25,23 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent / "python"))
 
 import vl_convert as vlc  # noqa: E402
+from PIL import Image  # noqa: E402
 from pipeline import alternatives_sheet, full_spec, ranked_alternatives, read_table, recommend  # noqa: E402
+
+
+Image.MAX_IMAGE_PIXELS = None       # the images are our own renders
+MAX_SIDE = 3000     # pixels: a chart of a whole dataset in many panels is scaled down to this
+
+
+def save(path, png):
+    """Writes a rendered chart. One that is very large is scaled down, so
+    that the committed images stay small enough to diff and to open."""
+    image = Image.open(io.BytesIO(png))
+    if max(image.size) > MAX_SIDE:
+        image.thumbnail((MAX_SIDE, MAX_SIDE))
+        image.save(path, optimize=True)
+    else:
+        path.write_bytes(png)
 
 
 def main():
@@ -52,10 +69,10 @@ def main():
         got = (r["orientation"], r["header"], ",".join(r["roles"]), "/".join(chart), alts)
         want = (c["orientation"], c["header"], c["roles"], c["chart"], alts if c["alternatives"] == "*" else c["alternatives"])
         png = vlc.vegalite_to_png(spec, scale=2)
-        (out / f"{c['case']}.png").write_bytes(png)
+        save(out / f"{c['case']}.png", png)
         (out / f"{c['case']}.vl.json").write_text(json.dumps(spec, indent=1) + "\n")
         (out / "alts").mkdir(exist_ok=True)
-        (out / "alts" / f"{c['case']}.png").write_bytes(vlc.vegalite_to_png(alternatives_sheet(r), scale=2))
+        save(out / "alts" / f"{c['case']}.png", vlc.vegalite_to_png(alternatives_sheet(r), scale=2))
 
         ok = got == want and len(spec["data"]["values"]) > 0 and png[:4] == b"\x89PNG"
         if c["status"] == "xfail":
@@ -88,7 +105,7 @@ def main():
 
     sheet = {"$schema": "https://vega.github.io/schema/vega-lite/v5.json", "columns": 4, "concat": panels,
              "resolve": {"scale": {"color": "independent", "size": "independent"}}}
-    (out / "contact.png").write_bytes(vlc.vegalite_to_png(sheet, scale=2))
+    save(out / "contact.png", vlc.vegalite_to_png(sheet, scale=2))
     print(f"\n{len(cases)} cases, {failures} unexpected; charts in {out.relative_to(Path.cwd()) if out.is_relative_to(Path.cwd()) else out}")
     return 1 if failures else 0
 

@@ -71,7 +71,8 @@ def main(specs, data, wanted):
         draw.text((ours.width + 2 * gap, 20), f"Vega-Lite gallery: {ORIGINAL[case]}", fill="black", font_size=28)
         sheet.paste(ours, (gap, head))
         sheet.paste(theirs, (ours.width + 2 * gap, head))
-        sheet.save(out / f"{case}.png")
+        sheet.thumbnail((3000, 3000))
+        sheet.save(out / f"{case}.png", optimize=True)
         print(out / f"{case}.png")
 
 
