@@ -1,0 +1,519 @@
+// The type network: from the raw text of a table to the inputs of the
+// chart network, in one forward pass. A line-by-line port of
+// python/type_net.py, which explains every unit; the weights come from
+// weights.json. Nothing here parses a date or a number.
+import { Layer, WEIGHTS, argmax, dot, linear, relu, softmax } from "./layers";
+
+const T = WEIGHTS.type;
+const L = T.layers;
+const K = T.const;
+export const CELL_OUT = T.cellOut;
+export const ROLES = T.roles;
+export const ORIENTATION = T.orientation;
+export const DATE_ORDER = T.dateOrder;
+
+const CH = Object.fromEntries(T.channels.map((c, i) => [c, i]));
+const OUT = Object.fromEntries(CELL_OUT.map((c, i) => [c, i]));
+const FP_DIM = K.FP_DIM;
+
+export type Grid = string[][];
+type Vec = number[];
+interface Cell {
+  out: Vec; // the values of CELL_OUT
+  fp: Vec; // the fingerprint of the text
+}
+
+// ---- cell encoder ---------------------------------------------------------
+function codePoints(text: string): number[] {
+  return Array.from(text, (c) => c.codePointAt(0)!);
+}
+
+function fingerprint(points: number[], fold: boolean): Vec {
+  const fp = new Array(FP_DIM).fill(0);
+  points.forEach((o, t) => {
+    const code = o < 128 ? o : 128 + (o % 128);
+    const ch = T.fpChar[fold ? T.fold[code] : code];
+    const pos = T.fpPos[t % K.FP_POSITIONS];
+    for (let d = 0; d < FP_DIM; d++) fp[d] += ch[d] * pos[d];
+  });
+  return fp;
+}
+
+/** Attention to the place memory: 1 for a known place, 0 for any other text. */
+function placeBit(points: number[]): number {
+  const fp = fingerprint(points, true);
+  let sum = 0;
+  for (const place of T.placeMemory) {
+    let d2 = 0;
+    for (let d = 0; d < FP_DIM; d++) d2 += (place[d] - fp[d]) ** 2;
+    sum += Math.max(1 - d2, 0);
+  }
+  return sum;
+}
+
+const ZERO = new Array(T.channels.length).fill(0);
+const cellCache = new Map<string, Cell>();
+
+/** Runs the cell encoder on one cell: embedding, convolution, pooling, MLP. */
+export function encodeCell(raw: string): Cell {
+  const text = raw.trim();
+  const known = cellCache.get(text);
+  if (known) return known;
+  const points = codePoints(text);
+  const n = points.length;
+  // zero padding: 1 before, 10 after
+  const x = (k: number) => (k >= 1 && k <= n ? T.charEmb[points[k - 1] < 128 ? points[k - 1] : 0] : ZERO);
+  const counts = new Array(10).fill(0);
+  for (let k = 1; k <= n; k++) for (let c = 0; c < 10; c++) counts[c] += x(k)[c];
+  const conv = T.filters.map((taps, f) => {
+    let sum = 0;
+    for (let t = 0; t < n; t++) {
+      let z = T.filterBias[f];
+      for (const [pos, ch, w] of taps) z += w * x(t + pos)[ch];
+      sum += Math.max(z, 0);
+    }
+    return sum;
+  });
+  const pooled = [...counts, ...linear(T.convPool, conv), placeBit(points)];
+  const out = linear(T.C4, relu(L.C3, relu(L.C2, relu(L.C1, pooled))));
+  const cell = { out, fp: fingerprint(points, false) };
+  if (cellCache.size > 200000) cellCache.clear();
+  cellCache.set(text, cell);
+  return cell;
+}
+
+/** Weighted mean of the cell vectors of a line. Returns the total weight
+ *  and the fractions of the cell outputs after `nonempty`. */
+function pool(cells: Vec[], weights?: Vec): [number, Vec] {
+  const f = new Array(CELL_OUT.length - 1).fill(0);
+  let total = 0;
+  cells.forEach((cell, i) => {
+    const w = cell[0] * (weights ? weights[i] : 1);
+    total += w;
+    for (let k = 0; k < f.length; k++) f[k] += w * cell[k + 1];
+  });
+  const by = Math.max(total, 1);
+  return [total, f.map((v) => v / by)];
+}
+
+// ---- distinct values: equality attention ---------------------------------
+/** Every cell attends to the cells before it with relu(1 - squared distance):
+ *  1 for the same text, 0 for any other. The weighted sum of the cells that
+ *  find no earlier match is the number of distinct values. */
+function countDistinct(fpAll: Vec[], weightsAll: Vec): number {
+  const n = Math.min(fpAll.length, K.MAX_ROWS);
+  const dims = n ? fpAll[0].length : 0;
+  const sq = new Array(n);
+  for (let i = 0; i < n; i++) sq[i] = dot(fpAll[i], fpAll[i]);
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    if (weightsAll[i] === 0) continue;
+    const a = fpAll[i];
+    let seen = 0;
+    for (let j = 0; j < i; j++) {
+      if (weightsAll[j] === 0) continue;
+      const b = fpAll[j];
+      let ab = 0;
+      for (let d = 0; d < dims; d++) ab += a[d] * b[d];
+      const match = 1 - (sq[i] + sq[j] - 2 * ab);
+      if (match > 0) seen += match * weightsAll[j];
+    }
+    count += weightsAll[i] * Math.max(1 - seen, 0);
+  }
+  return count;
+}
+
+// ---- number reader --------------------------------------------------------
+/** A gated recurrent cell that reads a number one character at a time. */
+function readNumber(raw: string): number {
+  let whole = 0;
+  let fraction = 0;
+  let after = 0;
+  let worth = 1;
+  for (const o of codePoints(raw.trim())) {
+    const e = T.charEmb[o < 128 ? o : 0];
+    const value = e[CH.value];
+    const digit = e[CH.digit];
+    whole = whole * (1 + 9 * digit * (1 - after)) + value * (1 - after);
+    worth = worth * (1 - 0.9 * digit * after);
+    fraction = fraction + value * after * worth;
+    after = Math.max(after, e[CH.dot]);
+  }
+  return whole + fraction;
+}
+
+/** The value of one cell, or null if the cell encoder does not call it a
+ *  number. The spec writer takes its numbers from here. */
+export function numberValue(text: string): number | null {
+  const { out } = encodeCell(text);
+  if (out[OUT.number] < 0.5) return null;
+  return readNumber(text) * (1 - 2 * Math.round(out[OUT.negative]));
+}
+
+// ---- neighbour attention: spacing and smoothness ---------------------------
+function layerNorm(v: Vec, w: Vec): Vec {
+  let total = 0;
+  let mean = 0;
+  for (let i = 0; i < v.length; i++) {
+    total += w[i];
+    mean += w[i] * v[i];
+  }
+  const n = Math.max(total, 1);
+  mean /= n;
+  let spread = 0;
+  for (let i = 0; i < v.length; i++) spread += w[i] * (v[i] - mean) ** 2;
+  const by = Math.sqrt(Math.max(spread / n, 1e-12));
+  return v.map((x) => (x - mean) / by);
+}
+
+/** Every row that counts attends to the row with the next larger value.
+ *  Returns, per row, what the attention reads from `read`, or null where
+ *  there is no larger value. */
+function attendNext(zx: Vec, w: Vec, read: Vec): (number | null)[] {
+  const n = zx.length;
+  const out: (number | null)[] = new Array(n).fill(null);
+  for (let i = 0; i < n; i++) {
+    let nearest = Infinity;
+    for (let j = 0; j < n; j++) {
+      const gap = zx[j] - zx[i];
+      if (gap > 1e-9 && w[j] > 0.5 && gap < nearest) nearest = gap;
+    }
+    if (nearest === Infinity) continue;
+    let sum = 0;
+    let got = 0;
+    for (let j = 0; j < n; j++) {
+      const gap = zx[j] - zx[i];
+      if (gap > 1e-9 && w[j] > 0.5) {
+        const a = Math.exp(-K.NEXT_SHARP * (gap - nearest));
+        sum += a;
+        got += a * read[j];
+      }
+    }
+    out[i] = got / sum;
+  }
+  return out;
+}
+
+/** How far y jumps between neighbouring values of x: the mean jump. */
+function roughness(xAll: Vec, yAll: Vec, wAll: Vec): number {
+  const x = xAll.slice(0, K.MAX_ROWS);
+  const y = yAll.slice(0, K.MAX_ROWS);
+  const w = wAll.slice(0, K.MAX_ROWS);
+  if (w.reduce((a, b) => a + b, 0) < 3) return 0;
+  const zx = layerNorm(x, w);
+  const zy = layerNorm(y, w);
+  const next = attendNext(zx, w, zy);
+  let jumps = 0;
+  let counted = 0;
+  next.forEach((v, i) => {
+    if (v === null) return;
+    counted += w[i];
+    jumps += w[i] * Math.abs(zy[i] - v);
+  });
+  return jumps / Math.max(counted, 1);
+}
+
+/** How evenly the values of a column are spaced: the share of steps that
+ *  equal the smallest step. */
+function evenSpacing(xAll: Vec, wAll: Vec): number {
+  const x = xAll.slice(0, K.MAX_ROWS);
+  const w = wAll.slice(0, K.MAX_ROWS);
+  if (w.reduce((a, b) => a + b, 0) < 2) return 0;
+  const zx = layerNorm(x, w);
+  const next = attendNext(zx, w, zx);
+  let counted = 0;
+  let smallest = Infinity;
+  const steps: [number, number][] = [];
+  next.forEach((v, i) => {
+    if (v === null) return;
+    counted += w[i];
+    const step = v - zx[i];
+    steps.push([w[i], step]);
+    if (w[i] > 0.5 && step < smallest) smallest = step;
+  });
+  if (counted < 1) return 0;
+  let even = 0;
+  for (const [weight, step] of steps) even += weight * Math.max(1 - K.EVEN_K * Math.abs(step / smallest - 1), 0);
+  return even / counted;
+}
+
+// ---- orientation and header ------------------------------------------------
+type Cells = Vec[][]; // [rows][columns] of cell outputs
+type Prints = Vec[][]; // [rows][columns] of fingerprints
+
+const column = <X>(m: X[][], c: number, from = 0): X[] => m.slice(from).map((row) => row[c]);
+const turn = <X>(m: X[][]): X[][] => (m.length ? m[0].map((_, c) => m.map((row) => row[c])) : []);
+
+function purity(cells: Cells, skip: number): number {
+  const n = cells[0].length;
+  let sum = 0;
+  for (let c = 0; c < n; c++) {
+    const [count, f] = pool(column(cells, c, skip));
+    sum += relu(L.PURE, relu(L.PURITY, [count, f[0], f[1]]))[0];
+  }
+  return n ? sum / n : 0;
+}
+
+function dateAxis(cells: Cells): number {
+  const [, f] = pool(column(cells, 0, 1));
+  return f[1] + f[2];
+}
+
+function orientation(cells: Cells, turned: Cells): number[] {
+  const z =
+    K.W_BODY * (purity(cells, 1) - purity(turned, 1)) +
+    K.W_WHOLE * (purity(cells, 0) - purity(turned, 0)) +
+    K.W_DATES * (dateAxis(cells) - dateAxis(turned)) +
+    K.B_TALL;
+  return softmax([z, -z]);
+}
+
+function header(cells: Cells): number[] {
+  let against = 0;
+  for (let c = 0; c < cells[0].length; c++) {
+    const [, f] = pool(column(cells, c, 1));
+    const first = cells[0][c];
+    against = Math.max(against, relu(L.HEAD2, relu(L.HEAD1, [first[1], first[2], first[3], f[0], f[1], f[2]]))[0]);
+  }
+  const rows2 = relu(L.ROWS2, [cells.length]);
+  const z = K.G * (rows2[0] - rows2[1] - against) - K.G / 2;
+  return softmax([z, -z]);
+}
+
+// ---- column roles ------------------------------------------------------------
+type Acts = Record<string, number>;
+const named = (layer: Layer, values: Vec): Acts => Object.fromEntries(layer.names.map((name, i) => [name, values[i]]));
+
+function columnRole(cells: Vec[], fp: Vec[], weights: Vec, grid: number) {
+  const [rows, f] = pool(cells, weights);
+  const distinct = countDistinct(
+    fp,
+    cells.map((cell, i) => cell[0] * weights[i]),
+  );
+  const h = relu(L.R2, relu(L.R1, [f[0], f[1], f[2], f[3], distinct, grid]));
+  return {
+    p: softmax(linear(T.roleW, h)),
+    acts: named(L.R2, h),
+    rows,
+    distinct,
+    ordered: f[4] + f[5],
+    negative: f[6],
+    dateOrder: softmax(linear(T.orderW, relu(L.ORDER1, [f[7], f[8], f[9]]), T.orderB)),
+  };
+}
+
+// ---- relations and slots -------------------------------------------------------
+const attend = (scores: Vec, none: number): Vec => softmax([...scores, none].map((s) => K.SHARP * s));
+
+export interface Reading {
+  pHeader: number[];
+  pRoles: number[][];
+  measureW: number[];
+  inputs: number[];
+  rough: number;
+  dateOrder: number[][];
+  measureSlots: number[][];
+  dim: number[];
+  colour: number[];
+  facet1: number[];
+  facet2: number[];
+}
+
+/** Reads the table as it lies: header, roles, relations, slots, and the
+ *  inputs of the chart network. Nothing is cut: the header is a soft mask
+ *  on row 0. */
+function read(grid: Grid, cells: Cells, fp: Prints): Reading {
+  const nRows = cells.length;
+  const n = cells[0].length;
+  const cols = [...Array(n).keys()];
+  const rowsI = [...Array(nRows).keys()];
+  const pHeader = header(cells);
+  const weights = new Array(nRows).fill(1);
+  weights[0] = 1 - pHeader[0];
+  const rowsTotal = weights.reduce((a, b) => a + b, 0);
+  const here = cells.map((row, i) => row.map((cell) => cell[0] * weights[i]));
+  const isNumber = cells.map((row) => row.map((cell) => cell[OUT.number]));
+  const values = grid.map((row, i) =>
+    row.map((t, c) => readNumber(t) * cells[i][c][OUT.number] * (1 - 2 * cells[i][c][OUT.negative])),
+  );
+
+  const col = cols.map((c) => {
+    const spacing = evenSpacing(
+      column(values, c),
+      rowsI.map((i) => weights[i] * isNumber[i][c]),
+    );
+    return columnRole(column(cells, c), column(fp, c), weights, spacing);
+  });
+  const rows = col.map((x) => x.rows);
+  const distinct = col.map((x) => x.distinct);
+  const ordered = col.map((x) => x.ordered);
+  const acts = col.map((x) => x.acts);
+  const categorical = acts.map((a) => a.text + a.geo);
+  const position = cols.map((c) => (K.POSITION * c) / Math.max(n, 1));
+  /** What an attention over the columns reads from a value per column. */
+  const over = (attention: Vec, perColumn: Vec) => cols.reduce((s, c) => s + attention[c] * perColumn[c], 0);
+  /** The fingerprint that an attention gathers for each row. */
+  const gather = (attention: Vec): Vec[] =>
+    fp.map((row) => {
+      const out = new Array(FP_DIM).fill(0);
+      for (let c = 0; c < n; c++) {
+        if (attention[c] === 0) continue;
+        for (let d = 0; d < FP_DIM; d++) out[d] += row[c][d] * attention[c];
+      }
+      return out;
+    });
+  const present = (attention: Vec): Vec => rowsI.map((i) => over(attention, here[i]) + attention[n] * weights[i]);
+
+  // The dimension.
+  const numbers = acts.reduce((s, a) => s + a.number, 0);
+  const m = relu(L.MULTI, [numbers]);
+  const multi = m[0] - m[1];
+  const dim = attend(
+    acts.map(
+      (a, c) =>
+        relu(L.SLOT1, [a.date, a.geo, a.text, a.number, a.scale, a.detail, multi]).reduce((x, y) => x + y, 0) -
+        position[c],
+    ),
+    K.NONE_DIMENSION,
+  );
+
+  // How every column lies to the dimension: distinct pairs by equality
+  // attention on the joined fingerprints, then the relation layers.
+  const axisFp = gather(dim);
+  const axisHere = rowsI.map((i) => over(dim, here[i]));
+  const axisDistinct = over(dim, distinct);
+  const axisCategorical = over(dim, categorical);
+  const relations = cols.map((c) => {
+    const both = rowsI.map((i) => Math.max(axisHere[i] + here[i][c] - 1, 0));
+    const pairs = countDistinct(
+      rowsI.map((i) => [...axisFp[i], ...fp[i][c]]),
+      both,
+    );
+    const x = [pairs, axisDistinct, distinct[c], categorical[c], axisCategorical, dim[c]];
+    return named(L.REL3, relu(L.REL3, relu(L.REL2, relu(L.REL1, x))));
+  });
+  const rel = (key: string) => relations.map((a) => a[key]);
+
+  // Colour: the crossed column with the fewest values, 2 to 10.
+  const colour1 = attend(
+    cols.map((c) => 3 * relations[c].colour_crossed - 9 * relations[c].size - position[c]),
+    K.NONE_OTHER,
+  );
+  // First facet: the nearest parent level, else the crossed column with the most values.
+  const facet1 = attend(
+    cols.map(
+      (c) =>
+        5 * relations[c].facet_parent +
+        3 * relations[c].facet_crossed +
+        1.2 * relations[c].facet_size -
+        5 * colour1[c] -
+        position[c],
+    ),
+    K.NONE_OTHER,
+  );
+  // Second facet: another crossed column, of at most 4 values, for the columns.
+  const facet2 = attend(
+    cols.map((c) => 3 * relations[c].facet2 - 5 * colour1[c] - 5 * facet1[c] - position[c]),
+    K.NONE_OTHER,
+  );
+  // Colour, if still free: a further parent level, such as the region of a city.
+  const colour2 = attend(
+    cols.map((c) => 3 * relations[c].colour_parent - 5 * facet1[c] - 5 * (1 - colour1[n]) - position[c]),
+    K.NONE_OTHER,
+  );
+  const colour = colour1.map((v, i) => v + colour2[i]);
+  colour[n] = colour1[n] + colour2[n] - 1;
+
+  const measureW = cols.map((c) => Math.max(acts[c].number - dim[c], 0));
+  const measureTotal = measureW.reduce((a, b) => a + b, 0);
+
+  // Rows per mark: the slots gather the fingerprints of their columns for
+  // each row, and the equality attention counts the distinct keys.
+  const keys = [dim, colour, facet1, facet2];
+  const keyParts = keys.map(gather);
+  const keyHere = keys.map(present);
+  const keyFp = rowsI.map((i) => keyParts.flatMap((part) => part[i]));
+  const keyW = rowsI.map((i) => relu(L.KEY, keyHere.map((p) => p[i]))[0]);
+  const keyRepeats = keyW.reduce((a, b) => a + b, 0) - countDistinct(keyFp, keyW);
+
+  // Smoothness of the first measure along the dimension.
+  const first = attend(
+    cols.map((c) => measureW[c] - position[c]),
+    0.5,
+  );
+  const both = rowsI.map((i) => weights[i] * over(dim, isNumber[i]) * over(first, isNumber[i]));
+  const rough = roughness(
+    values.map((row) => over(dim, row)),
+    values.map((row) => over(first, row)),
+    both,
+  );
+  const repeats = cols.map((c) => rows[c] - distinct[c]);
+  const cloud = relu(L.CLOUD2, relu(L.CLOUD1, [rough, over(dim, repeats), over(dim, rows)]))[0];
+
+  const headerLabels = cols.map((c) => Math.min(cells[0][c][OUT.digit] + cells[0][c][OUT.word], 1));
+  const inputs = [
+    over(dim, acts.map((a) => a.date)),
+    over(dim, acts.map((a) => a.number)),
+    over(dim, categorical),
+    over(dim, distinct) + dim[n], // no dimension: one group
+    over(dim, repeats) + dim[n] * (rowsTotal - 1),
+    over(dim, rows) + dim[n] * rowsTotal,
+    1 - colour[n],
+    over(colour, distinct),
+    keyRepeats,
+    measureTotal,
+    1 - facet1[n],
+    over(facet1, distinct),
+    over(facet1, rel("parent")),
+    1 - facet2[n],
+    over(dim, ordered),
+    over(measureW, col.map((x) => x.negative)), // share of negative cells, over the measures
+    over(colour, ordered),
+    (pHeader[0] * over(measureW, headerLabels)) / Math.max(measureTotal, 1),
+    cloud,
+  ];
+
+  // The measures in order, for the axes and the size of a scatter: each
+  // attention is pushed off the columns the ones before it took.
+  const second = attend(
+    cols.map((c) => measureW[c] - 5 * first[c] - position[c]),
+    0.5,
+  );
+  const third = attend(
+    cols.map((c) => measureW[c] - 5 * first[c] - 5 * second[c] - position[c]),
+    0.5,
+  );
+  return {
+    pHeader,
+    pRoles: col.map((x) => x.p),
+    measureW,
+    inputs,
+    rough,
+    dateOrder: col.map((x) => x.dateOrder),
+    measureSlots: [first, second, third],
+    dim,
+    colour,
+    facet1,
+    facet2,
+  };
+}
+
+/** The whole type network. Returns the orientation probabilities and the
+ *  two readings of the table: as it lies (tall) and turned (wide). A
+ *  reading that would weigh less than 1% in the mixture is not made. */
+export function forward(grid: Grid): { pOrientation: number[]; readings: (Reading | null)[] } {
+  const encoded = grid.map((row) => row.map(encodeCell));
+  const cells = encoded.map((row) => row.map((c) => c.out));
+  const fp = encoded.map((row) => row.map((c) => c.fp));
+  const turnedCells = turn(cells);
+  const p = orientation(cells, turnedCells);
+  return {
+    pOrientation: p,
+    readings: [
+      p[0] >= 0.01 ? read(grid, cells, fp) : null,
+      p[1] >= 0.01 ? read(turn(grid), turnedCells, turn(fp)) : null,
+    ],
+  };
+}
+
+export { argmax };

@@ -1,0 +1,548 @@
+// Table -> type network -> chart network -> Vega-Lite spec. A port of
+// python/pipeline.py. The two networks make every decision; the code here
+// is plumbing: once the networks have decided, it writes their tokens
+// into a spec with the data of the columns that the attention points at.
+import * as chartNet from "./net/chartNet";
+import { argmax } from "./net/layers";
+import * as typeNet from "./net/typeNet";
+import type { Grid } from "./net/typeNet";
+
+export type { Grid };
+export type Spec = Record<string, any>;
+
+/** Raised where the networks leave nothing to draw. */
+export class NoChart extends Error {}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const SCHEMA = { $schema: "https://vega.github.io/schema/vega-lite/v5.json" };
+
+// ---- formatting values for Vega (after the networks have decided) --------
+const parseNumber = typeNet.numberValue; // the network's own reader: one reading of every number
+
+/** Rewrites a date as ISO local time, which is what Vega reads. The network
+ *  has already decided that the column holds dates; this only changes the
+ *  spelling. Returns null for a spelling it does not know. */
+export function toIso(text: string, dayFirst: boolean | null = null): string | null {
+  let s = text;
+  let time = "00:00:00";
+  const m = /^(.+?)[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(s);
+  if (m) {
+    s = m[1];
+    time = `${String(parseInt(m[2], 10)).padStart(2, "0")}:${m[3]}:${m[4] ?? "00"}`;
+  }
+  const parts = s
+    .split(/[-/. ,]+/)
+    .filter(Boolean)
+    .map((p) => p.toLowerCase());
+  const year = (p: string) => (/^\d{4}$/.test(p) ? parseInt(p, 10) : 0);
+  const num = (p: string, hi: number) => (/^\d{1,2}$/.test(p) && +p >= 1 && +p <= hi ? +p : 0);
+  const month = (p: string) => (MONTHS.includes(p.slice(0, 3)) && /^\p{L}+$/u.test(p) ? MONTHS.indexOf(p.slice(0, 3)) + 1 : 0);
+  const quarter = (p: string) => (/^q[1-4]$/.test(p) ? (+p[1] - 1) * 3 + 1 : 0);
+  let y = 0;
+  let mo = 0;
+  let d = 0;
+  if (parts.length === 1) {
+    [y, mo, d] = [year(parts[0]), 1, 1];
+  } else if (parts.length === 2) {
+    const [a, b] = parts;
+    d = 1;
+    if (year(a)) [y, mo] = [year(a), num(b, 12) || quarter(b) || month(b)];
+    else [y, mo] = [year(b), quarter(a) || month(a)];
+  } else if (parts.length === 3) {
+    const [a, b, c] = parts;
+    if (year(a)) {
+      [y, mo, d] = [year(a), num(b, 12), num(c, 31)];
+    } else {
+      y = year(c) || (/^\d{2}$/.test(c) ? 2000 + +c : 0);
+      if (month(b)) [mo, d] = [month(b), num(a, 31)];
+      else if (month(a)) [mo, d] = [month(a), num(b, 31)];
+      else if (!dayFirst && num(a, 12)) [mo, d] = [num(a, 12), num(b, 31)]; // read as month first
+      else [mo, d] = [num(b, 12), num(a, 31)]; // day first; also where the first part is no month
+    }
+  }
+  const pad = (v: number, n: number) => String(v).padStart(n, "0");
+  return y && mo && d ? `${pad(y, 4)}-${pad(mo, 2)}-${pad(d, 2)}T${time}` : null;
+}
+
+// ---- the pipeline ----------------------------------------------------------
+export interface Recommendation {
+  grid: Grid; // the records, as rows, without the header
+  names: string[];
+  columns: string[][];
+  roles: string[];
+  pRoles: number[][];
+  orientation: string;
+  pOrientation: number[];
+  header: string;
+  pHeader: number[];
+  di: number | null; // the dimension column
+  si: number | null; // the colour column
+  f1: number | null; // the facet columns
+  f2: number | null;
+  measures: number[];
+  scatterMeasures: number[];
+  dayFirst: boolean[];
+  inputs: number[];
+  probs: number[];
+  tokens: Record<string, string>;
+  mark: string;
+  channel: string;
+  type: string;
+  aggregate: string;
+  color: string;
+  facet1: string;
+  facet2: string;
+  sort: string;
+  size: string;
+  colorScale: string;
+  measureScale: string;
+  altScores: Record<string, number>;
+  rough: number;
+}
+
+/** Runs both networks on a rectangle of text. */
+export function recommend(input: Grid): Recommendation {
+  if (!input.length || !input[0].length) throw new NoChart("the input has no cells");
+  // One forward pass. The type network reads the table both as it lies and
+  // turned; the chart network runs on each reading, and the two answers
+  // are mixed by the orientation probabilities.
+  const { pOrientation, readings } = typeNet.forward(input);
+  let probs: number[] = [];
+  let weight = 0;
+  readings.forEach((reading, k) => {
+    if (!reading) return;
+    const p = chartNet.forward(reading.inputs);
+    probs = p.map((v, i) => (probs[i] ?? 0) + pOrientation[k] * v);
+    weight += pOrientation[k];
+  });
+  probs = probs.map((v) => v / weight);
+  const tokens = chartNet.decode(probs);
+  // The score of each alternative is the probability of yes in its head.
+  const altScores = Object.fromEntries(
+    chartNet.ALTERNATIVES.map((a) => [a, chartNet.probability(probs, `alt.${a}`, "yes")]),
+  );
+
+  // From here on, plumbing: make the table the networks decided on, so
+  // that the spec writer has concrete rows and columns to take data from.
+  const k = argmax(pOrientation);
+  const rd = readings[k]!;
+  let grid = k === 1 ? input[0].map((_, c) => input.map((row) => row[c])) : input;
+  const hasHeader = rd.pHeader[0] > 0.5;
+  const names = grid[0].map((t, i) => (hasHeader && t ? t : `column ${i + 1}`));
+  if (hasHeader) grid = grid.slice(1);
+  const n = names.length;
+  const pointed = (attention: number[]) => (argmax(attention) < n ? argmax(attention) : null);
+  return {
+    grid,
+    names,
+    columns: names.map((_, c) => grid.map((row) => row[c])),
+    roles: rd.pRoles.map((p) => typeNet.ROLES[argmax(p)]),
+    pRoles: rd.pRoles,
+    orientation: typeNet.ORIENTATION[k],
+    pOrientation,
+    header: hasHeader ? "header" : "no header",
+    pHeader: rd.pHeader,
+    di: pointed(rd.dim),
+    si: pointed(rd.colour),
+    f1: pointed(rd.facet1),
+    f2: pointed(rd.facet2),
+    measures: [...Array(n).keys()].filter((c) => rd.measureW[c] > 0.5),
+    scatterMeasures: rd.measureSlots.map(pointed).filter((i): i is number => i !== null),
+    dayFirst: rd.dateOrder.map((p) => p[1] > 0.5),
+    inputs: rd.inputs,
+    probs,
+    tokens,
+    mark: tokens["mark"],
+    channel: tokens["dimension.channel"],
+    type: tokens["dimension.type"],
+    aggregate: tokens["measure.aggregate"],
+    color: tokens["color"],
+    facet1: tokens["facet1"],
+    facet2: tokens["facet2"],
+    sort: tokens["sort"],
+    size: tokens["size"],
+    colorScale: tokens["color.scale"],
+    measureScale: tokens["measure.scale"],
+    altScores,
+    rough: rd.rough,
+  };
+}
+
+const ROW_SORT = { op: "mean", order: "descending" }; // panels down the page: largest first
+
+// Names as colours: a set of hues, or for names with an order, Vega's ramp of one hue.
+const COLOUR_TYPE: Record<string, string> = { categorical: "nominal", ordinal: "ordinal" };
+
+/** The values of the colour field in the order of the table. Written into
+ *  every spec, so that a value keeps its colour from chart to chart. */
+function colourDomain(r: Recommendation): string[] | null {
+  if (r.color === "measures" || r.si === null) return null;
+  const si = r.si;
+  return [...new Set(r.grid.map((row) => row[si]).filter(Boolean))];
+}
+
+/** The part of the spec that the chart network decides, and nothing else.
+ *  It names no columns. With color = measures, the measure columns are
+ *  folded into the pair (key, value); their names go into the empty fold
+ *  list when the full spec is written. */
+export function fragment(r: Recommendation): Spec {
+  const m: Spec = r.aggregate !== "none" ? { aggregate: r.aggregate } : {};
+  if (r.mark === "text") return { mark: "text", encoding: { text: { type: "quantitative", ...m } } };
+  if (r.channel === "detail") {
+    // names label the points; two measures are the axes
+    const enc: Spec = {
+      x: { type: "quantitative", ...m },
+      y: { type: "quantitative", ...m },
+      detail: { type: "nominal" },
+    };
+    if (r.size === "measure") enc.size = { type: "quantitative", ...m };
+    if (r.color === "series") enc.color = { type: COLOUR_TYPE[r.colorScale] };
+    return { mark: "point", encoding: enc };
+  }
+  const dim: Spec = { type: r.type };
+  if (r.mark === "bar") dim.sort = { none: null, ascending: "ascending", "-measure": "-x" }[r.sort];
+  const enc: Spec = { [r.channel]: dim };
+  const spec: Spec = { mark: r.mark };
+  if (r.color === "series") {
+    enc.color = { type: COLOUR_TYPE[r.colorScale] };
+  } else if (r.color === "measures") {
+    spec.transform = [{ fold: [] }];
+    m.field = "value";
+    enc.color = { field: "key", type: COLOUR_TYPE[r.colorScale] };
+  }
+  if (Object.keys(m).length) enc[r.channel === "y" ? "x" : "y"] = m;
+  if (r.size === "measure") enc.size = { type: "quantitative", ...("aggregate" in m ? { aggregate: m.aggregate } : {}) };
+  if (r.facet1 === "row" || r.facet1 === "nested row") enc.row = { type: "nominal", sort: { ...ROW_SORT } };
+  else if (r.facet1 === "column") enc.column = { type: "nominal" };
+  if (r.facet2 === "column") enc.column = { type: "nominal" };
+  spec.encoding = enc;
+  if (r.facet1 === "nested row") spec.resolve = { scale: { [r.channel]: "independent" } }; // each parent shows only its own children
+  return spec;
+}
+
+/** Which column feeds which extra field of the data: field -> [channel, column]. */
+function extraFields(r: Recommendation, label: number | null = null): [string, string, number][] {
+  const extra: [string, string, number][] = [];
+  if (label !== null) extra.push(["label", "detail", label]);
+  if (r.color === "series") extra.push(["series", "color", r.si!]);
+  const facets: [string, number | null, string][] = [
+    [r.facet1, r.f1, "facet1"],
+    [r.facet2, r.f2, "facet2"],
+  ];
+  for (const [token, index, field] of facets)
+    if (token !== "none") extra.push([field, token.includes("row") ? "row" : "column", index!]);
+  return extra;
+}
+
+/** The fragment, plus data, field names and sizes, as a spec that renders.
+ *  Data fields get safe names (dim, value, series, facet1, facet2, or a
+ *  cleaned header) with the column names as titles, so that a header such
+ *  as "a.b" or "rate[%]" cannot be read as a path. */
+export function fullSpec(r: Recommendation): Spec {
+  if (!r.measures.length) throw new NoChart("the network found no measure column, so there is nothing to draw");
+  const { names } = r;
+  const first = r.measures[0];
+  const sm = r.scatterMeasures;
+  if (r.mark === "point" && r.channel === "detail")
+    return { ...SCHEMA, ...scatterSpec(r, sm[0], sm[1], r.size === "measure" ? sm[2] ?? null : null, r.di) };
+  if (r.mark === "point" && r.size === "measure") return { ...SCHEMA, ...scatterSpec(r, r.di!, sm[0], sm[1] ?? null) };
+  const spec = fragment(r);
+
+  if (r.mark === "text") {
+    const values = r.columns[first]
+      .map(parseNumber)
+      .filter((v) => v !== null)
+      .map((value) => ({ value }));
+    Object.assign(spec.encoding.text, { field: "value", format: ",.4~g" });
+    return {
+      ...SCHEMA,
+      data: { values },
+      title: names[first],
+      config: { text: { fontSize: 44 }, view: { stroke: null } },
+      ...spec,
+    };
+  }
+  if (r.di === null) throw new NoChart("the network found no column to put the measure against");
+  const di = r.di;
+
+  const enc = spec.encoding;
+  const wide = r.color === "measures";
+  const extra = extraFields(r);
+
+  const safe = new Map<number, string>();
+  for (const i of r.measures) {
+    const name = names[i].replace(/[^\p{L}\p{N}_ ]/gu, "_");
+    safe.set(i, ![...safe.values()].includes(name) && name !== "dim" ? name : `${name} (${i + 1})`);
+  }
+  const values: Spec[] = [];
+  for (const row of r.grid) {
+    let dv: string | number | null = row[di];
+    if (r.type === "temporal") dv = toIso(row[di], r.dayFirst[di]);
+    else if (r.roles[di] === "measure" || (parseNumber(row[di]) !== null && r.type !== "nominal")) dv = parseNumber(row[di]);
+    if (dv === null || dv === "") continue;
+    const v: Spec = { dim: dv };
+    if (wide) {
+      for (const i of r.measures) v[safe.get(i)!] = parseNumber(row[i]);
+    } else {
+      v.value = parseNumber(row[first]);
+      if (v.value === null) continue;
+    }
+    for (const [field, , index] of extra) v[field] = row[index];
+    if (extra.every(([field]) => v[field])) values.push(v);
+  }
+
+  Object.assign(enc[r.channel], { field: "dim", title: names[di] });
+  const measureChannel = r.channel === "y" ? "x" : "y";
+  const m: Spec = (enc[measureChannel] ??= {});
+  const name = wide ? "value" : names[first];
+  Object.assign(m, { field: "value", type: "quantitative", title: "aggregate" in m ? `${m.aggregate} of ${name}` : name });
+  if (wide) {
+    spec.transform[0].fold = [...safe.values()];
+    Object.assign(enc.color, { title: null, sort: null, scale: { domain: [...safe.values()] } });
+  }
+  for (const [field, channel, index] of extra) {
+    Object.assign(enc[channel], { field, title: names[index] });
+    if (channel === "color") Object.assign(enc[channel], { sort: null, scale: { domain: colourDomain(r) } });
+    else if ("sort" in enc[channel]) enc[channel].sort.field = "value";
+    if (channel === "row" && r.mark === "bar") {
+      // One title for the nesting, not the dimension's name on every panel.
+      enc[channel].title = `${names[index]} / ${names[di]}`;
+      enc[r.channel].title = null;
+    }
+  }
+  // An axis title that every panel would repeat is shown once, as a title
+  // of the whole chart: the measure of lines in rows at the top left, the
+  // measure of bars in columns under the panels.
+  const once = { fontSize: 11, fontWeight: "bold", offset: 6 };
+  if (measureChannel === "y" && "row" in enc) {
+    spec.title = { text: enc.y.title, anchor: "start", ...once };
+    enc.y.title = null;
+  } else if (measureChannel === "x" && "column" in enc) {
+    spec.title = { text: enc.x.title, orient: "bottom", anchor: "middle", ...once };
+    enc.x.title = null;
+  }
+  // Panel sizes: short panels, so that many fit on a screen.
+  if ("row" in enc || "column" in enc) {
+    spec.width = "column" in enc ? 180 : 360;
+    spec.height = r.channel === "x" ? 90 : { step: 14 };
+  }
+  return { ...SCHEMA, data: { values }, ...spec };
+}
+
+/** Points on two numeric columns, a third as size, a label column as detail. */
+export function scatterSpec(
+  r: Recommendation,
+  xi: number,
+  yi: number,
+  zi: number | null = null,
+  label: number | null = null,
+): Spec {
+  if (xi === undefined || yi === undefined || xi === null) throw new NoChart("a scatter needs two columns of numbers");
+  const { names } = r;
+  const cols: [string, number][] = [
+    ["x", xi],
+    ["y", yi],
+  ];
+  if (zi !== null) cols.push(["size", zi]);
+  const extra = extraFields(r, label);
+  const values: Spec[] = [];
+  for (const row of r.grid) {
+    const v: Spec = {};
+    for (const [field, i] of cols) v[field] = parseNumber(row[i]);
+    for (const [field, , i] of extra) v[field] = row[i];
+    if (Object.values(v).every((x) => x !== null && x !== "")) values.push(v);
+  }
+  const agg: Spec = r.aggregate !== "none" ? { aggregate: r.aggregate } : {};
+  const enc: Spec = {};
+  for (const [field, i] of cols) enc[field] = { field, type: "quantitative", title: names[i], ...agg };
+  enc.x.scale = { zero: false };
+  enc.y.scale = { zero: false };
+  for (const [field, channel, i] of extra) {
+    enc[channel] = { field, type: "nominal", title: names[i] };
+    if (channel === "color")
+      Object.assign(enc[channel], { type: COLOUR_TYPE[r.colorScale], sort: null, scale: { domain: colourDomain(r) } });
+    if (channel === "row") enc[channel].sort = { ...ROW_SORT, field: "y" };
+  }
+  if (label !== null)
+    enc.tooltip = [{ field: "label", title: names[label] }, ...cols.map(([f, i]) => ({ field: f, title: names[i], ...agg }))];
+  const faceted = "row" in enc || "column" in enc;
+  return {
+    data: { values },
+    mark: { type: "point", filled: true, opacity: 0.7 },
+    encoding: enc,
+    width: faceted ? 180 : 300,
+    height: faceted ? 120 : 220,
+  };
+}
+
+const TABLE_ROWS = 15;
+
+/** The table itself, as text marks: the first rows of what the networks read. */
+export function tableSpec(r: Recommendation): Spec {
+  const shown = r.grid.slice(0, TABLE_ROWS);
+  const values: Spec[] = shown.flatMap((row, i) => row.map((text, column) => ({ row: i, column, text })));
+  r.names.forEach((text, column) => values.push({ row: -1, column, text }));
+  const spec: Spec = {
+    data: { values },
+    width: { step: 84 },
+    height: { step: 16 },
+    encoding: {
+      x: { field: "column", type: "ordinal", axis: null },
+      y: { field: "row", type: "ordinal", axis: null },
+      text: { field: "text" },
+    },
+    layer: [
+      { transform: [{ filter: "datum.row >= 0" }], mark: { type: "text", limit: 80 } },
+      { transform: [{ filter: "datum.row < 0" }], mark: { type: "text", limit: 80, fontWeight: "bold" } },
+    ],
+    view: { stroke: null },
+  };
+  if (r.grid.length > TABLE_ROWS)
+    spec.title = {
+      text: `first ${TABLE_ROWS} of ${r.grid.length} rows`,
+      orient: "bottom",
+      fontSize: 10,
+      fontWeight: "normal",
+      color: "gray",
+    };
+  return spec;
+}
+
+/** The spec of one alternative. Each is the recommended spec with one thing
+ *  changed, so that it shows the same columns in the same slots. */
+export function alternativeSpec(r: Recommendation, name: string): Spec {
+  if (name === "table") return tableSpec(r);
+  if (name === "scatter" || name === "bubble") {
+    // the measures against each other; the dimension labels the points
+    const sm = r.scatterMeasures;
+    return scatterSpec(r, sm[0], sm[1], name === "bubble" ? sm[2] ?? null : null, r.di);
+  }
+  const { $schema: _, ...spec } = fullSpec(r);
+  const enc = spec.encoding;
+  const faceted = "row" in enc || "column" in enc;
+  const asColumns = () => {
+    Object.assign(enc.x, { type: "ordinal", sort: "ascending" });
+    if (r.type === "temporal") enc.x.timeUnit = "yearmonthdate";
+  };
+  if (name === "dots") {
+    spec.mark = { type: "point", filled: true, size: 40 };
+  } else if (name === "columns") {
+    // the line's points as upright bars, in order
+    spec.mark = "bar";
+    asColumns();
+    spec.width = { step: faceted ? 8 : 14 };
+  } else if (name === "area") {
+    spec.mark = "area"; // the lines as stacked bands
+  } else if (name === "heatmap") {
+    // colour moves to the other axis, the measure becomes the colour
+    const d = r.channel;
+    const m = d === "y" ? "x" : "y";
+    const measure = enc[m];
+    const colour = enc.color;
+    enc[m] = { field: colour.field, type: "nominal", title: colour.title ?? null, sort: null };
+    enc.color = { ...measure, type: "quantitative" };
+    if (r.measureScale === "diverging") enc.color.scale = { scheme: "redblue", domainMid: 0 }; // two hues that meet at zero
+    if (spec.title && typeof spec.title === "object") {
+      enc.color.title = spec.title.text; // the measure's name had moved to the title
+      delete spec.title;
+    }
+    if (d === "x") asColumns();
+    else if (enc.y.sort === "-x") enc.y.sort = { field: "value", op: "sum", order: "descending" };
+    spec.mark = "rect";
+    spec.width = { step: 16 };
+    spec.height = { step: 18 };
+  } else if (name === "pie") {
+    // the bars as slices, the names as colours
+    const dim = enc.y;
+    const measure = enc.x;
+    delete enc.y;
+    delete enc.x;
+    enc.theta = { ...measure, stack: true };
+    // slices with an order of their own (the file order is kept) get a ramp
+    const ordered = r.type === "nominal" && r.sort === "none";
+    enc.color = {
+      field: dim.field,
+      type: ordered ? "ordinal" : "nominal",
+      sort: null,
+      title: dim.title || r.names[r.di!],
+    };
+    if (r.sort === "-measure") enc.order = { field: "value", type: "quantitative", sort: "descending" };
+    spec.mark = { type: "arc", stroke: "white" };
+    delete spec.resolve;
+    spec.width = spec.height = faceted ? 80 : 150;
+    spec.title ??= { text: measure.title || r.names[r.measures[0]], fontSize: 11, anchor: "middle" };
+  }
+  return spec;
+}
+
+export interface Alternative {
+  name: string;
+  score: number;
+  spec: Spec;
+}
+
+/** The workable alternatives, best first. Equal conditions give nearly
+ *  equal scores; the network's own small bias per alternative then decides
+ *  the order. */
+export function alternatives(r: Recommendation, threshold = 0.5): Alternative[] {
+  return Object.entries(r.altScores)
+    .sort((a, b) => b[1] - a[1])
+    .filter(([, p]) => p > threshold)
+    .map(([name, score]) => ({ name, score, spec: alternativeSpec(r, name) }));
+}
+
+// ---- getting a table in ------------------------------------------------------
+/** Makes a plain rectangle of text: cells trimmed, empty rows and columns dropped. */
+export function tidy(rows: string[][]): Grid {
+  const trimmed = rows.map((row) => row.map((c) => c.trim())).filter((row) => row.some(Boolean));
+  const width = Math.max(0, ...trimmed.map((row) => row.length));
+  const keep = [...Array(width).keys()].filter((c) => trimmed.some((row) => row[c]));
+  return trimmed.map((row) => keep.map((c) => row[c] ?? ""));
+}
+
+/** Reads delimited text as a rectangle of text: no row or column is special.
+ *  Commas, or tabs where the first line has tabs (a paste from a sheet). */
+export function gridFromText(text: string): Grid {
+  const s = text.replace(/^﻿/, "");
+  const firstLine = s.split(/\r?\n/, 1)[0];
+  const delimiter = firstLine.includes("\t") ? "\t" : ",";
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (quoted) {
+      if (ch === '"' && s[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"' && cell === "") quoted = true;
+    else if (ch === delimiter) {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && s[i + 1] === "\n") i++;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else cell += ch;
+  }
+  if (cell !== "" || row.length) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return tidy(rows);
+}
+
+/** The result of a query as a rectangle of text: the column names, then
+ *  one row per record. The networks read it like any other table. */
+export function gridFromRecords(columns: string[], records: Record<string, unknown>[] | unknown[][]): Grid {
+  const text = (v: unknown) => (v === null || v === undefined ? "" : v instanceof Date ? v.toISOString() : String(v));
+  const rows = records.map((rec) =>
+    Array.isArray(rec) ? rec.map(text) : columns.map((c) => text((rec as Record<string, unknown>)[c])),
+  );
+  return tidy([columns, ...rows]);
+}

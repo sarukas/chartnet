@@ -43,6 +43,13 @@ then decides the display:
 
 ![The test cases as rendered](tests/visual/out/contact.png)
 
+The networks exist twice, with one set of weights. **Python** (`python/`)
+is where they are designed, judged and tweaked. **TypeScript** (`web/`)
+runs the same weights in the browser: a page with a data field on top and
+the chart below it, drawn again on every change to the data, with the
+alternatives one click away. The weights are exported from Python, never
+typed a second time, and a test holds the two to the same answers.
+
 ## Terms
 
 - The **dimension** is the column that the measure is shown against: months,
@@ -70,7 +77,10 @@ then decides the display:
    `tests/visual/run.py` renders real CSV files, so the charts themselves
    can be looked at.
 4. **Tweak the weights by hand** and repeat from 3.
-5. **Port to Rust** once the Python version has settled.
+5. **Export, do not port, the weights.** The TypeScript version reads the
+   layers that Python built from a file, and a parity test compares the
+   two on every visual case. A tweak in Python reaches the browser by
+   running the export again.
 
 Judging has changed the networks fourteen times so far (the move of data
 preparation from code into the networks, described below, changed no
@@ -580,6 +590,32 @@ python3 python/pipeline.py data.csv --alts > alts.vl.json   # the chart next to 
 The table may be tall or wide, with or without a header, with its columns
 in any order.
 
+The same in the browser, as you type:
+
+```
+cd web
+npm install
+npm run dev            # the page, on localhost
+npm run build          # a static page in web/dist
+```
+
+The page has two parts. **Data**, on top, is a text field that folds away:
+paste comma separated text, or cells copied from a sheet. **Output**,
+below, scrolls: the recommended chart, and above it a `‹ ›` toggle that
+steps through the workable alternatives, each with the network's score
+(the arrow keys do the same). A choice of alternative is kept while the
+data changes, for as long as the network still calls it workable. A fold
+under the chart shows how the networks read the table.
+
+There is no button: the page is a function of the data. The hook
+`useRecommendation(grid)` in [`web/src/useRecommendation.ts`](web/src/useRecommendation.ts)
+takes a rectangle of text and returns the recommended chart and its
+alternatives as Vega-Lite specs. The text field is one source of such a
+rectangle (`gridFromText`); the result of a query is another
+(`gridFromRecords(columns, rows)`), which is how the field is meant to be
+replaced. Either way the networks get text: they do the typing of the
+columns themselves, so the types a database reports are not needed.
+
 ## Test
 
 ```
@@ -587,6 +623,8 @@ python3 python/type_net.py         # cells, columns, distinct counts, numbers, s
 python3 python/chart_net.py        # 91 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
+python3 python/export.py           # weights and expected answers for web/
+cd web && npm test                 # TypeScript against Python, on every visual case
 ```
 
 The visual suite has 46 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
@@ -646,13 +684,38 @@ chart network fires in at least one of them.
 | `profit_two_units_wide` | two profit columns, one below zero: no stacked columns or area |
 | `irregular_smooth_curve` | x is irregular and shuffled, but the measure follows it smoothly: still a line |
 
-## Port
+## The TypeScript version
 
-The next step is a port to TypeScript. `src/` still holds a Rust CLI of
-the **first** version of the chart network, which only chose `bar` or
-`line`. It builds and its tests pass, but it has none of the above.
-`python3 python/chart_net.py --dump` prints the inputs and probabilities of
-every judged table, as a parity fixture for a port.
+`web/` holds the networks a second time, for the browser:
+
+| File | What it is |
+| --- | --- |
+| `src/net/weights.json` | every layer, table and constant of both networks, written by `python/export.py` |
+| `src/net/typeNet.ts`, `src/net/chartNet.ts` | the forward passes: the same operations in the same order as the Python files, with no weight of their own |
+| `src/pipeline.ts` | the plumbing: text to a rectangle, tokens to a Vega-Lite spec, the specs of the alternatives |
+| `src/useRecommendation.ts` | the React hook: a rectangle of text in, charts out |
+| `src/App.tsx`, `src/Chart.tsx` | the page |
+| `test/parity.json` | what Python decides and draws for each of the 46 visual cases, written by `python/export.py` |
+| `test/parity.test.ts` | runs the TypeScript networks on the same 46 tables and compares |
+
+The parity test compares the orientation, the header, every role and
+slot, the 19 inputs and 47 probabilities of the chart network, the tokens,
+the complete spec, and the list, scores and specs of the alternatives. All
+46 agree. Numbers may differ in the last digits, since the two languages
+add in a different order; nothing else may differ.
+
+What the design sessions decide stays in Python: the rules, the layers,
+the judged cases. After a change there, `python3 python/export.py` and
+`npm test` carry it over and check it. The forward passes in TypeScript
+change only when an operation changes, not when a weight does.
+
+Both networks and all specs take a few milliseconds for a table of tens
+of rows, about 70 ms for 300 rows and about a second for 3,000, because
+the equality attention compares every row with every other.
+
+`src/` and `Cargo.toml` still hold a Rust CLI of the **first** version of
+the chart network, which only chose `bar` or `line`. It builds and its
+tests pass, but it has none of the above and is not kept up.
 
 ## Limits of this pass
 
@@ -678,7 +741,11 @@ Type detection:
 - **Equal means equal text.** `1` and `1.0` are two distinct values, and
   so are `North` and `north`.
 - **Distinct counting is quadratic in rows.** Columns are cut at 4,000
-  rows for the count.
+  rows for the count. In the browser the networks run on the page's own
+  thread, so a table of thousands of rows makes typing in the data field
+  lag by about a second per change; a worker would take that away.
+- **The data field reads commas, or tabs if the first line has one.**
+  Semicolons are not recognised as separators.
 
 Charts:
 
