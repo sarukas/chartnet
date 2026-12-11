@@ -20,9 +20,10 @@ The header decision is a soft mask on the first row. The orientation
 decision blends the readings of the table as it lies and turned.
 
 Every weight is set by hand, except the fingerprint tables, which are
-fixed random numbers. Code does three things that are not network: it
-turns characters into indices, it looks a cell up in the place table,
-and it measures how evenly the numeric values of a column are spaced.
+fixed random numbers. Code does two things that are not network: it
+turns characters into indices, and it looks a cell up in the place table.
+Number values, the spacing of a column and the smoothness of a measure
+come from a recurrent number reader and a neighbour attention.
 
 Run this file to judge the cell encoder and the column roles.
 """
@@ -259,24 +260,19 @@ def read_values(grid, cells):
 NEXT_SHARP = 1e5
 
 
-def roughness(x, y, weights):
-    """How far y jumps between neighbouring values of x.
+def layer_norm(v, w):
+    """Mean 0 and spread 1 over the rows that count."""
+    n = max(w.sum(), 1.0)
+    centred = v - (w @ v) / n
+    return centred / np.sqrt(max((w @ centred ** 2) / n, 1e-12))
 
-    Both columns are layer-normalised: mean 0, spread 1, so units do not
-    matter. Every row then attends to the row with the next larger x
-    (rows with a smaller or equal x are masked), and the jump is the
-    distance between its y and the y it attends to. The result is the
-    mean jump. A curve of 40 points gives about 0.1, 12 points on a
-    straight line 0.3, an unrelated cloud 1.1."""
-    x, y, w = x[:MAX_ROWS], y[:MAX_ROWS], weights[:MAX_ROWS]
-    n = w.sum()
-    if n < 3:
-        return 0.0
 
-    def norm(v):
-        centred = v - (w @ v) / n
-        return centred / np.sqrt(max((w @ centred ** 2) / n, 1e-12))
-    zx, zy = norm(x), norm(y)
+def next_neighbour(zx, w):
+    """Neighbour attention: every row attends to the row with the next
+    larger value. Rows with a smaller or equal value are masked, and so
+    are rows that do not count. Returns the attention and, per row,
+    whether there is a larger value at all. This puts the rows in order
+    without sorting them."""
     gap = zx[None, :] - zx[:, None]                     # how far row j lies to the right of row i
     valid = (gap > 1e-9) & (w[None, :] > 0.5)
     has_next = valid.any(axis=1)
@@ -284,10 +280,51 @@ def roughness(x, y, weights):
     score[~has_next] = 0.0
     score -= score.max(axis=1, keepdims=True)
     attention = np.exp(score)
-    attention /= attention.sum(axis=1, keepdims=True)
+    return attention / attention.sum(axis=1, keepdims=True), has_next
+
+
+def roughness(x, y, weights):
+    """How far y jumps between neighbouring values of x.
+
+    Both columns are layer-normalised, so units do not matter. Every row
+    attends to the row with the next larger x, and the jump is the
+    distance between its y and the y it attends to. The result is the
+    mean jump. A curve of 40 points gives about 0.1, 12 points on a
+    straight line 0.3, an unrelated cloud 1.1."""
+    x, y, w = x[:MAX_ROWS], y[:MAX_ROWS], weights[:MAX_ROWS]
+    if w.sum() < 3:
+        return 0.0
+    zx, zy = layer_norm(x, w), layer_norm(y, w)
+    attention, has_next = next_neighbour(zx, w)
     jump = np.abs(zy - attention @ zy)
     counted = w * has_next
     return float(counted @ jump / max(counted.sum(), 1.0))
+
+
+EVEN_K = 10.0     # a step that is 10% off the smallest step no longer counts as even
+
+
+def even_spacing(x, weights):
+    """How evenly the values of a column are spaced: 1 for 5, 10, 15, 20.
+
+    Every row attends to the row with the next larger value, and its step
+    is the distance to it. The steps are divided by the smallest step
+    (a min-pool over the column), and a step counts as even if that
+    ratio is 1: relu(1 - 10 |ratio - 1|). The result is the share of even
+    steps. A scale with a few values missing still scores high; a measure
+    scores near 0."""
+    x, w = x[:MAX_ROWS], weights[:MAX_ROWS]
+    if w.sum() < 2:
+        return 0.0
+    zx = layer_norm(x, w)
+    attention, has_next = next_neighbour(zx, w)
+    counted = w * has_next
+    if counted.sum() < 1:
+        return 0.0
+    step = attention @ zx - zx
+    smallest = step[counted > 0.5].min()
+    even = np.maximum(1 - EVEN_K * np.abs(step / smallest - 1), 0)
+    return float(counted @ even / counted.sum())
 
 
 # A cloud: the measure jumps between neighbours, and most values of x stand
@@ -409,20 +446,6 @@ R2.unit("detail", merge(r("growing"), r("too_many", -1), r("numbers", -1), r("da
 R2.freeze()
 ROLES = ["measure", "dimension", "date", "geo"]
 ROLE_W = read_out(R2, [{"number": G, "scale": -G}, {"text": G, "scale": G}, {"date": G}, {"geo": G}])
-
-
-def grid_of(texts):
-    """The one statistic that code computes: how evenly the distinct values
-    of a column are spaced when read as numbers. 1 for 5, 10, 15, 20."""
-    distinct = {t.strip() for t in texts if t.strip()}
-    numbers = set()
-    for v in distinct:
-        try:
-            numbers.add(float(v.replace(",", "")))
-        except ValueError:
-            return 0.0
-    gaps = np.diff(sorted(numbers))
-    return float(np.mean(np.isclose(gaps, gaps.min()))) if len(gaps) else 0.0
 
 
 def column_role(cells, fp, weights, grid):
@@ -550,10 +573,11 @@ def read(grid, cells, fp):
     rows_total = weights.sum()
     here = cells[:, :, 0] * weights[:, None]
 
+    values = read_values(grid, cells)
+    is_number = cells[:, :, CELL_OUT.index("number")]
     p_roles, acts, rows, distinct, ordered, negative = [], [], [], [], [], []
     for c in range(n):
-        texts = [row[c] for row in grid]
-        grid_stat = p_header[0] * grid_of(texts[1:]) + (1 - p_header[0]) * grid_of(texts)
+        grid_stat = even_spacing(values[:, c], weights * is_number[:, c])
         p, a, r_, d, o, neg = column_role(cells[:, c], fp[:, c], weights, grid_stat)
         p_roles.append(p), acts.append(a), rows.append(r_), distinct.append(d), ordered.append(o), negative.append(neg)
     rows, distinct, ordered = np.array(rows), np.array(distinct), np.array(ordered)
@@ -586,8 +610,6 @@ def read(grid, cells, fp):
     key_repeats = key_w.sum() - count_distinct(key_fp, key_w)
 
     # Smoothness of the first measure along the dimension.
-    values = read_values(grid, cells)
-    is_number = cells[:, :, CELL_OUT.index("number")]
     first = attend(measure_w - POSITION * np.arange(n) / max(n, 1), 0.5)
     both = weights * (is_number @ dim[:n]) * (is_number @ first[:n])
     rough = roughness(values @ dim[:n], values @ first[:n], both)
@@ -685,7 +707,8 @@ def main():
     wrong = 0
     for desc, texts, label in JUDGED_COLUMNS:
         cells, fp = encode([[t] for t in texts])
-        p = column_role(cells[:, 0], fp[:, 0], np.ones(len(texts)), grid_of(texts))[0]
+        spacing = even_spacing(read_values([[t] for t in texts], cells)[:, 0], cells[:, 0, CELL_OUT.index("number")])
+        p = column_role(cells[:, 0], fp[:, 0], np.ones(len(texts)), spacing)[0]
         got = ROLES[int(p.argmax())]
         wrong += got != label
         print(f"{desc:36s} {got:10s} {p.max():.2f}" + ("" if got == label else f"  <-- MISMATCH, judged {label}"))

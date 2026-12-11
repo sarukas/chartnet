@@ -172,7 +172,8 @@ fraction <- fraction + digit * worth
 
 Any other character leaves the state alone, so the comma in `1,204` is
 skipped. The sign and the decision "this is a number" come from the cell
-encoder. The values are used for one thing only: the smoothness test below.
+encoder. The values are used for two things: how evenly a column is
+spaced, and the smoothness test below.
 
 ### Orientation head: tall or wide
 
@@ -219,8 +220,13 @@ character.
 ### Column role head: measure, dimension, date or geo
 
 Inputs per column: the cell vectors, mean-pooled, the distinct count from
-the attention layer, and how evenly the values are spaced if read as
-numbers.
+the attention layer, and how evenly the values are spaced.
+
+The spacing comes from the number reader and the neighbour attention
+described below: every row attends to the row with the next larger value,
+its step is the distance to it, the steps are divided by the smallest step
+in the column (a min-pool), and the result is the share of steps whose
+ratio is 1. A scale with a few values missing still scores high.
 
 | Role | Rule |
 | --- | --- |
@@ -481,10 +487,6 @@ Before and inside the networks:
   embedding tables.
 - **Place lookup.** Whether a cell is in the place table. As filters this
   would be some 500 whole-cell patterns.
-- **Even spacing.** How evenly the numeric values of a column are spaced.
-  It only matters for telling a numeric dimension from a measure. It
-  could now move into the network: the number reader gives the values and
-  the neighbour attention the order.
 
 After the networks have decided ([`python/pipeline.py`](python/pipeline.py)):
 
@@ -496,7 +498,8 @@ After the networks have decided ([`python/pipeline.py`](python/pipeline.py)):
 
 What used to be code and is now network: finding month and quarter words,
 counting distinct values and distinct keys, removing the header, turning
-the table, and reading the value of a number. The relations between columns, the slots, the panels
+the table, reading the value of a number, and judging how evenly a column
+is spaced. No statistic of the data is computed by code any more. The relations between columns, the slots, the panels
 and the sort order were network from the start.
 
 ## Use
