@@ -100,11 +100,10 @@ def recommend(grid):
     p_orientation, readings = type_net.forward(grid)
     per_reading = [chart_net.forward(rd["inputs"]) for rd in readings]
     probs = p_orientation[0] * per_reading[0] + p_orientation[1] * per_reading[1]
-    mark, channel, dtype, aggregate, color, facet1, facet2, sort, *_ = chart_net.decode(probs)
+    mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, *_ = chart_net.decode(probs)
     # The score of each alternative is the probability of yes in its head.
     names3 = [f"{head}={token}" for head, tokens in chart_net.HEADS for token in tokens]
-    alt_scores = {a: float(probs[names3.index(f"alt.{a}=yes")]) for a in chart_net.ALTERNATIVES
-                  if a in NEAREST}      # area, heatmap, scatter and bubble are scored but not drawn yet
+    alt_scores = {a: float(probs[names3.index(f"alt.{a}=yes")]) for a in chart_net.ALTERNATIVES}
 
     # From here on, plumbing: make the table the networks decided on, so
     # that the spec writer has concrete rows and columns to take data from.
@@ -128,7 +127,8 @@ def recommend(grid):
                 measures=[c for c in range(n) if rd["measure_w"][c] > 0.5],
                 inputs=rd["inputs"], probs=probs,
                 mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color,
-                facet1=facet1, facet2=facet2, sort=sort, alt_scores=alt_scores)
+                facet1=facet1, facet2=facet2, sort=sort, size=size, alt_scores=alt_scores,
+                rough=rd["rough"])
 
 
 ROW_SORT = {"op": "mean", "order": "descending"}     # panels down the page: largest first
@@ -144,6 +144,14 @@ def fragment(r):
     m = {"aggregate": r["aggregate"]} if r["aggregate"] != "none" else {}
     if r["mark"] == "text":
         return {"mark": "text", "encoding": {"text": {"type": "quantitative", **m}}}
+    if r["channel"] == "detail":                 # names label the points; two measures are the axes
+        enc = {"x": {"type": "quantitative", **m}, "y": {"type": "quantitative", **m},
+               "detail": {"type": "nominal"}}
+        if r["size"] == "measure":
+            enc["size"] = {"type": "quantitative", **m}
+        if r["color"] == "series":
+            enc["color"] = {"type": "nominal"}
+        return {"mark": "point", "encoding": enc}
     dim = {"type": r["type"]}
     if r["mark"] == "bar":
         dim["sort"] = {"none": None, "ascending": "ascending", "-measure": "-x"}[r["sort"]]
@@ -157,6 +165,8 @@ def fragment(r):
         enc["color"] = {"field": "key", "type": "nominal"}
     if m:
         enc["x" if r["channel"] == "y" else "y"] = m
+    if r["size"] == "measure":
+        enc["size"] = {"type": "quantitative", **{k: v for k, v in m.items() if k == "aggregate"}}
     if r["facet1"] in ("row", "nested row"):
         enc["row"] = {"type": "nominal", "sort": dict(ROW_SORT)}
     elif r["facet1"] == "column":
@@ -181,6 +191,10 @@ def full_spec(r):
     names, di = r["names"], r["di"]
     schema = {"$schema": "https://vega.github.io/schema/vega-lite/v5.json"}
     first = r["measures"][0]
+    if r["mark"] == "point" and r["channel"] == "detail":
+        return {**schema, **scatter_spec(r, *r["measures"][:3 if r["size"] == "measure" else 2], label=di)}
+    if r["mark"] == "point" and r["size"] == "measure":
+        return {**schema, **scatter_spec(r, di, *r["measures"][:2])}
     spec = fragment(r)
 
     if r["mark"] == "text":
@@ -259,6 +273,42 @@ def full_spec(r):
     return {**schema, "data": {"values": values}, **spec}
 
 
+def scatter_spec(r, xi, yi, zi=None, label=None):
+    """Points on two numeric columns, a third as size, a label column as detail."""
+    names = r["names"]
+    cols = {"x": xi, "y": yi}
+    if zi is not None:
+        cols["size"] = zi
+    extra = {}
+    if label is not None:
+        extra["label"] = ("detail", label)
+    if r["color"] == "series":
+        extra["series"] = ("color", r["si"])
+    for token, index, field in ((r["facet1"], r["f1"], "facet1"), (r["facet2"], r["f2"], "facet2")):
+        if token != "none":
+            extra[field] = ("row" if "row" in token else "column", index)
+    values = []
+    for row in r["grid"]:
+        v = {field: parse_number(row[i]) for field, i in cols.items()}
+        v.update({field: row[i] for field, (_, i) in extra.items()})
+        if all(x is not None and x != "" for x in v.values()):
+            values.append(v)
+    agg = {"aggregate": r["aggregate"]} if r["aggregate"] != "none" else {}
+    enc = {field: {"field": field, "type": "quantitative", "title": names[i], **agg} for field, i in cols.items()}
+    for axis in ("x", "y"):
+        enc[axis]["scale"] = {"zero": False}
+    for field, (channel, i) in extra.items():
+        enc[channel] = {"field": field, "type": "nominal", "title": names[i]}
+        if channel == "row":
+            enc[channel]["sort"] = {**ROW_SORT, "field": "y"}
+    if label is not None:
+        enc["tooltip"] = [{"field": "label", "title": names[label]},
+                          *({"field": f, "title": names[i], **agg} for f, i in cols.items())]
+    faceted = "row" in enc or "column" in enc
+    return {"data": {"values": values}, "mark": {"type": "point", "filled": True, "opacity": 0.7},
+            "encoding": enc, "width": 180 if faceted else 300, "height": 120 if faceted else 220}
+
+
 TABLE_ROWS = 15
 
 
@@ -286,6 +336,8 @@ def alternative_spec(r, name):
     thing changed, so that it shows the same columns in the same slots."""
     if name == "table":
         return table_spec(r)
+    if name in ("scatter", "bubble"):            # the measures against each other; the dimension labels the points
+        return scatter_spec(r, *r["measures"][:3 if name == "bubble" else 2], label=r["di"])
     spec = {k: v for k, v in full_spec(r).items() if k != "$schema"}
     enc = spec["encoding"]
     faceted = "row" in enc or "column" in enc
@@ -297,6 +349,24 @@ def alternative_spec(r, name):
         if r["type"] == "temporal":
             enc["x"]["timeUnit"] = "yearmonthdate"
         spec["width"] = {"step": 8 if faceted else 14}
+    elif name == "area":                         # the lines as stacked bands
+        spec["mark"] = "area"
+    elif name == "heatmap":                      # colour moves to the other axis, the measure becomes the colour
+        d = r["channel"]
+        m = "x" if d == "y" else "y"
+        measure, colour = enc.pop(m), enc.pop("color")
+        enc[m] = {"field": colour["field"], "type": "nominal", "title": colour.get("title"), "sort": None}
+        enc["color"] = {**measure, "type": "quantitative"}
+        if isinstance(spec.get("title"), dict):                  # the measure's name had moved to the title
+            enc["color"]["title"] = spec.pop("title")["text"]
+        if d == "x":
+            enc["x"].update(type="ordinal", sort="ascending")
+            if r["type"] == "temporal":
+                enc["x"]["timeUnit"] = "yearmonthdate"
+        elif enc["y"].get("sort") == "-x":
+            enc["y"]["sort"] = {"field": "value", "op": "sum", "order": "descending"}
+        spec["mark"] = "rect"
+        spec["width"], spec["height"] = {"step": 16}, {"step": 18}
     elif name == "pie":                          # the bars as slices, the names as colours
         dim = enc.pop("y")
         measure = enc.pop("x")
@@ -313,7 +383,7 @@ def alternative_spec(r, name):
     return spec
 
 
-NEAREST = ["dots", "columns", "pie", "table"]   # how little each changes; breaks ties between equal scores
+NEAREST = ["dots", "columns", "area", "pie", "heatmap", "scatter", "bubble", "table"]   # how little each changes; breaks ties between equal scores
 
 
 def ranked_alternatives(r):
@@ -335,7 +405,7 @@ def alternatives_sheet(r):
     panels = [panel(full_spec(r), f"recommended: {r['mark']}", "black")]
     panels += [panel(spec, f"{name}  {p:.0%}", "#555") for name, p, spec in alternatives(r)]
     return {"$schema": "https://vega.github.io/schema/vega-lite/v5.json", "hconcat": panels, "spacing": 40,
-            "resolve": {"scale": {"color": "independent"}}}
+            "resolve": {"scale": {"color": "independent", "size": "independent"}}}
 
 
 def report(r):

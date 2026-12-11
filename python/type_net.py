@@ -42,7 +42,7 @@ G = 6.0   # output gain, as in chart_net
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
 DIGIT_NAMES = {"0": "zero", "1": "one", "2": "two", "3": "three", "4": "four", "9": "nine"}
 CHANNELS = ["digit", "letter", "dash", "slash", "dot", "colon", "comma", "space", "other", "plus",
-            *DIGIT_NAMES.values(), *LETTERS]
+            *DIGIT_NAMES.values(), *LETTERS, "value"]     # value: what a digit is worth, 0 to 9
 CH = {c: i for i, c in enumerate(CHANNELS)}
 SIGNS = {"-": "dash", "/": "slash", ".": "dot", ":": "colon", ",": "comma", " ": "space", "+": "plus"}
 CHAR_EMB = np.zeros((128, len(CHANNELS)))
@@ -52,6 +52,8 @@ for code in range(1, 128):
     CHAR_EMB[code, CH[cls]] = 1
     if ch in DIGIT_NAMES:
         CHAR_EMB[code, CH[DIGIT_NAMES[ch]]] = 1
+    if ch.isdigit():
+        CHAR_EMB[code, CH["value"]] = int(ch)
     if ch.lower() in LETTERS:
         CHAR_EMB[code, CH[ch.lower()]] = 1
 CHAR_EMB[0, CH["letter"]] = 1
@@ -221,6 +223,83 @@ def count_distinct(fp, weights):
     match = np.maximum(1 - (sq[:, None] + sq[None, :] - 2 * fp @ fp.T), 0)
     seen_before = np.tril(match, -1) @ weights
     return float(weights @ np.maximum(1 - seen_before, 0))
+
+
+# ---- number reader and smoothness -----------------------------------------
+def read_number(text):
+    """Reads the value of a number with a gated recurrent cell, one
+    character at a time. Its state is the whole part, the fraction, the
+    worth of the next fraction digit, and whether the point has passed:
+
+        whole    <- whole * 10 + digit      while the point has not passed
+        worth    <- worth / 10              for each digit after the point
+        fraction <- fraction + digit * worth
+
+    Anything that is not a digit or a point leaves the state alone, so the
+    comma in 1,204 is skipped. The sign comes from the cell encoder."""
+    whole = fraction = after = 0.0
+    worth = 1.0
+    for ch in text.strip():
+        e = CHAR_EMB[ord(ch) if ord(ch) < 128 else 0]
+        value, digit, dot = e[CH["value"]], e[CH["digit"]], e[CH["dot"]]
+        whole = whole * (1 + 9 * digit * (1 - after)) + value * (1 - after)
+        worth = worth * (1 - 0.9 * digit * after)
+        fraction = fraction + value * after * worth
+        after = max(after, dot)
+    return whole + fraction
+
+
+def read_values(grid, cells):
+    """The value of every cell: zero unless the cell encoder calls it a
+    number, negative if it found a leading minus."""
+    v = np.array([[read_number(t) for t in row] for row in grid])
+    return v * cells[:, :, CELL_OUT.index("number")] * (1 - 2 * cells[:, :, CELL_OUT.index("negative")])
+
+
+NEXT_SHARP = 1e5
+
+
+def roughness(x, y, weights):
+    """How far y jumps between neighbouring values of x.
+
+    Both columns are layer-normalised: mean 0, spread 1, so units do not
+    matter. Every row then attends to the row with the next larger x
+    (rows with a smaller or equal x are masked), and the jump is the
+    distance between its y and the y it attends to. The result is the
+    mean jump. A curve of 40 points gives about 0.1, 12 points on a
+    straight line 0.3, an unrelated cloud 1.1."""
+    x, y, w = x[:MAX_ROWS], y[:MAX_ROWS], weights[:MAX_ROWS]
+    n = w.sum()
+    if n < 3:
+        return 0.0
+
+    def norm(v):
+        centred = v - (w @ v) / n
+        return centred / np.sqrt(max((w @ centred ** 2) / n, 1e-12))
+    zx, zy = norm(x), norm(y)
+    gap = zx[None, :] - zx[:, None]                     # how far row j lies to the right of row i
+    valid = (gap > 1e-9) & (w[None, :] > 0.5)
+    has_next = valid.any(axis=1)
+    score = np.where(valid, -NEXT_SHARP * gap, -np.inf)
+    score[~has_next] = 0.0
+    score -= score.max(axis=1, keepdims=True)
+    attention = np.exp(score)
+    attention /= attention.sum(axis=1, keepdims=True)
+    jump = np.abs(zy - attention @ zy)
+    counted = w * has_next
+    return float(counted @ jump / max(counted.sum(), 1.0))
+
+
+# A cloud: the measure jumps between neighbours, and most values of x stand
+# once. Where the values of x repeat a lot, the means may still form a curve.
+ROUGH_AT = 0.38
+CLOUD1 = Layer(["rough", "repeats", "rows"])
+CLOUD1.ramp("rough", {"rough": 1}, ROUGH_AT, 8.0)     # 0.32 is still a curve, 0.44 a cloud
+CLOUD1.at_least("repeats", {"repeats": 1, "rows": -0.2}, 1)      # more than a fifth of the rows repeat an x
+CLOUD1.freeze()
+CLOUD2 = Layer(CLOUD1.names)
+CLOUD2.unit("cloud", merge(r("rough"), r("repeats", -1)))
+CLOUD2.freeze()
 
 
 # ---- orientation head ---------------------------------------------------
@@ -506,6 +585,14 @@ def read(grid, cells, fp):
     key_w = KEY(np.stack([present(a) for a in (dim, colour, facet1, facet2)], axis=1))[:, 0]
     key_repeats = key_w.sum() - count_distinct(key_fp, key_w)
 
+    # Smoothness of the first measure along the dimension.
+    values = read_values(grid, cells)
+    is_number = cells[:, :, CELL_OUT.index("number")]
+    first = attend(measure_w - POSITION * np.arange(n) / max(n, 1), 0.5)
+    both = weights * (is_number @ dim[:n]) * (is_number @ first[:n])
+    rough = roughness(values @ dim[:n], values @ first[:n], both)
+    cloud = CLOUD2(CLOUD1(np.array([rough, dim[:n] @ (rows - distinct), dim[:n] @ rows])))[0]
+
     x = np.array([
         dim[:n] @ get("date"), dim[:n] @ get("number"), dim[:n] @ (get("text") + get("geo")),
         dim[:n] @ distinct + dim[n],                       # no dimension: one group
@@ -515,8 +602,9 @@ def read(grid, cells, fp):
         1 - facet1[n], facet1[:n] @ distinct, facet1[:n] @ rel["parent"], 1 - facet2[n],
         dim[:n] @ ordered,
         measure_w @ np.array(negative),                    # share of negative cells, over the measures
+        cloud,
     ])
-    return dict(p_header=p_header, p_roles=p_roles, measure_w=measure_w, inputs=x, rows=rows_total,
+    return dict(p_header=p_header, p_roles=p_roles, measure_w=measure_w, inputs=x, rows=rows_total, rough=rough,
                 acts=acts, **att)
 
 

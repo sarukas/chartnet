@@ -62,10 +62,11 @@ INPUTS = [
     "facet2",           # a second facet column was found
     "ordered_labels",   # share of dimension labels with a digit or a month in them
     "negative",         # share of measure cells below zero
+    "cloud",            # the first measure jumps between neighbouring values of the dimension, one row per value
 ]
 TOLERANCE = 0.005   # 1 repeat per 200 rows is not yet "values repeat"
 
-# Layer 1 (16 -> 47, ReLU): ramps and flags. A ramp is a pair of units,
+# Layer 1 (17 -> 50, ReLU): ramps and flags. A ramp is a pair of units,
 # relu(z + .5) and relu(z - .5), whose difference clamps z + .5 to [0, 1].
 L1 = Layer(INPUTS)
 L1.at_least("enough_dates", {"distinct": 1}, 4)             # dates read as a series from 4 points
@@ -84,6 +85,7 @@ L1.unit("has_series", {"series": 1})
 L1.unit("facet1", {"facet1": 1})
 L1.unit("facet1_nested", {"facet1_nested": 1})
 L1.unit("facet2", {"facet2": 1})
+L1.unit("cloud", {"cloud": 1})
 L1.at_least("facet1_over_columns", {"facet1_distinct": 1}, 5)   # more than 4 panels do not fit side by side
 L1.ramp("ordered_labels", {"ordered_labels": 1}, 0.5, 20.0)     # 18-24, 65+, Jan, Feb: the file knows the order
 # Conditions for the alternatives. These are slow ramps, so that the score
@@ -94,6 +96,7 @@ L1.ramp("many_marks", {"rows": 1, "key_repeats": -1}, 165, 1 / 270)   # a table:
 L1.at_least("over4_series", {"series_distinct": 1}, 5)      # stacked columns: at most 4 parts
 L1.at_least("over4_measures", {"measures": 1}, 5)
 L1.ramp("negative", {"negative": 1}, 0.02, 25.0)            # any real share of values below zero
+L1.at_least("cloud_points", {"distinct": 1}, 12)            # a scatter needs 12 points; a step, not a slope
 L1.at_least("over2_measures", {"measures": 1}, 3)           # a scatter needs exactly 2 measures, bubbles 3
 L1.at_least("over3_measures", {"measures": 1}, 4)
 L1.ramp("enough_points", {"distinct": 1}, 4.5, 0.5)         # a cloud: weak at 5 points, full from 6
@@ -104,7 +107,17 @@ L1.freeze()
 # (1 - r) costs nothing in the bias: it cancels one of the -1.
 L2 = Layer(L1.names)
 L2.unit("time", merge(r("enough_dates"), {"temporal": 1}), -1)      # line over time
-L2.unit("curve", merge(r("enough_numbers"), {"numeric": 1}), -1)
+L2.unit("curve", merge(r("enough_numbers"), {"numeric": 1, "cloud": -1}), -1)   # a smooth function of a number
+# A scatter comes in two forms. Over a number, where the measure does not follow a curve:
+L2.unit("scatter_n", merge(r("cloud_points"), {"numeric": 1, "cloud": 1}), -2)
+# and over 12 or more names that stand once each, with 2 or 3 measures to set against each other:
+L2.unit("scatter_c", merge(r("cloud_points"), {"categorical": 1}, r("several_measures"),
+                           r("repeats", -1), r("over3_measures", -1)), -2)
+# a further measure becomes the size: the second over a number, the third over names
+L2.unit("size_n", merge(r("cloud_points"), {"numeric": 1, "cloud": 1}, r("several_measures"),
+                        r("over2_measures", -1)), -3)
+L2.unit("size_c", merge(r("cloud_points"), {"categorical": 1}, r("over2_measures"),
+                        r("repeats", -1), r("over3_measures", -1)), -2)
 L2.unit("temporal", {"temporal": 1})
 L2.unit("numeric", {"numeric": 1})
 L2.unit("categorical", {"categorical": 1})
@@ -126,7 +139,7 @@ L2.unit("several", r("several"))
 L2.unit("many_marks", r("many_marks"))
 COLUMNS_OK = merge(r("many_points", -1), r("over4_series", -1), r("over4_measures", -1))
 L2.unit("columns_time", merge(r("enough_dates"), {"temporal": 1}, COLUMNS_OK), -1)   # a line over few enough points
-L2.unit("columns_curve", merge(r("enough_numbers"), {"numeric": 1}, COLUMNS_OK), -1)
+L2.unit("columns_curve", merge(r("enough_numbers"), {"numeric": 1, "cloud": -1}, COLUMNS_OK), -1)
 # a pie: 2 to 6 names, parts that are not split again, not averaged, not below zero
 L2.unit("pie", merge({"categorical": 1}, r("several"), r("many_slices", -1), r("several_series", -1),
                      r("several_measures", -1), r("key_repeats", -1), r("negative", -1)), -1)
@@ -137,24 +150,25 @@ BY_SERIES = merge({"has_series": 1}, r("several_series"), r("many_series", -1)) 
 BY_MEASURES = merge(r("several_measures"), r("many_measures", -1))                   # 1 term
 L2.unit("area_time_series", merge(r("enough_dates"), {"temporal": 1}, BY_SERIES, PARTS), -3)
 L2.unit("area_time_wide", merge(r("enough_dates"), {"temporal": 1}, BY_MEASURES, PARTS), -2)
-L2.unit("area_curve_series", merge(r("enough_numbers"), {"numeric": 1}, BY_SERIES, PARTS), -3)
-L2.unit("area_curve_wide", merge(r("enough_numbers"), {"numeric": 1}, BY_MEASURES, PARTS), -2)
+L2.unit("area_curve_series", merge(r("enough_numbers"), {"numeric": 1, "cloud": -1}, BY_SERIES, PARTS), -3)
+L2.unit("area_curve_wide", merge(r("enough_numbers"), {"numeric": 1, "cloud": -1}, BY_MEASURES, PARTS), -2)
 # two measures against each other, one point per value of the dimension; a third gives the size
 L2.unit("scatter", merge(r("several_measures"), r("over2_measures", -1), r("enough_points")), -1)
 L2.unit("bubble", merge(r("over2_measures"), r("over3_measures", -1), r("enough_points"), r("negative", -1)), -1)
 L2.freeze()
 
-# Layer 3 (26 -> 39, linear): logits of the sixteen heads.
+# Layer 3 (30 -> 43, linear): logits of the seventeen heads.
 G = 6.0   # a fully-on gate gives a logit margin of 6: about 99.8% for two tokens
 HEADS = [
-    ("mark", ["bar", "line", "text"]),
-    ("dimension.channel", ["y", "x"]),
+    ("mark", ["bar", "line", "text", "point"]),
+    ("dimension.channel", ["y", "x", "detail"]),
     ("dimension.type", ["nominal", "ordinal", "temporal", "quantitative"]),
     ("measure.aggregate", ["none", "mean"]),
     ("color", ["none", "series", "measures"]),
     ("facet1", ["none", "row", "nested row", "column"]),
     ("facet2", ["none", "column"]),
     ("sort", ["none", "ascending", "-measure"]),
+    ("size", ["none", "measure"]),
     # Alternatives. Each is a head of its own, since several can hold at once;
     # the probability of yes is the score of the alternative.
     ("alt.table", ["no", "yes"]),
@@ -169,21 +183,25 @@ HEADS = [
 ALTERNATIVES = ["table", "columns", "dots", "pie", "area", "heatmap", "scatter", "bubble"]
 LINE = {"time": G, "curve": G}
 NO_LINE = {"time": -G, "curve": -G}
+POINT = {"scatter_n": G, "scatter_c": G}
+NO_POINT = {"scatter_n": -G, "scatter_c": -G}
 ROWS3 = [
-    (NO_LINE, G / 2),                                   # mark = bar
+    (merge(NO_LINE, NO_POINT), G / 2),                  # mark = bar
     (LINE, -G / 2),                                     # mark = line
     ({"lone": 2 * G}, -G / 2),                          # mark = text
-    (NO_LINE, G / 2),                                   # dimension.channel = y    horizontal bars
-    (LINE, -G / 2),                                     # dimension.channel = x    a line runs along x
+    (POINT, -G / 2),                                    # mark = point
+    (merge(NO_LINE, NO_POINT), G / 2),                  # dimension.channel = y    horizontal bars
+    (merge(LINE, {"scatter_n": G}), -G / 2),            # dimension.channel = x    a line runs along x, and so does a cloud over a number
+    ({"scatter_c": G}, -G / 2),                         # dimension.channel = detail   names label the points; two measures take x and y
     ({"categorical": G}, 0),                            # dimension.type = nominal
-    (merge(NO_LINE, {"temporal": G, "numeric": G}), 0), # dimension.type = ordinal: dates or numbers, but no line
+    (merge(NO_LINE, {"temporal": G, "numeric": G, "scatter_n": -G}), 0), # dimension.type = ordinal: dates or numbers, but no line
     ({"time": G}, 0),                                   # dimension.type = temporal
-    ({"curve": G}, 0),                                  # dimension.type = quantitative
+    ({"curve": G, "scatter_n": G}, 0),                  # dimension.type = quantitative
     ({"one_per_mark": G, "lone_repeats": -2 * G}, -G / 2),   # measure.aggregate = none
     ({"one_per_mark": -G, "lone_repeats": 2 * G}, G / 2),    # measure.aggregate = mean
     ({}, G / 2),                                        # color = none
     ({"series": 2 * G, "lone": -2 * G}, -G / 2),        # color = series    beats measures when both hold
-    ({"wide": G, "lone": -2 * G}, 0),                   # color = measures  text has no colour
+    ({"wide": G, "lone": -2 * G, "scatter_c": -1.5 * G, "size_n": -1.5 * G}, 0),   # color = measures  not where the measures are axes or size
     ({"lone": 2 * G}, G / 2),                           # facet1 = none     text has no panels
     ({"facet1": G}, 0),                                 # facet1 = row      down the page
     ({"facet1_nested": 2 * G}, 0),                      # facet1 = nested row
@@ -193,30 +211,33 @@ ROWS3 = [
     ({}, G / 2),                                        # sort = none       the order of the file
     ({"numeric": G}, 0),                                # sort = ascending  a scale
     ({"by_value": G}, 0),                               # sort = -measure   largest first
+    ({}, G / 2),                                        # size = none
+    ({"size_n": 2 * G, "size_c": 2 * G}, -G / 2),       # size = measure
     ({}, 0),                                            # alt.table = no
     ({"several": 2 * G, "many_marks": -G / 2}, -G),     # alt.table = yes   always, less so for long tables
     ({}, 0),                                            # alt.columns = no
     ({"columns_time": 2 * G, "columns_curve": 2 * G}, -G),   # alt.columns = yes
     ({}, 0),                                            # alt.dots = no
-    ({"several": 2 * G}, -G),                           # alt.dots = yes    whenever there is something to split by
+    ({"several": 2 * G, "scatter_n": -2 * G, "scatter_c": -2 * G}, -G),   # alt.dots = yes    unless the chart is dots already
     ({}, 0),                                            # alt.pie = no
     ({"pie": 2 * G}, -G),                               # alt.pie = yes
     ({}, 0),                                            # alt.area = no
     ({"area_time_series": 2 * G, "area_time_wide": 2 * G,
       "area_curve_series": 2 * G, "area_curve_wide": 2 * G}, -G),   # alt.area = yes
     ({}, 0),                                            # alt.heatmap = no
-    ({"series": 2 * G, "wide": 2 * G, "lone": -4 * G}, -G),   # alt.heatmap = yes   wherever there is colour
+    ({"series": 2 * G, "wide": 2 * G, "lone": -4 * G, "scatter_n": -4 * G, "scatter_c": -4 * G,
+      "facet1_nested": -4 * G}, -G),                    # alt.heatmap = yes   colour on bars or lines; not in a hierarchy, where the colour is a parent and the grid would be empty
     ({}, 0),                                            # alt.scatter = no
-    ({"scatter": 2 * G}, -G),                           # alt.scatter = yes
+    ({"scatter": 2 * G, "scatter_c": -2 * G}, -G),      # alt.scatter = yes   unless it is the chart
     ({}, 0),                                            # alt.bubble = no
-    ({"bubble": 2 * G}, -G),                            # alt.bubble = yes
+    ({"bubble": 2 * G, "size_c": -2 * G}, -G),          # alt.bubble = yes
 ]
 W3 = read_out(L2, [w for w, _ in ROWS3])
 B3 = np.array([b for _, b in ROWS3])
 
 
 def forward(x):
-    """Returns the 39 probabilities: a softmax within each head."""
+    """Returns the 43 probabilities: a softmax within each head."""
     z = W3 @ L2(L1(x)) + B3
     out, i = [], 0
     for _, tokens in HEADS:
@@ -237,7 +258,7 @@ def decode(p):
 
 
 def features(kind, distinct, rows, series=0, keys=None, measures=1,
-             facet1=0, nested=False, facet2=0, ordered=False, negative=False):
+             facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False):
     """Inputs for a table described by counts, for the judging harness.
     series, facet1, facet2: distinct values of that column, 0 if there is none.
     keys: distinct (dimension, colour, facets) keys; the dimension's own if not given."""
@@ -246,17 +267,24 @@ def features(kind, distinct, rows, series=0, keys=None, measures=1,
         kind == "temporal", kind == "numeric", kind == "categorical",
         distinct, rows - distinct, rows,
         series > 0, series, rows - keys, measures,
-        facet1 > 0, facet1, nested, facet2 > 0, ordered, negative,
+        facet1 > 0, facet1, nested, facet2 > 0, ordered, negative, cloud,
     ], dtype=float)
 
 
 def reference(kind, distinct, rows, series=0, keys=None, measures=1,
-              facet1=0, nested=False, facet2=0, ordered=False, negative=False):
+              facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False):
     """The crisp rule the network was compiled from."""
     keys = distinct if keys is None else keys
-    line = (kind == "temporal" and distinct >= 4) or (kind == "numeric" and distinct >= 12)
+    line = (kind == "temporal" and distinct >= 4) or (kind == "numeric" and distinct >= 12 and not cloud)
+    once = (rows - distinct) - TOLERANCE * rows <= 0.5
+    scatter_n = kind == "numeric" and distinct >= 12 and cloud
+    scatter_c = kind == "categorical" and distinct >= 12 and once and 2 <= measures <= 3
+    scatter = scatter_n or scatter_c
+    size = (scatter_n and measures == 2) or (scatter_c and measures == 3)
     if kind == "categorical":
         dtype = "nominal"
+    elif scatter_n:
+        dtype = "quantitative"
     elif not line:
         dtype = "ordinal"
     else:
@@ -268,7 +296,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
     elif 2 <= series <= 10:
         color = "series"
     else:
-        color = "measures" if 2 <= measures <= 10 else "none"
+        color = "measures" if 2 <= measures <= 10 and not scatter_c and not size else "none"
     if lone or not facet1:
         f1 = "none"
     elif nested:
@@ -277,25 +305,26 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
         f1 = "column" if kind == "categorical" and facet1 <= 4 and not facet2 else "row"
     f2 = "column" if facet2 and not lone else "none"
     sort = "ascending" if kind == "numeric" else "-measure" if kind == "categorical" and not ordered else "none"
-    return ("text" if lone else "line" if line else "bar", "x" if line else "y", dtype,
-            "none" if one_per_mark else "mean", color, f1, f2, sort,
+    return ("text" if lone else "point" if scatter else "line" if line else "bar",
+            "detail" if scatter_c else "x" if line or scatter_n else "y", dtype,
+            "none" if one_per_mark else "mean", color, f1, f2, sort, "measure" if size else "none",
             *("yes" if ok else "no" for ok in (
                 not lone,                                                          # table
                 line and distinct <= 24 and series <= 4 and measures <= 4,         # columns
-                not lone,                                                          # dots
+                not lone and not scatter,                                          # dots
                 kind == "categorical" and 2 <= distinct <= 6 and series < 2 and measures < 2
                 and one_per_mark and not negative,                                 # pie
                 line and color != "none" and one_per_mark and not negative,        # area
-                color != "none",                                                   # heatmap
-                measures == 2 and distinct >= 5,                                   # scatter
-                measures == 3 and distinct >= 5 and not negative)))                # bubble
+                color != "none" and not scatter and not (facet1 and nested),       # heatmap
+                measures == 2 and distinct >= 5 and not scatter_c,                 # scatter
+                measures == 3 and distinct >= 5 and not negative and not scatter_c)))   # bubble
 
 
 # Cases labelled by judgement, not by the rule:
 # (description, kind, distinct, rows, mark, dimension.type, measure.aggregate[, color, extra inputs[, more]])
 # The channel is not labelled separately: bars are horizontal, lines run along x.
 # `more` labels the facet and sort heads where the case is about them.
-B, L, T = "bar", "line", "text"
+B, L, T, P = "bar", "line", "text", "point"
 JUDGED = [
     ("revenue by region",                 "categorical",   5,    5, B, "nominal", "none"),
     ("headcount by department",           "categorical",  12,   12, B, "nominal", "none"),
@@ -396,10 +425,26 @@ JUDGED = [
      dict(series=3, keys=72), {"alt.area": "no", "alt.heatmap": "yes"}),
     ("5 regions x 3 products, grid",      "categorical", 5,  15, B, "nominal", "none", "series", dict(series=3, keys=15),
      {"alt.heatmap": "yes", "alt.area": "no"}),
-    ("30 countries: gdp and life expectancy", "categorical", 30, 30, B, "nominal", "none", "measures", dict(measures=2),
+    ("8 countries: gdp and life expectancy", "categorical", 8, 8, B, "nominal", "none", "measures", dict(measures=2),
      {"alt.scatter": "yes", "alt.bubble": "no", "alt.heatmap": "yes"}),
-    ("30 countries: gdp, life expectancy, population", "categorical", 30, 30, B, "nominal", "none", "measures",
+    ("8 countries: gdp, life expectancy, population", "categorical", 8, 8, B, "nominal", "none", "measures",
      dict(measures=3), {"alt.scatter": "no", "alt.bubble": "yes"}),
+    # scatter
+    ("30 countries: gdp and life expectancy", "categorical", 30, 30, P, "nominal", "none", "none", dict(measures=2),
+     {"dimension.channel": "detail", "size": "none", "alt.scatter": "no", "alt.dots": "no", "alt.table": "yes"}),
+    ("30 countries: gdp, life expectancy, population", "categorical", 30, 30, P, "nominal", "none", "none",
+     dict(measures=3), {"dimension.channel": "detail", "size": "measure"}),
+    ("30 countries, 6 indicator columns", "categorical", 30, 30, B, "nominal", "none", "measures", dict(measures=6)),
+    ("200 SKUs, one measure",             "categorical", 200, 200, B, "nominal", "none", "none", dict(), {"size": "none"}),
+    ("40 stores x 2 measures, raw daily rows", "categorical", 40, 4000, B, "nominal", "mean", "measures", dict(measures=2)),
+    ("height against weight, 80 people",  "numeric",   80,  80, P, "quantitative", "none", "none", dict(cloud=True),
+     {"dimension.channel": "x", "size": "none", "alt.columns": "no"}),
+    ("price, rating and sales of 60 products", "numeric", 60, 60, P, "quantitative", "none", "none",
+     dict(cloud=True, measures=2), {"dimension.channel": "x", "size": "measure"}),
+    ("temperature against 4 product sales", "numeric", 50, 50, P, "quantitative", "none", "measures",
+     dict(cloud=True, measures=4), {"size": "none"}),
+    ("8 scattered pairs",                 "numeric",   8,    8, B, "ordinal", "none", "none", dict(cloud=True)),
+    ("dose-response, smooth",             "numeric",   40,  40, L, "quantitative", "none", "none", dict(cloud=False)),
     ("3 products: price and units",       "categorical", 3,   3, B, "nominal", "none", "measures", dict(measures=2),
      {"alt.scatter": "no"}),
     ("24 months: spend and signups",      "temporal",  24,  24, L, "temporal", "none", "measures", dict(measures=2),
@@ -413,8 +458,8 @@ def judged():
     for desc, kind, d, n, mark, dtype, agg, *rest in JUDGED:
         color, extra, more = (rest + ["none", {}, {}][len(rest):])
         label = {"mark": mark, "dimension.type": dtype, "measure.aggregate": agg, "color": color, **more}
-        if mark != T:
-            label["dimension.channel"] = "x" if mark == L else "y"
+        if mark in (B, L):
+            label.setdefault("dimension.channel", "x" if mark == L else "y")
         yield desc, (kind, d, n), extra, label
 
 
@@ -440,7 +485,8 @@ def main():
         splits.append(dict(series=sd))
     for m in (3, 4, 5):
         splits.append(dict(measures=m))
-    splits += [dict(negative=True), dict(negative=True, series=3), dict(negative=True, measures=2),
+    splits += [dict(cloud=True), dict(cloud=True, measures=2), dict(cloud=True, measures=3),
+               dict(cloud=True, series=3), dict(negative=True), dict(negative=True, series=3), dict(negative=True, measures=2),
                dict(negative=True, measures=3)]
     for f1, nested, f2, ordered in itertools.product((0, 3, 4, 5, 40), (False, True), (0, 3), (False, True)):
         splits.append(dict(facet1=f1, nested=nested and f1 > 0, facet2=f2 if f1 else 0, ordered=ordered,
@@ -462,7 +508,7 @@ def main():
 
 
 def dump():
-    """Parity fixture for a port: the 16 inputs, then the 39 probabilities."""
+    """Parity fixture for a port: the 17 inputs, then the 43 probabilities."""
     for _, base, extra, _ in judged():
         x = features(*base, **extra)
         print("\t".join(f"{v:.12f}" for v in [*x, *forward(x)]))

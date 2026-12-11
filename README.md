@@ -27,13 +27,16 @@ then decides the display:
 - a **bar chart**, with horizontal bars, for a snapshot: one result split by
   a dimension;
 - **text** for a single value, with nothing to split it by;
+- a **scatter** of points where measures are set against each other and
+  nothing gives them an order, with a further measure as the size;
 - **colour** for a second dimension of up to 10 values, such as one line
   per region;
 - **panels** (facets) for further dimensions: up to 60 down the page, which
   scrolls, and up to 4 side by side, which must stay legible;
 - the **order** of the bars: by value, along a scale, or as in the file;
 - which **alternatives** would also work, each with a score: dots, upright
-  columns, a pie, a plain table.
+  columns, a stacked area, a pie, a heatmap, a scatter, bubbles, a plain
+  table.
 
 ![The test cases as rendered](tests/visual/out/contact.png)
 
@@ -66,8 +69,7 @@ then decides the display:
 4. **Tweak the weights by hand** and repeat from 3.
 5. **Port to Rust** once the Python version has settled.
 
-Judging has changed the networks ten times so far (the alternatives were
-added later and passed their judge at the first run) (the move of data
+Judging has changed the networks twelve times so far (the move of data
 preparation from code into the networks, described below, changed no
 decision and is not counted):
 
@@ -99,6 +101,12 @@ decision and is not counted):
   every country. They are now 12 short panels down the page.
 - A single value in a table that also had a panel column was not averaged.
   The aggregate head got a gate for "one value, and its rows repeat".
+- Height against weight came out as a line of means, because a few heights
+  occurred twice. A cloud now tolerates repeats in up to a fifth of its
+  rows.
+- A heatmap was offered inside a hierarchy, where the colour is a parent
+  of the bars and the grid would be nearly empty. It is no longer offered
+  there.
 
 ## The type network
 
@@ -148,6 +156,23 @@ fingerprint, used only to tell whether two cells hold the same text.
    numbers. The same text gives the same fingerprint, and different text
    in practice a different one. These two tables are the only weights
    that are not hand-picked: they are fixed random numbers.
+
+### Number reader
+
+The value of a number is read by a gated recurrent cell that goes over the
+characters of a cell one at a time. Its state is the whole part, the
+fraction, the worth of the next fraction digit, and a flag for "the point
+has passed":
+
+```
+whole    <- whole * 10 + digit      while the point has not passed
+worth    <- worth / 10              for each digit after the point
+fraction <- fraction + digit * worth
+```
+
+Any other character leaves the state alone, so the comma in `1,204` is
+skipped. The sign and the decision "this is a number" come from the cell
+encoder. The values are used for one thing only: the smoothness test below.
 
 ### Orientation head: tall or wide
 
@@ -256,10 +281,40 @@ The inputs of the chart network are what the attention reads off the
 chosen columns. The number of distinct keys (dimension, colour and both
 facets together) is counted with the same equality attention.
 
+### Smoothness: curve or cloud
+
+When the dimension is a number, a line claims that the measure is a
+function of it. Whether that holds is measured by three layers:
+
+1. **Layer normalisation.** The dimension and the first measure are each
+   brought to mean 0 and spread 1, so units do not matter.
+2. **Neighbour attention.** Every row attends to the row with the next
+   larger value of the dimension; rows with a smaller or equal value are
+   masked. This orders the rows without sorting them.
+3. **Jump.** The distance between a row's measure and the measure it
+   attends to, averaged over the rows.
+
+| Shape | Mean jump |
+| --- | --- |
+| a smooth curve of 40 points | 0.1 |
+| the same with 5% noise | 0.2 |
+| 12 points on a straight line | 0.3 |
+| a cloud with correlation 0.9 | 0.4 to 0.8 |
+| an unrelated cloud | 1.1 or more |
+
+A ramp around 0.38 turns the jump into **rough**. The table is a
+**cloud** if it is rough and no more than a fifth of its rows repeat a
+value of the dimension. Where values repeat a lot, such as 600 customers
+over 53 ages, the means may still form a curve, and the chart network
+averages.
+
+The strength of the correlation plays no part. An unrelated cloud is a
+finding too.
+
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 16 inputs → 41 ReLU → 20 ReLU
-→ 31 logits. All counts are raw counts.
+[`python/chart_net.py`](python/chart_net.py): 17 inputs → 50 ReLU → 30 ReLU
+→ 43 logits. All counts are raw counts.
 
 | Input | Meaning |
 | --- | --- |
@@ -279,15 +334,20 @@ facets together) is counted with the same equality attention.
 | `facet2` | a second facet column was found |
 | `ordered_labels` | share of dimension labels that hold a digit or a month word |
 | `negative` | share of measure cells below zero |
+| `cloud` | the first measure does not follow the numeric dimension smoothly |
 
-- **Layer 1** has seventeen ramps. Two units `relu(k(v − t) + ½)` and
+- **Layer 1** has 21 ramps. Two units `relu(k(v − t) + ½)` and
   `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
   are steps between two whole numbers. "Values repeat" allows 1 repeat
   per 200 rows, and "enough numbers for a curve" is a slow ramp: 11
   values give 25%, 12 give 75%.
 - **Layer 2** has AND gates of the form `relu(sum of n terms − (n − 1))`:
   - *line over time*: temporal and at least 4 values;
-  - *curve*: numeric and at least 12 values;
+  - *curve*: numeric, at least 12 values, and not a cloud;
+  - *scatter over a number*: numeric, at least 12 values, and a cloud;
+  - *scatter over names*: at least 12 names that stand once each, and 2 or
+    3 measures;
+  - *size*: a scatter with a measure to spare;
   - *series*: a colour column with 2 to 10 values;
   - *one per mark*: no two rows share a key;
   - *wide measures*: 2 to 10 measure columns;
@@ -296,27 +356,46 @@ facets together) is counted with the same equality attention.
   - *facet in columns*: a crossed facet of at most 4 values, on bars, with
     no second facet;
   - *by value*: a categorical dimension whose labels carry no order;
-  - three gates for the alternatives, described below.
-- **Layer 3** writes the logits of twelve heads, each a softmax over the
+  - eleven gates for the alternatives, described below.
+- **Layer 3** writes the logits of seventeen heads, each a softmax over the
   values that one place in the spec may take:
 
 | Head | Tokens |
 | --- | --- |
-| `mark` | `bar`, `line`, `text` |
-| dimension channel | `y`, `x` |
+| `mark` | `bar`, `line`, `text`, `point` |
+| dimension channel | `y`, `x`, `detail` |
 | dimension `type` | `nominal`, `ordinal`, `temporal`, `quantitative` |
 | measure `aggregate` | `none`, `mean` |
 | `color` | `none`, `series`, `measures` |
 | first facet | `none`, `row`, `nested row`, `column` |
 | second facet | `none`, `column` |
 | `sort` | `none`, `ascending`, `-measure` |
-| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie` | `no`, `yes` (one head each) |
+| `size` | `none`, `measure` |
+| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble` | `no`, `yes` (one head each) |
 
 The fragment is the most probable token of each head, written at its place
 in the spec. `none` means the property is left out. `series` adds a nominal
 colour channel. `measures` adds a `fold` transform, which turns the measure
 columns into the pair (`key`, `value`), and colours by `key`. The measure
 is averaged if several rows fall on one mark.
+
+### Scatter
+
+A scatter is the chart when measures are set against each other and
+nothing in the table puts the rows in an order. It comes in two forms:
+
+| Table | Chart |
+| --- | --- |
+| columns of numbers only, the first is no scale and the next does not follow it smoothly (`height, weight`) | the first column on x, the second on y |
+| 12 or more names that stand once each, with 2 or 3 measures (`country, gdp, life expectancy`) | the first measure on x, the second on y; the names go to `detail` and label the points |
+
+A date, or a smooth curve, makes a line instead. Fewer than 12 points
+make bars. A spare measure becomes the size of the points: the third
+column of numbers in the first form, the third measure in the second.
+With more measures than that over a number, each measure is a colour.
+
+Which measure goes on x cannot be seen from the data. It is the first in
+column order.
 
 ### Panels
 
@@ -364,6 +443,10 @@ degree it is a slow ramp, so the score falls off near the limit:
 | Alternative | For | Conditions | Score |
 | --- | --- | --- | --- |
 | dots | bars and lines | there is more than one value | 100% |
+| stacked area | lines with colour | parts that add up: not averaged, nothing below zero | 100% |
+| heatmap | bars and lines with colour | the colour is crossed with the dimension, not its parent | 100% |
+| scatter | bars and lines with exactly 2 measures | at least 5 points | 75% at 5 points, 100% from 6 |
+| bubbles | bars and lines with exactly 3 measures | at least 5 points; nothing below zero | as scatter |
 | columns (upright bars) | lines | at most 4 colours; few enough points | 100% up to 12 points, 90% at 15, 50% at 24, 0% from 36 |
 | pie | bars | names, not dates or a scale; no colour; one row per slice; no value below zero; few slices | 100% up to 5 slices, 95% at 6, 5% at 7 |
 | table | everything but a single value | none | 100%, falling to 95% from 30 to 300 rows |
@@ -372,9 +455,13 @@ A pie is refused for averaged values, because means are not parts of a
 whole. It is allowed in panels: one pie per panel.
 
 The alternatives are ranked by score. Equal scores are ranked by how
-little the alternative changes: dots keep everything but the mark, columns
-turn the axis, a pie moves the dimension to colour, a table drops the
+little the alternative changes: dots, columns, area, pie, heatmap, scatter,
+bubbles, table. Dots keep everything but the mark; a table drops the
 chart. This order is fixed in code.
+
+Columns and bars with colour are stacked, so "stacked columns" is the
+columns alternative of a coloured line, and "stacked bars" is what a
+snapshot with colour gets as its recommendation.
 
 Each alternative is the recommended spec with one thing changed, so it
 shows the same columns in the same slots, panels included:
@@ -395,9 +482,9 @@ Before and inside the networks:
 - **Place lookup.** Whether a cell is in the place table. As filters this
   would be some 500 whole-cell patterns.
 - **Even spacing.** How evenly the numeric values of a column are spaced.
-  This needs the value of each number, a sort and a comparison of gaps,
-  none of which is natural to wire by hand. It only matters for telling a
-  numeric dimension from a measure.
+  It only matters for telling a numeric dimension from a measure. It
+  could now move into the network: the number reader gives the values and
+  the neighbour attention the order.
 
 After the networks have decided ([`python/pipeline.py`](python/pipeline.py)):
 
@@ -408,8 +495,8 @@ After the networks have decided ([`python/pipeline.py`](python/pipeline.py)):
   every panel would repeat only once.
 
 What used to be code and is now network: finding month and quarter words,
-counting distinct values and distinct keys, removing the header, and
-turning the table. The relations between columns, the slots, the panels
+counting distinct values and distinct keys, removing the header, turning
+the table, and reading the value of a number. The relations between columns, the slots, the panels
 and the sort order were network from the start.
 
 ## Use
@@ -428,24 +515,24 @@ in any order.
 
 ```
 python3 python/type_net.py         # 58 judged cells, 27 judged columns, 32 distinct counts
-python3 python/chart_net.py        # 67 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 86 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 ```
 
-The visual suite has 34 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 39 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. All 34 come out as expected.
+chart shows in a diff. All 39 come out as expected.
 
 | Case | Trap |
 | --- | --- |
 | `monthly_revenue`, `revenue_by_region` | none: two plain cases |
 | `dose_response_shuffled` | rows in random order; the line must follow the dose, not the file |
-| `store_ids` | numbers that may be identifiers or a scale; the type is unclear, so a line is accepted |
+| `store_ids` | numbers that may be identifiers or a scale, and sales that jump from one to the next: points, with no line to suggest a trend |
 | `year_totals` | years are numbers and dates; three are a comparison, not a series |
 | `ratings_raw` | a 1–5 scale over 80 raw rows |
 | `quarterly_signups` | "Q1 2024" is a date that Vega cannot parse unless it is respelled |
@@ -476,6 +563,11 @@ chart shows in a diff. All 34 come out as expected.
 | `cities_in_countries_in_regions` | three nested levels: cities as bars, countries as rows, the region as colour |
 | `year_channel_region_product` | four crossed levels: bars, colour, rows and columns all in use |
 | `profit_with_losses` | two regions at a loss: no pie is offered |
+| `countries_gdp_life` | 24 countries with two unrelated measures: a point per country, not stacked bars |
+| `countries_gdp_life_population` | the same with a third measure, which becomes the size |
+| `height_weight` | two columns of numbers and no curve between them: a cloud |
+| `price_rating_units` | three columns of numbers and nothing else: x, y and size |
+| `irregular_smooth_curve` | x is irregular and shuffled, but the measure follows it smoothly: still a line |
 
 ## Rust port
 
@@ -531,6 +623,20 @@ Charts:
 - The aggregate is always the mean; whether a sum is meant cannot be seen
   from the shape.
 
+Scatter:
+
+- Smoothness is judged on the first measure only.
+- A noisy trend and a cloud differ by degree. A correlation above about
+  0.95 over many points reads as a curve.
+- Three columns of numbers always give x, y and size. Two measures in the
+  same unit against a third (`temperature, ice cream, coffee`) would read
+  better as two colours.
+- Names with 2 or 3 measures always give a scatter from 12 rows on, also
+  where the measures share a unit and stacked bars would do.
+- The number reader takes the point as the decimal sign. `1.204,50` is
+  misread.
+- The neighbour attention is quadratic in rows; it is cut at 4,000 rows.
+
 Alternatives:
 
 - Scores are 100% or 0% almost everywhere. They only grade near a limit:
@@ -538,7 +644,8 @@ Alternatives:
 - Whether the parts of a pie add up to a meaningful whole cannot be seen
   from the shape. A pie of temperatures by city would be offered.
 - There is no line as an alternative to bars over a few dates or a short
-  scale, and no grouped bars.
+  scale, none to a cloud, and no grouped bars.
+- A heatmap is limited to the 10 values that colour allows.
 - Dots show the mean where the chart shows the mean. Dots for every raw
   row would say more.
 - The table shows the first 15 rows.

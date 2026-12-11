@@ -36,7 +36,8 @@ def main():
         # Channel, type, colour and facets mean nothing under a text mark; sort only matters for bars.
         chart = (r["mark"], r["aggregate"]) if r["mark"] == "text" else \
                 (r["mark"], r["channel"], r["type"], r["aggregate"], r["color"],
-                 r["facet1"], r["facet2"], r["sort"] if r["mark"] == "bar" else "-")
+                 r["facet1"], r["facet2"],
+                 r["sort"] if r["mark"] == "bar" else "size" if r["size"] == "measure" else "-")
         alts = ",".join(a for a, p in ranked_alternatives(r) if p > 0.5) or "none"
         got = (r["orientation"], r["header"], ",".join(r["roles"]), "/".join(chart), alts)
         want = (c["orientation"], c["header"], c["roles"], c["chart"], c["alternatives"])
@@ -76,7 +77,7 @@ def main():
         panels.append(panel)
 
     sheet = {"$schema": "https://vega.github.io/schema/vega-lite/v5.json", "columns": 4, "concat": panels,
-             "resolve": {"scale": {"color": "independent"}}}
+             "resolve": {"scale": {"color": "independent", "size": "independent"}}}
     (out / "contact.png").write_bytes(vlc.vegalite_to_png(sheet, scale=2))
     print(f"\n{len(cases)} cases, {failures} unexpected; charts in {out.relative_to(Path.cwd()) if out.is_relative_to(Path.cwd()) else out}")
     return 1 if failures else 0
