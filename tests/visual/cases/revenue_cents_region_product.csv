@@ -1,0 +1,13 @@
+region,product,revenue
+North,Core,1200.00
+North,Flow,1758.00
+North,Match,1560.00
+South,Core,2124.00
+South,Flow,1812.00
+South,Match,2130.00
+East,Core,1512.00
+East,Flow,1842.00
+East,Match,1956.00
+West,Core,1260.00
+West,Flow,1992.00
+West,Match,1734.00

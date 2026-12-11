@@ -59,8 +59,3 @@ NULLS = """null nil none na n/a nan #n/a #na #null! - -- --- ? . .. (null) <null
 # Currency symbols and codes: the only labels that may stand before a number.
 CURRENCIES = """$ € £ ¥ ₹ ₽ ₩ ₺ ₴ ₪ ฿ us$ c$ a$ r$ kr zł kč ft lei chf usd eur gbp jpy cny rmb sek nok dkk pln czk
 huf ron bgn cad aud nzd inr brl mxn rub try zar sgd hkd krw ils aed sar""".split()
-
-# Words in the name of a measure that say its values do not add up: a mean,
-# a share, a rate, a price. Bars of such a measure are not stacked.
-RATES = """avg average mean median pct percent percentage % rate ratio share growth change index price
-score rating temperature temp yoy mom qoq margin per density yield""".split()

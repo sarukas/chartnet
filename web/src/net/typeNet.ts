@@ -39,23 +39,11 @@ function fingerprint(points: number[], fold: boolean): Vec {
   return fp;
 }
 
-/** The name of a column, word by word, against the rate memory (avg, pct,
- *  rate, share ...): 1 if any word says that the values do not add up. */
-function rateBit(text: string): number {
-  let sum = 0;
-  for (const word of text.match(/\p{L}+|%/gu) ?? []) sum += memoryBit(T.rateMemory, [...word].map((ch) => ch.codePointAt(0)!));
-  return Math.min(sum, 1);
-}
-
 /** Attention to the place memory: 1 for a known place, 0 for any other text. */
 function placeBit(points: number[]): number {
-  return memoryBit(T.placeMemory, points);
-}
-
-function memoryBit(memory: number[][], points: number[]): number {
   const fp = fingerprint(points, true);
   let sum = 0;
-  for (const place of memory) {
+  for (const place of T.placeMemory) {
     let d2 = 0;
     for (let d = 0; d < FP_DIM; d++) d2 += (place[d] - fp[d]) ** 2;
     sum += Math.max(1 - d2, 0);
@@ -332,6 +320,7 @@ export interface Reading {
   pRoles: number[][];
   measureW: number[];
   groups: number[][]; // the measures in groups that share an axis each
+  total: number[]; // 1 for a measure that is the sum of others
   inputs: number[];
   rough: number;
   dateOrder: number[][];
@@ -543,6 +532,101 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
   }
   const together = Math.max(0, ...groups.map((g) => g.reduce((a, b) => a + b, 0)));
 
+  // Do the values add up, or are they ratios? Answered from the numbers.
+  const flat = (spread: number) => relu(L.FLAT, [spread])[0];
+  const clamp = (v: number) => Math.min(Math.max(v, 0), 1);
+  const counted = (i: number, c: number) => weights[i] * isNumber[i][c];
+  const whole =
+    over(
+      measureW,
+      cols.map((c) => {
+        let a = 0;
+        let b = 0;
+        for (const i of rowsI) {
+          a += weights[i] * cells[i][c][OUT.whole];
+          b += counted(i, c);
+        }
+        return a / Math.max(b, 1);
+      }),
+    ) / Math.max(measureTotal, 1);
+  // Which measures are the total of others: the sum of two other measures,
+  // or of all the others, in every row.
+  const some = cols.filter((c) => measureW[c] > 0.5).slice(0, K.MAX_SUMS);
+  const total = cols.map(() => 0);
+  for (const c of some) {
+    const others = some.filter((a) => a !== c);
+    const tries: number[][] = [];
+    others.forEach((a, k) => others.slice(k + 1).forEach((b) => tries.push([a, b])));
+    if (others.length > 2) tries.push(others);
+    for (const parts of tries) {
+      let count = 0;
+      let rest = 0;
+      let size = 0;
+      for (const i of rowsI) {
+        if (Math.min(counted(i, c), ...parts.map((p) => counted(i, p))) <= 0.5) continue;
+        count++;
+        rest = Math.max(rest, Math.abs(parts.reduce((sum, p) => sum + values[i][p], 0) - values[i][c]));
+        size = Math.max(size, Math.abs(values[i][c]));
+      }
+      if (count >= 3) total[c] = Math.max(total[c], flat(rest / Math.max(size, 1e-12)));
+    }
+  }
+  // Shares: the values of every dimension value, or of every row of measure
+  // columns, add up to the same total. Equality attention sums the rows of
+  // one dimension value.
+  const rowsM = rowsI.slice(0, K.MAX_ROWS);
+  const match = (a: Vec, b: Vec) => {
+    let d2 = 0;
+    for (let d = 0; d < FP_DIM; d++) d2 += (a[d] - b[d]) ** 2;
+    return Math.max(1 - d2, 0);
+  };
+  const spread = (t: Vec, w: Vec) => {
+    const kept = t.filter((_, i) => w[i] > 0.5);
+    if (!kept.length) return 1;
+    const lo = kept.reduce((a, b) => Math.min(a, b), Infinity);
+    const hi = kept.reduce((a, b) => Math.max(a, b), -Infinity);
+    return (hi - lo) / Math.max(Math.abs(lo), Math.abs(hi), 1e-12);
+  };
+  const v1 = rowsM.map((i) => over(first, values[i]));
+  const w1 = rowsM.map((i) => weights[i] * over(first, isNumber[i]) * over(dim, here[i]));
+  const perValue = rowsM.map((i) => {
+    let sum = 0;
+    for (const j of rowsM) if (w1[j] !== 0) sum += match(dimFp[i], dimFp[j]) * w1[j] * v1[j];
+    return sum;
+  });
+  const sizes = groups.map((g) => g.reduce((a, b) => a + b, 0));
+  const largest = (groups[sizes.indexOf(Math.max(...sizes))] ?? cols.map(() => 0)).map((g, c) => g * (1 - total[c]));
+  const inRow = rowsI.map((i) => Math.min(1, ...cols.filter((c) => largest[c] > 0.5).map((c) => counted(i, c))) * weights[i]);
+  const shares = Math.max(
+    relu(L.ALL, [flat(spread(perValue, w1)), 1 - colour[n], clamp(over(dim, distinct) - 1)])[0],
+    relu(L.ALL, [
+      flat(spread(rowsI.map((i) => over(largest, values[i])), inRow)),
+      colour[n],
+      clamp(largest.reduce((a, b) => a + b, 0) - 1),
+    ])[0] * clamp(inRow.reduce((a, b) => a + b, 0) - 1),
+  );
+  // Ratios: in a cross table, each row finds the row that runs the other
+  // way, and the product of the two values is 1.
+  const w2 = rowsM.map((i) => w1[i] * over(colour, here[i]));
+  let pairs = 0;
+  let ones = 0;
+  if (square > 0)
+    for (const i of rowsM) {
+      if (w2[i] === 0) continue;
+      let has = 0;
+      let partner = 0;
+      for (const j of rowsM) {
+        if (w2[j] === 0) continue;
+        const swapped = match(dimFp[i], colourFp[j]) * match(colourFp[i], dimFp[j]);
+        has += swapped * w2[j];
+        partner += swapped * w2[j] * v1[j];
+      }
+      const paired = Math.min(has, 1) * w2[i];
+      pairs += paired;
+      ones += paired * relu(L.ONE, relu(L.INVERSE, [v1[i] * partner]))[0];
+    }
+  const reciprocal = (square * ones) / Math.max(pairs, 1);
+
   const headerLabels = cols.map((c) => Math.min(cells[0][c][OUT.digit] + cells[0][c][OUT.word], 1));
   const inputs = [
     over(dim, acts.map((a) => a.date)),
@@ -566,10 +650,12 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     cloud,
     together, // the most measures that share one axis
     groups.length, // the axes the measures need
-    (pHeader[0] * over(measureW, cols.map((c) => rateBit(grid[0][c])))) / Math.max(measureTotal, 1),
     square, // the dimension and the colour hold the same values
     orders, // powers of ten between the smallest and largest value
-    span.length ? span.filter((v) => v < 1).length / span.length : 0, // share of the first measure's values below 1
+    whole, // share of the measure cells that are whole numbers
+    Math.max(0, ...total), // a measure is the sum of others
+    shares, // the values add up to the same total everywhere
+    reciprocal, // a cross table of ratios: there times back is 1
   ];
 
   // The measures in order, for the axes and the size of a scatter: each
@@ -587,6 +673,7 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     pRoles: col.map((x) => x.p),
     measureW,
     groups,
+    total,
     inputs,
     rough,
     dateOrder: col.map((x) => x.dateOrder),

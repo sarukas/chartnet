@@ -61,13 +61,13 @@ def input_weights():
 def weights():
     t, c = type_net, chart_net
     type_layers = ["C1", "C2", "C3", "PURITY", "PURE", "HEAD1", "HEAD2", "ROWS2", "R1", "R2", "ORDER1", "MULTI",
-                   "SLOT1", "REL1", "REL2", "REL3", "KEY", "CLOUD1", "CLOUD2", "TOGETHER1", "TOGETHER2", "COPY", "OWN", "SQUARE"]
+                   "SLOT1", "REL1", "REL2", "REL3", "KEY", "CLOUD1", "CLOUD2", "TOGETHER1", "TOGETHER2", "COPY", "OWN", "SQUARE", "FLAT", "ALL", "INVERSE", "ONE"]
     filters = sparse(t.FILTERS)
     return {
         "type": {
             "layers": {name: layer(getattr(t, name)) for name in type_layers},
             "charEmb": t.CHAR_EMB, "filters": filters, "filterBias": t.FILTER_BIAS, "convPool": t.CONV_POOL,
-            "fpChar": t.FP_CHAR, "fpPos": t.FP_POS, "fold": t.FOLD, "placeMemory": t.PLACE_MEMORY, "rateMemory": t.RATE_MEMORY,
+            "fpChar": t.FP_CHAR, "fpPos": t.FP_POS, "fold": t.FOLD, "placeMemory": t.PLACE_MEMORY,
             "C4": t.C4, "roleW": t.ROLE_W, "orderW": t.ORDER_W, "orderB": t.ORDER_B,
             "channels": t.CHANNELS, "cellOut": t.CELL_OUT, "roles": t.ROLES, "orientation": t.ORIENTATION,
             "dateOrder": t.DATE_ORDER,
@@ -75,7 +75,7 @@ def weights():
                       "NONE_OTHER": t.NONE_OTHER, "NEXT_SHARP": t.NEXT_SHARP, "EVEN_K": t.EVEN_K,
                       "MAX_ROWS": t.MAX_ROWS, "G": t.G, "W_BODY": t.W_BODY, "W_WHOLE": t.W_WHOLE,
                       "W_DATES": t.W_DATES, "B_TALL": t.B_TALL, "FP_DIM": t.FP_DIM,
-                      "FP_POSITIONS": t.FP_POSITIONS, "TAPS": t.TAPS},
+                      "FP_POSITIONS": t.FP_POSITIONS, "TAPS": t.TAPS, "MAX_SUMS": t.MAX_SUMS},
         },
         "chart": {
             "layers": {name: layer(getattr(c, name)) for name in ["L1", "L2", "L3"]},
@@ -97,7 +97,7 @@ def parity():
         out.append({
             "case": c["case"], "csv": path.read_text(encoding="utf-8-sig"), "clean": grid, "input": info,
             "orientation": r["orientation"], "header": r["header"], "roles": r["roles"], "names": r["names"],
-            "slots": [r["di"], r["si"], r["f1"], r["f2"]], "measures": r["measures"], "together": r["together"], "groups": r["groups"],
+            "slots": [r["di"], r["si"], r["f1"], r["f2"]], "measures": r["measures"], "together": r["together"], "groups": r["groups"], "totals": r["totals"],
             "inputs": r["inputs"], "probs": r["probs"], "tokens": chart_net.decode(r["probs"]),
             "spec": pipeline.full_spec(r),
             "alternatives": [[name, p, spec] for name, p, spec in pipeline.alternatives(r)],

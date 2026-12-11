@@ -15,6 +15,7 @@ interface Case {
   measures: number[];
   together: number[];
   groups: number[][];
+  totals: number[];
   inputs: number[];
   probs: number[];
   tokens: string[];
@@ -61,6 +62,7 @@ describe("parity with the Python networks", () => {
       expect(r.measures).toEqual(c.measures);
       expect(r.together).toEqual(c.together);
       expect(r.groups).toEqual(c.groups);
+      expect(r.totals).toEqual(c.totals);
       expect(difference(r.inputs, c.inputs, "inputs", 1e-4)).toBeNull();
       expect(difference(r.probs, c.probs, "probs", 1e-4)).toBeNull();
       expect(Object.values(r.tokens)).toEqual(c.tokens);

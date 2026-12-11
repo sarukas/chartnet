@@ -24,7 +24,7 @@ export function recommendCharts(table: Table | null): Result {
     const r = recommend(table.grid, table.info);
     const charts: ChartOption[] = [
       { name: "recommended", label: MARK_NAMES[r.mark] ?? r.mark, score: null, spec: fullSpec(r) },
-      ...alternatives(r).map((a) => ({ name: a.name, label: a.name === "grid" ? "bubble grid" : a.name, score: a.score, spec: { ...SCHEMA, ...a.spec } })),
+      ...alternatives(r).map((a) => ({ name: a.name, label: a.name === "grid" ? "bubble grid" : a.name === "stacked" ? "stacked bars" : a.name, score: a.score, spec: { ...SCHEMA, ...a.spec } })),
     ];
     return { status: "ok", recommendation: r, charts, ms: performance.now() - start };
   } catch (e) {

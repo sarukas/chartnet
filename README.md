@@ -45,8 +45,13 @@ then decides the display:
   names with an order, two hues that meet at zero for values on both sides
   of it;
 - which **alternatives** would also work, each with a score: dots, upright
-  columns, a stacked area, a pie, a heatmap, a scatter, bubbles, a plain
-  table.
+  columns, stacked bars, a stacked area, a pie, a heatmap, a scatter,
+  bubbles, a plain table.
+
+No decision rests on what a column is called. Whether values add up,
+whether they are ratios, which measures share an axis: all of it is read
+from the numbers. The names of the columns end up as titles and nowhere
+else.
 
 ![The test cases as rendered](tests/visual/out/contact.png)
 
@@ -133,6 +138,11 @@ decision and is not counted):
 - Six measures on four scales were drawn as six colours on one axis, where
   only the largest shows. A measure now joins the axis of the first only
   if its values come near the first's range.
+- Two kinds of growth in percent were stacked into one bar of their sum.
+  The first repair was a list of words (`avg`, `pct`, `rate`) that the
+  column names were read against. It worked on the case and nowhere else:
+  real tables name a rate `churn` or `col_7`. The list is gone. Bars are
+  now stacked only if the numbers show that the values add up.
 - Doses for three compounds came out as three averaged bars, with the dose
   as a second measure: the text column had beaten the scale for the
   dimension slot. A scale now beats a text column that has little detail.
@@ -211,10 +221,7 @@ fingerprint, used only to tell whether two cells hold the same text.
    a table. A cell attends to it with the equality score that counts
    distinct values, 1 for the same text and 0 for any other, and the sum
    is its place bit. The fingerprint used here does not see case.
-   A second memory of the same kind holds words that say a measure does
-   not add up: `avg`, `mean`, `pct`, `rate`, `share`, `growth`, `price`
-   and their like. The name of a column is read word by word against it,
-   so `avg_growth_pct` sets the rate bit of its column.
+   The memory is read against cells, never against the name of a column.
 4. **MLP** on the pooled counts:
    - layer 1 has "at least k" detectors, such as *two dots* or *a second
      group of digits*;
@@ -235,6 +242,8 @@ fingerprint, used only to tell whether two cells hold the same text.
      a label that holds a digit or a month word, such as `18-24` or `Jan`,
      has an order of its own. Digits in brackets do not count: `Europe (31)`
      and `MENA (1)` are names with a note, and their bars are sorted by value.
+     `whole` is a number without a decimal point that is not a timestamp:
+     a count.
 5. **Fingerprint.** Each character adds the product of a vector for the
    character and a vector for its position; the sum over the cell is 16
    numbers. The same text gives the same fingerprint, and different text
@@ -410,15 +419,41 @@ The chart network gets two numbers: `together`, the size of the largest
 group, and `groups`, the number of axes. All measures stay measures: they
 can also be the axes of a scatter, where different scales are the point.
 
-### Cross tables and the range of the values
+### What the numbers say about the measures
 
-Two more inputs come from the same machinery. `square` says that the
-dimension and the colour hold the same set of values, as `from` and `to`
-do in a table of exchange rates: the values of both columns in one line
-have as many distinct values as each column alone, counted by the
-equality attention. `orders` is the number of powers of ten between the
-smallest and the largest value of the first measure, and 0 if any value
-is not above zero. `below_one` is the share of its values below 1.
+What a measure is called says little: a rate may be named `churn`, a
+count `col_7`. So the questions that decide a chart are put to the values
+themselves.
+
+**Do the values add up?** Stacked bars, a stacked area and a pie claim
+that they do. Three kinds of evidence are read, and each is an input of
+the chart network:
+
+- `whole`: the share of the measure cells that are whole numbers. Counts
+  add up, and a table of nothing but whole numbers is most likely one of
+  counts.
+- `parts`: a measure column is the sum of others. For each of the first 8
+  measures, the sum of every pair of the others, and of all the others, is
+  compared with it row by row, on at least 3 rows. A unit fires when the
+  largest remainder is under half a percent of the values. The column that
+  is the sum is remembered as a total.
+- `shares`: the values add up to the same total everywhere. With one row
+  per pair of dimension and colour, the equality attention sums the rows
+  of each dimension value; without a colour column, each row sums its
+  measure columns, totals left out. The same unit fires when the sums
+  differ by under half a percent: 100 in every year, or 1 in every row.
+
+**Are the values ratios?** `square` says that the dimension and the
+colour hold the same set of values, as `from` and `to` do in a table of
+exchange rates: the values of both columns in one line have as many
+distinct values as each column alone. In such a table each row attends to
+the row that runs the other way, B to A for A to B, by the product of two
+equality scores. `reciprocal` is the share of those pairs whose two
+values multiply to 1, within 2%.
+
+**How far do the values range?** `orders` is the number of powers of ten
+between the smallest and the largest value of the first measure, and 0 if
+any value is not above zero.
 
 ### Smoothness: curve or cloud
 
@@ -452,8 +487,8 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 25 inputs → 62 ReLU (ramps)
-→ 17 ReLU (decisions) → 12 ReLU (alternatives) → 59 logits. Each layer
+[`python/chart_net.py`](python/chart_net.py): 27 inputs → 64 ReLU (ramps)
+→ 19 ReLU (decisions) → 13 ReLU (alternatives) → 61 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
@@ -479,12 +514,14 @@ reads all the layers before it. All counts are raw counts.
 | `cloud` | the first measure does not follow the numeric dimension smoothly |
 | `together` | the largest number of measure columns that share one axis |
 | `groups` | number of axes the measure columns need: 1 if they all lie near each other |
-| `rates` | share of the measure columns whose name says the values do not add up (`avg`, `pct`, `rate`) |
 | `square` | the dimension and the colour hold the same set of values: a cross table |
 | `orders` | powers of ten between the smallest and the largest value of the first measure |
-| `below_one` | share of the values of the first measure that lie below 1 |
+| `whole` | share of the measure cells that are whole numbers |
+| `parts` | a measure column is the sum of others, in every row |
+| `shares` | the values add up to the same total for every dimension value, or in every row |
+| `reciprocal` | in a cross table, the value from A to B times the value from B to A is 1 |
 
-- **Layer 1** has 22 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
+- **Layer 1** has 30 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
   and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
   are steps between two whole numbers, and neighbouring steps on one count
   share a unit: the upper unit of "at least 2 measures" is the lower unit
@@ -508,13 +545,15 @@ reads all the layers before it. All counts are raw counts.
   - *by value*: a categorical dimension whose labels carry no order;
   - *matrix*: names against the same names, one value per pair, one
     measure;
-  - two ORs, each a ramp: *something is the colour*, and *the measure is
-    split into parts*.
+  - three ORs, each a ramp: *something is the colour*, *the measure is
+    split into parts*, and *the numbers show that the values add up*
+    (whole numbers, a column that is the sum of others, or a constant
+    total).
 - **Layer 3** holds the alternatives, the ordered colours, and *panels per
   measure*: the measures are apart, and the chart is neither a single
   value nor a scatter. It reads the
   decisions, so "a line with colour whose parts add up" is one gate.
-- **The output** writes the logits of twenty-three heads, each a softmax over
+- **The output** writes the logits of twenty-four heads, each a softmax over
   the values that one place in the spec may take. It reads all three
   layers, so no unit exists only to carry a value forward.
 
@@ -537,7 +576,7 @@ them when it fills a slot, and the chart network trusts a filled slot.
 | `measure.scale` | `sequential`, `diverging`, `log`, `ratio` |
 | `measure.facet` | `none`, `row`, `column` |
 | `stack` | `stacked`, `grouped` |
-| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid`, `alt.bars` | `no`, `yes` (one head each) |
+| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid`, `alt.bars`, `alt.stacked` | `no`, `yes` (one head each) |
 
 The fragment is the most probable token of each head, written at its place
 in the spec. `none` means the property is left out. `series` adds a nominal
@@ -560,11 +599,19 @@ measure gets a panel and the colours stay the series:
 | `month, region, revenue, orders` | a panel per measure, a line per region in each |
 
 `stack` says how bars of several colours stand. Stacked bars claim that
-the colours are parts of a whole, which holds for revenue by product and
-not for a mean or a rate. So the bars stand side by side (`yOffset`) when
-the measure is averaged, or when its name is in the rate memory: GDP
-growth and stock growth in percent, per region, are two bars per region,
-not one bar of their sum. The same holds for the columns alternative.
+the colours are parts of a whole. The two mistakes do not cost the same:
+bars side by side that could have been stacked lose a total, while a
+stack of values that do not add up shows a number that means nothing. So
+the bars stand side by side (`yOffset`) unless the numbers show that the
+values add up, by one of the three kinds of evidence above, and unless
+several rows fall on one mark and are averaged. Units sold by region and
+product are stacked. GDP growth and stock growth in percent are two bars
+per region, and so is revenue with cents: nothing in `1204.50` says that
+it adds up. There the stacked bars are one click away, as an alternative.
+The columns alternative of a line follows the same head.
+
+A column that is the total of the others is left out of a stack, where it
+would count everything twice. Side by side it is drawn like any other.
 
 A cell without a value is written into the data as `null`. Bars and
 points leave it out; a line breaks there, and a value that stands between
@@ -586,8 +633,8 @@ in the heatmap alternative:
 | Token | When | Colours |
 | --- | --- | --- |
 | `diverging` | values on both sides of zero | two hues that meet at zero |
-| `ratio` | a factor of 100 or more between the values, and a good part of them on each side of 1 | a log scale with two hues that meet at 1 |
-| `log` | a factor of 100 or more, all on one side of 1 | a log scale of one hue |
+| `ratio` | a cross table whose values are reciprocal: there times back is 1 | a log scale with two hues that meet at 1 |
+| `log` | a factor of 100 or more between the values, all above zero | a log scale of one hue |
 | `sequential` | otherwise | a plain ramp |
 
 Cross rates from 0.005 to 200 on a plain ramp show one dark column and
@@ -667,7 +714,7 @@ The palette is Vega's default, `tableau10`.
 
 ### Alternatives
 
-Most tables can be shown in more than one way. Ten further heads say
+Most tables can be shown in more than one way. Eleven further heads say
 which other displays would work. Each is a head of its own with the tokens
 `no` and `yes`, since several can hold at once, and the probability of
 `yes` is the score of the alternative. An alternative is offered if its
@@ -679,31 +726,36 @@ degree it is a slow ramp, so the score falls off near the limit:
 | Alternative | For | Conditions | Score |
 | --- | --- | --- | --- |
 | dots | bars and lines | there is more than one value | 100% |
-| stacked area | lines with colour | parts that add up: not averaged, not a rate, nothing below zero | 100% |
+| stacked bars | bars with colour that stand side by side | not averaged, nothing below zero, more than one value | 100% |
+| stacked area | lines with colour | not averaged, nothing below zero | 100% |
 | heatmap | bars and lines with colour | the colour is crossed with the dimension, not its parent | 100% |
 | grid of bubbles | bars and lines with colour | as the heatmap, with the value as the size of a bubble and each row in its own colour; nothing below zero | 100% |
 | scatter | bars and lines with exactly 2 measures | at least 5 points | 75% at 5 points, 100% from 6 |
 | bubbles | bars and lines with exactly 3 measures | at least 5 points; nothing below zero | as scatter |
 | columns (upright bars) | lines | at most 4 colours; no loss where there is colour; few enough points | 100% up to 12 points, 90% at 15, 50% at 24, 0% from 36 |
-| pie | bars | names, not dates or a scale; no colour; one row per slice; not a rate; no value below zero; few slices | 100% up to 5 slices, 95% at 6, 5% at 7 |
+| pie | bars | names, not dates or a scale; no colour; one row per slice; no value below zero; few slices | 100% up to 5 slices, 95% at 6, 5% at 7 |
 | bars | a matrix | none | 100% |
 | table | everything but a single value | none | 100%, falling to 95% from 30 to 300 rows |
 
-A pie and a stacked area are refused for averaged values and for rates,
-because neither are parts of a whole. A pie is allowed in panels: one pie
+Stacked bars, a stacked area and a pie are refused for averaged values
+and for values below zero, which cannot be parts of a whole. They are
+offered without proof that the values add up: as the recommendation such
+a chart would be a claim, as an alternative it is a choice of the reader,
+who knows the data. A stacked area leaves out a total, as a stack of bars
+does. A pie is allowed in panels: one pie
 per panel. A pie, a heatmap and a grid of bubbles are not offered when
 the measures are in panels: they would need the channel that the measures
 hold.
 
 The alternatives are ranked by score. Among those that work equally well,
-the one that changes least comes first: dots, columns, area, pie, heatmap,
-grid, bars, scatter, bubbles, table. A matrix offers neither dots nor a heatmap: it is one. Dots keep everything but the mark; a table drops
+the one that changes least comes first: dots, stacked bars, columns,
+area, pie, heatmap, grid, bars, scatter, bubbles, table. A matrix offers neither dots nor a heatmap: it is one. Dots keep everything but the mark; a table drops
 the chart. This order is a small bias on each head, so it shows in the
 scores: 99.97% for dots, 99.75% for a table.
 
-Columns and bars with colour are stacked, so "stacked columns" is the
-columns alternative of a coloured line, and "stacked bars" is what a
-snapshot with colour gets as its recommendation.
+Columns stand as the `stack` head says: on top of each other where the
+numbers show parts of a whole, such as shares that sum to 100 in every
+year, and side by side otherwise.
 
 Each alternative is the recommended spec with one thing changed, so it
 shows the same columns in the same slots, panels included:
@@ -739,7 +791,8 @@ counting distinct values and distinct keys, removing the header, turning
 the table, reading the value of a number, judging how evenly a column is
 spaced, looking a cell up among the places, choosing day first or month
 first, ordering the measures of a scatter, ordering alternatives of
-equal score, and telling how a file is delimited and spelled. No statistic of the data is computed by code, and no number
+equal score, telling whether values add up or are ratios, and telling how
+a file is delimited and spelled. No statistic of the data is computed by code, and no number
 is parsed by it.
 
 Two things are done for speed and change no decision: a text that occurs
@@ -799,28 +852,31 @@ columns themselves, so the types a database reports are not needed.
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures
-python3 python/chart_net.py        # 110 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 114 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
 cd web && npm test                 # TypeScript against Python, on every visual case
 ```
 
-The visual suite has 57 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 60 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. All 57 come out as expected. Every unit of the
+chart shows in a diff. All 60 come out as expected. Every unit of the
 chart network fires in at least one of them.
 
 Every table that came out wrong so far lacked a fact about its measures,
-not a rule for the chart: a copied column, two scales, a rate, a cross
-table. So what the type network says about the measures has a judged
-section of its own, on small tables: which measures share an axis, which
-column is a copy, whether a name says rate, whether the table is square,
-whether labels carry an order, and how wide the values range.
+not a rule for the chart: a copied column, two scales, values that do not
+add up, a cross table. So what the type network says about the measures
+has a judged section of its own, on small tables: which measures share an
+axis, which column is a copy, whether the values are whole numbers, which
+column is the sum of others, whether the totals are constant, whether the
+table is square and its values reciprocal, whether labels carry an order,
+and how wide the values range. Each fact is judged on tables that have it
+and on tables that nearly do.
 
 The suite accumulates. A table that came out wrong becomes a case: its
 file goes into `tests/visual/cases/`, and a line in `cases.tsv` says what
@@ -860,8 +916,8 @@ through in the browser, chart by chart and alternative by alternative.
 | `population_by_country` | country names: the geo role |
 | `monthly_with_missing` | one `n/a` among the numbers must not turn the measure into text; the line breaks there |
 | `sparse_line` | a value between two gaps is drawn as a point |
-| `regions_gdp_stocks` | two kinds of growth in percent, named in a column: bars side by side, since rates do not add up; counts in brackets after the names are no order |
-| `fx_cross_matrix` | currencies against the same currencies: a heatmap with two hues that meet at a rate of 1, on a log scale; a label column that repeats the rate is no second measure |
+| `regions_gdp_stocks` | two kinds of growth in percent, named in a column: bars side by side, since nothing in the numbers shows that they add up; counts in brackets after the names are no order |
+| `fx_cross_matrix` | currencies against the same currencies, and every rate times its inverse is 1: a heatmap with two hues that meet at 1, on a log scale; a label column that repeats the rate is no second measure |
 | `energy_cost_microseconds` | months as microseconds since 1970; three costs share a panel, the kilowatt-hours get their own |
 | `countries_two_scales` | income and life expectancy cannot share an axis: a panel of bars for each |
 | `regions_two_measures` | the colour is taken by the regions, so each measure gets a panel |
@@ -885,6 +941,9 @@ through in the browser, chart by chart and alternative by alternative.
 | `tab_units_nulls` | tabs, weights with `kg` and a thousands comma, `N/A`, a quoted name, and a column of `NULL`, which is dropped |
 | `fx_rates_json_lines` | JSON lines with dates as milliseconds since 1970, three currencies, and six measures: a panel per measure, a line per currency in each |
 | `fx_one_currency_json_lines` | the same for one currency: four scales, so four panels; rates that share a scale share a panel |
+| `revenue_cents_region_product` | revenue with cents: no evidence that the products add up, so bars side by side, and stacked bars as an alternative |
+| `market_shares` | shares that sum to 100 in every year: parts of a whole, so the columns alternative is stacked |
+| `costs_with_total` | the third column is the sum of the other two: the two parts are stacked, and the total is left out of the stack |
 | `json_lines` | JSON, one object per line; a key that is always null is dropped |
 | `irregular_smooth_curve` | x is irregular and shuffled, but the measure follows it smoothly: still a line |
 
@@ -900,14 +959,14 @@ through in the browser, chart by chart and alternative by alternative.
 | `src/useRecommendation.ts` | the React hooks: text in, a clean table out; a clean table in, charts out |
 | `src/App.tsx`, `src/Chart.tsx` | the page, and the fitting of a spec to its width |
 | `src/samples.json` | every visual case with its trap, for the sample picker of the page, written by `python/export.py` |
-| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 57 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
+| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 60 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 25 inputs and 59 probabilities of the chart network, the tokens,
+slot, the 27 inputs and 61 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
-network. All 73 agree. Numbers may differ in the last digits, since the two languages
+network. All 76 agree. Numbers may differ in the last digits, since the two languages
 add in a different order; nothing else may differ.
 
 What the design sessions decide stays in Python: the rules, the layers,
@@ -971,10 +1030,18 @@ Type detection:
 
 Charts:
 
-- Bars with colour are stacked unless the measure is averaged or its name
-  holds a word from the rate memory. A rate under a plain name (`churn`,
-  `nps`) is still stacked, and so is one whose `%` the input network took
-  off the cells: the type network does not see that unit yet.
+- Evidence that values add up is one-sided. Whole numbers count as
+  evidence, so percentages rounded to whole numbers and ratings from 1 to
+  5 are stacked. Amounts with decimals that do add up, such as revenue
+  with cents, stand side by side until the reader picks the stacked bars.
+- A total is found among the first 8 measure columns, as the sum of two
+  others or of all others, on at least 3 rows. A subtotal of three columns
+  out of five is not found. A total that is a row of its own (`Total`
+  among the regions) is not found either, and is drawn as one more bar.
+- Shares are found by a constant total. Shares that are rounded so that
+  they sum to 99.4 in one year and 100.2 in the next are not.
+- Ratios are found in cross tables only. A column of plain ratios far from
+  1 gets the log scale of one hue.
 - Measure columns are coloured on one axis if their ranges lie near each
   other, whatever their units. Revenue and a count of the same size share
   an axis; revenue in thousands and its margin in tens get a panel each.
@@ -1025,10 +1092,11 @@ Alternatives:
 
 - Scores are 100% or 0% almost everywhere. They only grade near a limit:
   the number of slices, points or rows.
-- Whether the parts of a pie add up to a meaningful whole cannot be seen
-  from the shape. A pie of temperatures by city would be offered.
+- A pie, a stacked area and stacked bars are offered without evidence
+  that the values add up. A pie of temperatures by city would be offered.
 - There is no line as an alternative to bars over a few dates or a short
-  scale, none to a cloud, and no grouped bars.
+  scale, and none to a cloud. Stacked bars have no alternative that puts them
+  side by side.
 - A heatmap is limited to the 10 values that colour allows.
 - Dots show the mean where the chart shows the mean. Dots for every raw
   row would say more.

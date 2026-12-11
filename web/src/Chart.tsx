@@ -17,8 +17,9 @@ function panelsAcross(spec: Spec): number {
  *  this only fits it to the page: a single view takes the width of its
  *  container, and on a narrow page the legend moves below. */
 function fitted(spec: Spec, narrow: boolean, panelWidth: number | null): Spec {
-  const out: Spec = { ...spec };
-  if (narrow) out.config = { ...spec.config, legend: { orient: "bottom", direction: "horizontal", columns: 3, ...spec.config?.legend } };
+  // Axis labels that would touch are thinned out: 1,000 and 1,200 need a gap.
+  const out: Spec = { ...spec, config: { ...spec.config, axis: { labelSeparation: 6, ...spec.config?.axis } } };
+  if (narrow) out.config = { ...out.config, legend: { orient: "bottom", direction: "horizontal", columns: 3, ...spec.config?.legend } };
   if (spec.layer && spec.layer[0].mark !== "rect") return out; // the table keeps its column step; a matrix fills the width
   if (panelWidth !== null) out.width = panelWidth;
   else out.width = "container";

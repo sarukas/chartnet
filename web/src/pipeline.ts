@@ -89,6 +89,7 @@ export interface Recommendation {
   measures: number[];
   groups: number[][]; // the measures by axis
   together: number[]; // the largest group: the one that a single chart colours
+  totals: number[]; // measures that are the sum of others
   scatterMeasures: number[];
   dayFirst: boolean[];
   inputs: number[];
@@ -172,6 +173,7 @@ export function recommend(input: Grid, info: InputInfo | null = null): Recommend
     measures: [...Array(n).keys()].filter((c) => rd.measureW[c] > 0.5),
     groups,
     together: groups.reduce((a, g) => (g.length > a.length ? g : a), [] as number[]),
+    totals: [...Array(n).keys()].filter((c) => rd.total[c] > 0.5),
     scatterMeasures: rd.measureSlots.map(pointed).filter((i): i is number => i !== null),
     dayFirst: rd.dateOrder.map((p) => p[1] > 0.5),
     inputs: rd.inputs,
@@ -262,10 +264,26 @@ function extraFields(r: Recommendation, label: number | null = null): [string, s
   return extra;
 }
 
-/** Bars of several colours whose values do not add up stand next to each other. */
+/** In a stack of measure columns, a column that is the total of the others
+ *  would count everything twice: it is left out of the stack. */
+function withoutTotals(r: Recommendation, spec: Spec): void {
+  const enc = spec.encoding;
+  if (r.color !== "measures" || !("color" in enc)) return;
+  const shown = r.measureFacet !== "none" ? r.measures : r.together;
+  const domain: string[] = enc.color.scale.domain;
+  const totals = domain.filter((_, k) => r.totals.includes(shown[k]));
+  if (totals.length && totals.length < domain.length) {
+    (spec.transform ??= []).push({ filter: { not: { field: "key", oneOf: totals } } });
+    enc.color.legend = { values: domain.filter((key) => !totals.includes(key)) };
+  }
+}
+
+/** Bars of several colours stand next to each other, unless the numbers
+ *  show that they add up: then they are stacked. */
 function sideBySide(r: Recommendation, spec: Spec): void {
   const enc = spec.encoding;
-  if (r.stack === "grouped" && "color" in enc) {
+  if (r.stack === "stacked") withoutTotals(r, spec);
+  else if ("color" in enc) {
     const along = enc.y?.field === "dim" ? "y" : "x";
     enc[along + "Offset"] = { field: enc.color.field, sort: enc.color.scale.domain };
   }
@@ -512,8 +530,9 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
     return scatterSpec(r, sm[0], sm[1], name === "bubble" ? sm[2] ?? null : null, r.di);
   }
   if (r.mark === "rect") r = { ...r, mark: "bar" }; // a matrix is drawn from its bars, and so are its alternatives
+  if (name === "stacked") r = { ...r, stack: "stacked" }; // the bars on top of each other
   const { $schema: _, ...spec } = fullSpec(r);
-  if (name === "bars") return spec;
+  if (name === "bars" || name === "stacked") return spec;
   const enc = spec.encoding;
   const faceted = "row" in enc || "column" in enc;
   const asColumns = () => {
@@ -530,6 +549,7 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
     sideBySide(r, spec);
   } else if (name === "area") {
     spec.mark = "area"; // the lines as stacked bands
+    withoutTotals(r, spec);
   } else if (name === "heatmap" || name === "grid") {
     // colour moves to the other axis, the measure becomes the colour
     const d = r.channel;

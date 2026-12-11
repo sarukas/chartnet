@@ -67,10 +67,12 @@ INPUTS = [
     "cloud",            # the first measure jumps between neighbouring values of the dimension, one row per value
     "together",         # the largest number of measure columns that share one axis
     "groups",           # number of axes the measure columns need: 1 if they all lie near each other
-    "rates",            # share of the measure columns whose name says the values do not add up (avg, pct, rate)
     "square",           # the dimension and the colour hold the same set of values: a cross table
     "orders",           # powers of ten between the smallest and the largest value of the first measure; 0 if any is not above zero
-    "below_one",        # share of the values of the first measure that lie below 1
+    "whole",            # share of the measure cells that are whole numbers: counts add up
+    "parts",            # a measure column is the sum of others, in every row
+    "shares",           # the values add up to the same total for every dimension value, or in every row
+    "reciprocal",       # a cross table of ratios: the value from A to B times the value from B to A is 1
 ]
 TOLERANCE = 0.005   # 1 repeat per 200 rows is not yet "values repeat"
 
@@ -110,9 +112,11 @@ L1.ramp("series_ordered", {"series_ordered": 1}, 0.5, 20.0)     # the colours ha
 L1.ramp("measures_ordered", {"measures_ordered": 1}, 0.5, 20.0)
 L1.ramp("square", {"square": 1}, 0.5, 20.0)
 L1.ramp("wide_range", {"orders": 1}, 2.0, 5.0)              # a factor of 100 or more: a linear colour would show one cell
-L1.ramp("some_below", {"below_one": 1}, 0.1, 20.0)          # ratios: a good part of the values on each side of 1
-L1.ramp("some_above", {"below_one": -1}, -0.9, 20.0)
-L1.ramp("rates", {"rates": 1}, 0.5, 20.0)                   # means, shares, rates: values that are no parts of a whole
+# Evidence in the numbers that the values are parts of a whole, or ratios.
+L1.ramp("whole", {"whole": 1}, 0.95, 20.0)                  # all whole numbers: counts
+L1.ramp("parts", {"parts": 1}, 0.5, 20.0)
+L1.ramp("shares", {"shares": 1}, 0.5, 20.0)
+L1.ramp("reciprocal", {"reciprocal": 1}, 0.8, 10.0)
 L1.ramp("negative", {"negative": 1}, 0.02, 25.0)            # any real share of values below zero
 # Conditions for the alternatives. These are slow ramps, so that the score
 # of an alternative falls off, and does not drop.
@@ -154,6 +158,8 @@ L2.unit("by_value", merge({"categorical": 1}, r("ordered_labels", -1)))   # name
 # Two ORs, each as a ramp of its own: something could be the colour; the measure is split into parts.
 L2.ramp("coloured", merge({"has_series": 1}, r("several_together"), r("many_together", -1)), 0.5, 1.0)
 L2.ramp("split", merge({"has_series": 1}, r("several_together")), 0.5, 1.0)
+# A third OR: the numbers show that the values add up.
+L2.ramp("adds_up", merge(r("whole"), r("parts"), r("shares")), 0.5, 1.0)
 L2.freeze()
 
 # Layer 3 (ReLU): the alternatives, and which colours are ordered. It reads
@@ -162,11 +168,14 @@ L3 = Layer(join(L1, L2))
 LINE_HERE = {"time": 1, "curve": 1}
 L3.unit("columns", merge(LINE_HERE, r("many_points", -1), r("over4_series", -1), r("over4_together", -1)))
 L3.unit("stack_loss", merge(r("negative"), r("split")), -1)        # stacked parts below zero mislead
-# a stacked area: a line split by colour, whose parts add up: not averaged, not rates, not below zero
-L3.unit("area", merge(LINE_HERE, r("coloured"), r("key_repeats", -1), r("negative", -1), r("rates", -1)), -1)
+# a stacked area: a line split by colour, whose parts may add up: not averaged, not below zero
+L3.unit("area", merge(LINE_HERE, r("coloured"), r("key_repeats", -1), r("negative", -1)), -1)
+# stacked bars, where the bars stand side by side for want of evidence: coloured bars, not averaged, not below zero
+L3.unit("stackable", merge(r("coloured"), r("several"), r("adds_up", -1), r("key_repeats", -1), r("negative", -1),
+                           {"time": -1, "curve": -1, "scatter_n": -1, "scatter_c": -1, "matrix": -1}), -1)
 # a pie: 2 to 6 names, parts that are not split again, not averaged, not below zero
 L3.unit("pie", merge({"categorical": 1, "has_series": -1}, r("several"), r("many_slices", -1),
-                     r("several_together", -1), r("key_repeats", -1), r("negative", -1), r("rates", -1)), -1)
+                     r("several_together", -1), r("key_repeats", -1), r("negative", -1)), -1)
 # a heatmap: colour on bars or lines; not in a hierarchy, where the colour is a parent and the grid would be empty
 L3.unit("heatmap", merge(r("coloured"), r("several"), {"scatter_n": -1, "scatter_c": -1, "facet1_nested": -1}), -1)
 L3.unit("dots", merge(r("several"), {"scatter_n": -1, "scatter_c": -1}))       # unless the chart is dots already
@@ -182,7 +191,7 @@ L3.unit("ordered_series", merge({"has_series": 1}, r("series_ordered")), -1)
 L3.unit("ordered_measures", merge({"wide": 1, "has_series": -1}, r("measures_ordered")), -1)
 L3.freeze()
 
-# Output (linear): the logits of the twenty-three heads. It reads all three
+# Output (linear): the logits of the twenty-four heads. It reads all three
 # layers, so a ramp or a flag needs no unit to carry it forward.
 G = 6.0   # a fully-on gate gives a logit margin of 6: about 99.8% for two tokens
 HEADS = [
@@ -211,12 +220,13 @@ HEADS = [
     ("alt.bubble", ["no", "yes"]),
     ("alt.grid", ["no", "yes"]),
     ("alt.bars", ["no", "yes"]),
+    ("alt.stacked", ["no", "yes"]),
 ]
-ALTERNATIVES = ["table", "columns", "dots", "pie", "area", "heatmap", "scatter", "bubble", "grid", "bars"]
+ALTERNATIVES = ["table", "columns", "dots", "pie", "area", "heatmap", "scatter", "bubble", "grid", "bars", "stacked"]
 # Among alternatives that work equally well, the one that changes least
 # comes first. A bias per head keeps that order in the scores. It is small
 # against a gate (12), and larger than the noise a soft header leaves in a count.
-NEAREST = ["dots", "columns", "area", "pie", "heatmap", "grid", "bars", "scatter", "bubble", "table"]
+NEAREST = ["dots", "stacked", "columns", "area", "pie", "heatmap", "grid", "bars", "scatter", "bubble", "table"]
 EDGE = {a: 2.1 * (len(NEAREST) - 1 - i) / (len(NEAREST) - 1) for i, a in enumerate(NEAREST)}
 
 LINE = {"time": G, "curve": G}
@@ -266,13 +276,13 @@ ROWS_OUT = [
     ({"ordered_series": 2 * G, "ordered_measures": 2 * G}, -G),   # color.scale = ordinal
     ({}, 0),                                            # measure.scale = sequential
     (r("negative", 2 * G), -G),                         # measure.scale = diverging   values on both sides of zero
-    (r("wide_range", 2 * G), -G),                       # measure.scale = log         values above zero over a wide range
-    (merge(r("wide_range", 2 * G), r("some_below", 2 * G), r("some_above", 2 * G)), -4.5 * G),   # measure.scale = ratio   a wide range on both sides of 1: two hues that meet at 1
+    (merge(r("wide_range", 2 * G), r("reciprocal", -4 * G)), -G),   # measure.scale = log     values above zero over a wide range
+    (merge(r("reciprocal", 2 * G), r("negative", -2 * G)), -G),     # measure.scale = ratio   there times back is 1: two hues that meet at 1
     ({}, G / 2),                                        # measure.facet = none
     ({"panels": 2 * G, "rows_taken": -2 * G}, 0),       # measure.facet = row      down the page, if the rows are free
     (merge({"panels": 2 * G, "rows_taken": G, "facet2": -2 * G}, r("over4_measures", -2 * G)), -G),   # measure.facet = column   else side by side, up to 4
-    ({}, G / 2),                                        # stack = stacked   parts of a whole
-    (merge(r("rates", 2 * G), r("key_repeats", 2 * G), {"lone_repeats": 4 * G}), -G / 2),   # stack = grouped   means and rates do not add up
+    (merge(r("adds_up", 2 * G), r("key_repeats", -2 * G), {"lone_repeats": -4 * G}), -G / 2),   # stack = stacked   the numbers show parts of a whole
+    ({}, G / 2),                                        # stack = grouped   side by side is never wrong
     ({}, 0),                                            # alt.table = no
     alt("table", merge(r("several", 2 * G), r("many_marks", -G / 2))),    # alt.table = yes   always, less so for long tables
     ({}, 0),                                            # alt.columns = no
@@ -294,13 +304,15 @@ ROWS_OUT = [
     alt("grid", merge({"heatmap": 2 * G, "panels": -2 * G}, r("negative", -2 * G))),
     ({}, 0),                                            # alt.bars = no
     alt("bars", merge({"matrix": 4 * G}, r("several", 4 * G)), -5 * G),                     # the bars that a matrix would otherwise be
+    ({}, 0),                                            # alt.stacked = no
+    alt("stacked", {"stackable": 2 * G}),               # the bars on top of each other, if the reader knows they add up
 ]
 W_OUT = read_out(join(L1, L2, L3), [w for w, _ in ROWS_OUT])
 B_OUT = np.array([b for _, b in ROWS_OUT])
 
 
 def forward(x):
-    """Returns the 59 probabilities: a softmax within each head."""
+    """Returns the 61 probabilities: a softmax within each head."""
     a1 = L1(x)
     a2 = L2(a1)
     a3 = L3(np.concatenate([a1, a2]))
@@ -325,7 +337,7 @@ def decode(p):
 
 def features(kind, distinct, rows, series=0, keys=None, measures=1,
              facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
-             series_ordered=False, measures_ordered=False, together=None, groups=None, rates=False, square=False, orders=0.0, below_one=0.0):
+             series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False):
     """Inputs for a table described by counts, for the judging harness.
     series, facet1, facet2: distinct values of that column, 0 if there is none.
     keys: distinct (dimension, colour, facets) keys; the dimension's own if not given.
@@ -339,13 +351,13 @@ def features(kind, distinct, rows, series=0, keys=None, measures=1,
         distinct, rows - distinct, rows,
         series > 0, series, rows - keys, measures,
         facet1 > 0, facet1, nested, facet2 > 0, ordered, negative, series_ordered, measures_ordered, cloud,
-        together, groups, rates, square, orders, below_one,
+        together, groups, square, orders, whole, parts, shares, reciprocal,
     ], dtype=float)
 
 
 def reference(kind, distinct, rows, series=0, keys=None, measures=1,
               facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
-              series_ordered=False, measures_ordered=False, together=None, groups=None, rates=False, square=False, orders=0.0, below_one=0.0):
+              series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False):
     """The crisp rule the network was compiled from."""
     keys = distinct if keys is None else keys
     together = measures if together is None else together
@@ -385,27 +397,30 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
         "column" if not facet2 and measures <= 4 else "none"
     sort = "ascending" if kind == "numeric" else "-measure" if kind == "categorical" and not ordered else "none"
     matrix = kind == "categorical" and series and square and one_per_mark and measures < 2
-    return ("text" if lone else "point" if scatter else "line" if line else "rect" if matrix else "bar",
+    adds_up = whole or parts or shares
+    mark = "text" if lone else "point" if scatter else "line" if line else "rect" if matrix else "bar"
+    return (mark,
             "detail" if scatter_c else "x" if line or scatter_n else "y", dtype,
             "none" if one_per_mark else "mean", color, f1, f2, sort, "measure" if size else "none",
             "ordinal" if (series_ordered if series else measures_ordered and 2 <= together <= 10)
             else "categorical",
-            "diverging" if negative else "sequential" if orders < 2 else "ratio" if 0.1 < below_one < 0.9 else "log",
+            "diverging" if negative else "ratio" if reciprocal else "log" if orders >= 2 else "sequential",
             measure_facet,
-            "grouped" if rates or not one_per_mark else "stacked",
+            "stacked" if adds_up and one_per_mark else "grouped",
             *("yes" if ok else "no" for ok in (
                 not lone,                                                          # table
                 line and distinct <= 24 and series <= 4 and together <= 4
                 and not (negative and (series or together >= 2)),                  # columns
                 not lone and not scatter and not matrix,                           # dots
                 kind == "categorical" and 2 <= distinct <= 6 and not series and together < 2
-                and one_per_mark and not negative and not panels and not rates,    # pie
-                line and color != "none" and one_per_mark and not negative and not rates,   # area
+                and one_per_mark and not negative and not panels,                  # pie
+                line and color != "none" and one_per_mark and not negative,        # area
                 color != "none" and not scatter and not (facet1 and nested) and not panels and not matrix,   # heatmap
                 measures == 2 and distinct >= 5 and not scatter_c,                 # scatter
                 measures == 3 and distinct >= 5 and not negative and not scatter_c,     # bubble
                 color != "none" and not scatter and not (facet1 and nested) and not panels and not negative,   # grid
-                matrix and not lone)))                                             # bars
+                matrix and not lone,                                               # bars
+                mark == "bar" and color != "none" and not adds_up and one_per_mark and not negative)))   # stacked
 
 
 # Cases labelled by judgement, not by the rule:
@@ -532,7 +547,7 @@ JUDGED = [
     ("monthly, wide: 4 region columns on one axis", "temporal", 24, 24, L, "temporal", "none", "measures",
      dict(measures=4), {"measure.facet": "none"}),
     ("7 regions x 2 kinds of growth, in percent", "categorical", 7, 13, B, "nominal", "none", "series",
-     dict(series=2, keys=13, rates=True), {"stack": "grouped", "alt.heatmap": "yes", "alt.grid": "yes"}),
+     dict(series=2, keys=13, whole=False), {"stack": "grouped", "alt.heatmap": "yes", "alt.grid": "yes", "alt.stacked": "yes"}),
     ("profit by 6 units x 4 quarters, some at a loss", "categorical", 6, 24, B, "nominal", "none", "series",
      dict(series=4, keys=24, negative=True), {"alt.heatmap": "yes", "alt.grid": "no"}),
     ("4 regions x 3 products, revenue", "categorical", 4, 12, B, "nominal", "none", "series",
@@ -540,14 +555,22 @@ JUDGED = [
     ("mean ticket by 4 stores x 3 channels, raw rows", "categorical", 4, 900, B, "nominal", "mean", "series",
      dict(series=3, keys=12), {"stack": "grouped"}),
     ("monthly churn rate x 3 segments", "temporal", 24, 72, L, "temporal", "none", "series",
-     dict(series=3, keys=72, rates=True), {"alt.area": "no", "alt.columns": "yes"}),
+     dict(series=3, keys=72, whole=False), {"alt.area": "yes", "alt.columns": "yes"}),
     ("market share of 5 brands, one row each", "categorical", 5, 5, B, "nominal", "none", "none",
-     dict(rates=True), {"alt.pie": "no"}),
+     dict(whole=False), {"alt.pie": "yes"}),
     ("7 currencies x 7 currencies, cross rates from 0.005 to 200", "categorical", 7, 49, "rect", "nominal", "none", "series",
-     dict(series=7, keys=49, square=True, orders=4.6, rates=True, below_one=0.43),
+     dict(series=7, keys=49, square=True, orders=4.6, whole=False, reciprocal=True),
      {"measure.scale": "ratio", "alt.heatmap": "no", "alt.bars": "yes", "alt.grid": "yes", "alt.dots": "no"}),
     ("6 cities x 6 cities, distances from 3 to 9000 km", "categorical", 6, 36, "rect", "nominal", "none", "series",
      dict(series=6, keys=36, square=True, orders=3.5), {"measure.scale": "log"}),
+    ("4 regions x 3 products, revenue with cents", "categorical", 4, 12, B, "nominal", "none", "series",
+     dict(series=3, keys=12, whole=False), {"stack": "grouped", "alt.stacked": "yes"}),
+    ("5 years x 3 brands, market shares that add up to 100", "categorical", 5, 15, B, "nominal", "none", "series",
+     dict(series=3, keys=15, whole=False, shares=True), {"stack": "stacked", "alt.stacked": "no"}),
+    ("6 sites: fixed cost, variable cost and their total, with cents", "categorical", 6, 6, B, "nominal", "none", "measures",
+     dict(measures=3, whole=False, parts=True), {"stack": "stacked"}),
+    ("4 regions x 3 products, profit with cents, some at a loss", "categorical", 4, 12, B, "nominal", "none", "series",
+     dict(series=3, keys=12, whole=False, negative=True), {"stack": "grouped", "alt.stacked": "no"}),
     ("5 teams x 5 teams, goals scored against each other", "categorical", 5, 25, "rect", "nominal", "none", "series",
      dict(series=5, keys=25, square=True), {"measure.scale": "sequential", "alt.bars": "yes"}),
     ("4 regions x 4 products: not the same names", "categorical", 4, 16, B, "nominal", "none", "series",
@@ -636,11 +659,13 @@ def main():
                dict(measures=5, together=5, negative=True), dict(measures=3, together=2, series=3),
                dict(measures=6, together=2, groups=4), dict(measures=4, together=2, groups=2),
                dict(measures=2, series=3), dict(measures=5, series=3), dict(measures=4, together=1, cloud=True),
-               dict(rates=True), dict(rates=True, series=3), dict(rates=True, measures=3),
+               dict(whole=False), dict(whole=False, series=3), dict(whole=False, measures=3), dict(whole=False, series=3, shares=True),
+               dict(whole=False, measures=3, parts=True), dict(whole=False, series=3, negative=True),
                dict(series=3, square=True), dict(series=3, square=True, measures=2), dict(series=3, square=True, negative=True),
                dict(orders=3.0), dict(orders=3.0, series=3, square=True), dict(orders=1.0, series=3),
-               dict(orders=3.0, below_one=0.5), dict(orders=3.0, below_one=1.0), dict(orders=1.0, below_one=0.5),
-               dict(orders=3.0, below_one=0.5, series=3, square=True)]
+               dict(orders=3.0, reciprocal=True), dict(orders=1.0, reciprocal=True, series=3, square=True),
+               dict(orders=3.0, reciprocal=True, series=3, square=True, whole=False),
+               dict(reciprocal=True, negative=True, series=3, square=True)]
     for f1, nested, f2, ordered in itertools.product((0, 3, 4, 5, 40), (False, True), (0, 3), (False, True)):
         splits.append(dict(facet1=f1, nested=nested and f1 > 0, facet2=f2 if f1 else 0, ordered=ordered,
                            series=3 if f2 else 0))

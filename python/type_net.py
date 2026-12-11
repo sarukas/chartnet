@@ -29,8 +29,6 @@ Run this file to judge the cell encoder, the column roles, the distinct
 count, the number reader, spacing, smoothness, the place memory and the
 date order.
 """
-import re
-
 import numpy as np
 
 import vocab
@@ -165,6 +163,7 @@ C1.at_least("dashes2", {"dash": 1}, 2)
 C1.at_least("slash", {"slash": 1}, 1)
 C1.at_least("slashes2", {"slash": 1}, 2)
 C1.at_least("slashes3", {"slash": 1}, 3)
+C1.at_least("dot", {"dot": 1}, 1)
 C1.at_least("dots2", {"dot": 1}, 2)
 C1.at_least("colon", {"colon": 1}, 1)
 C1.at_least("space", {"space": 1}, 1)
@@ -206,6 +205,7 @@ C2.unit("geo", r("place"))
 C2.unit("digit", r("free_groups"))                 # a label with a digit or a month in it;  not  Europe (31)
 C2.unit("word", r("period_word"))                  # carries an order of its own: 18-24, Jan
 C2.unit("minus", r("lead_minus"))
+C2.unit("fraction", r("dot"))                      # a number with a decimal point is no count
 C2.unit("day_first", r("first_big"))               # 25/3/2024: the first part is no month
 C2.unit("month_first", r("second_big"))            # 3/25/2024
 C2.unit("slashed", r("slashes2"))
@@ -223,16 +223,17 @@ for name in ["nonempty", "year", "geo", "digit", "word", "day_first", "month_fir
              "epoch_ns"]:
     C3.unit(name, {name: 1})
 C3.unit("number", {"number": 1, "epoch_s": -1, "epoch_ms": -1, "epoch_us": -1, "epoch_ns": -1})     # a timestamp is a date, not a number
+C3.unit("whole", {"number": 1, "fraction": -1, "epoch_s": -1, "epoch_ms": -1, "epoch_us": -1, "epoch_ns": -1})
 C3.unit("negative", {"number": 1, "minus": 1}, -1)  # a number below zero: no slice of a pie
 DATES = {"date_a": 1, "date_b": 1, "date_c": 1, "epoch_s": 1, "epoch_ms": 1, "epoch_us": 1, "epoch_ns": 1}
 C3.unit("date+", DATES)
 C3.unit("date-", DATES, -1)
 C3.freeze()
 CELL_OUT = ["nonempty", "number", "date", "year", "geo", "digit", "word", "negative",
-            "day_first", "month_first", "slashed", "epoch_s", "epoch_ms", "epoch_us", "epoch_ns"]
+            "day_first", "month_first", "slashed", "whole", "epoch_s", "epoch_ms", "epoch_us", "epoch_ns"]
 C4 = read_out(C3, [{"nonempty": 1}, {"number": 1}, r("date"), {"year": 1}, {"geo": 1},
                    {"digit": 1}, {"word": 1}, {"negative": 1},
-                   {"day_first": 1}, {"month_first": 1}, {"slashed": 1},
+                   {"day_first": 1}, {"month_first": 1}, {"slashed": 1}, {"whole": 1},
                    {"epoch_s": 1}, {"epoch_ms": 1}, {"epoch_us": 1}, {"epoch_ns": 1}])                          # layer 4: linear
 
 
@@ -707,19 +708,6 @@ def axis_groups(values, counted, measure_w):
     return groups
 
 
-# Rate memory: words that say a measure does not add up (avg, pct, rate,
-# share, price ...). The name of a column is read word by word, each word
-# attends to the memory with the equality score, and the bit is 1 if any
-# word is in it.
-RATE_MEMORY = np.array([fingerprint(w, fold=True) for w in sorted(set(vocab.RATES))])
-
-
-def rate_bit(text):
-    words = np.array([fingerprint(w, fold=True) for w in re.findall(r"[^\W\d_]+|%", text)]).reshape(-1, FP_DIM)
-    d2 = ((RATE_MEMORY[None] - words[:, None]) ** 2).sum(axis=2)
-    return float(min(np.maximum(1 - d2, 0).sum(), 1.0))
-
-
 # A measure that repeats an earlier column cell for cell, such as a column
 # of labels for the same numbers, is not a second measure. Equality
 # attention compares the two cells of every row; a column is a copy if all
@@ -738,6 +726,54 @@ OWN.freeze()
 SQUARE = Layer(["both", "dimension", "colour"])
 SQUARE.unit("square", {"both": -2, "dimension": 1, "colour": 1}, 1)
 SQUARE.freeze()
+
+# Evidence, in the numbers alone, that values are parts of a whole or are
+# ratios. FLAT says that a spread or a remainder is nothing next to the
+# values (under half a percent); ALL is a soft AND of three conditions.
+#   total       a measure equals the sum of two others, or of all others, in every row
+#   shares      the values of every dimension value, or of every row of measure columns, add up to the same total
+#   reciprocal  in a cross table, the value from A to B times the value from B to A is 1
+FLAT = Layer(["spread"])
+FLAT.unit("flat", {"spread": -200}, 1)
+FLAT.freeze()
+ALL = Layer(["a", "b", "c"])
+ALL.unit("all", {"a": 1, "b": 1, "c": 1}, -2)
+ALL.freeze()
+INVERSE = Layer(["product"])
+INVERSE.unit("over", {"product": 50}, -50)
+INVERSE.unit("under", {"product": -50}, 50)
+INVERSE.freeze()
+ONE = Layer(INVERSE.names)
+ONE.unit("one", {"over": -1, "under": -1}, 1)       # the product is 1, within two percent
+ONE.freeze()
+MAX_SUMS = 8       # sums are tried over the first measures only: the search is cubic
+
+
+def flat(spread):
+    return float(FLAT(np.array([spread]))[0])
+
+
+def matches(a, b):
+    """Equality attention between two lines of fingerprints: 1 for the same text, 0 for any other."""
+    a, b = a[:MAX_ROWS], b[:MAX_ROWS]
+    return np.maximum(1 - ((a * a).sum(axis=1)[:, None] + (b * b).sum(axis=1)[None, :] - 2 * a @ b.T), 0)
+
+
+def sums(values, counted, measure_w):
+    """Which measures are the total of others: 1 for a column that equals
+    the sum of two other measures, or of all the others, in every row."""
+    n = len(measure_w)
+    some = [c for c in range(n) if measure_w[c] > 0.5][:MAX_SUMS]
+    total = np.zeros(n)
+    for c in some:
+        others = [a for a in some if a != c]
+        tries = [(a, b) for i, a in enumerate(others) for b in others[i + 1:]] + ([tuple(others)] if len(others) > 2 else [])
+        for parts in tries:
+            rows = counted[:, [c, *parts]].min(axis=1) > 0.5
+            if rows.sum() >= 3:
+                rest = np.abs(values[rows][:, list(parts)].sum(axis=1) - values[rows, c]).max()
+                total[c] = max(total[c], flat(rest / max(np.abs(values[rows, c]).max(), 1e-12)))
+    return total
 
 
 # ---- one reading of the table --------------------------------------------
@@ -812,10 +848,32 @@ def read(grid, cells, fp):
     # How many powers of ten the first measure spans, if all its values are above zero.
     span = (values @ first[:n])[both_first := weights * (is_number @ first[:n]) > 0.5]
     orders = float(np.log10(span.max() / span.min())) if len(span) and span.min() > 0 else 0.0
-    below_one = float((span < 1).mean()) if len(span) else 0.0
 
     groups = axis_groups(values, weights[:, None] * is_number, measure_w)
     together = max((g.sum() for g in groups), default=0.0)
+
+    # Do the values add up, or are they ratios? Answered from the numbers.
+    counted = weights[:, None] * is_number
+    whole_cells = cells[:, :, CELL_OUT.index("whole")]
+    whole = measure_w @ ((weights[:, None] * whole_cells).sum(axis=0) / np.maximum(counted.sum(axis=0), 1.0)) \
+        / max(measure_w.sum(), 1.0)
+    total = sums(values, counted, measure_w)
+    v1, m = values @ first[:n], min(n_rows, MAX_ROWS)
+    w1 = (weights * (is_number @ first[:n]) * (here @ dim[:n]))[:m]
+    dim_fp, colour_fp = gather(dim)[:m], gather(colour)[:m]
+    spread = lambda t, w: (t[w > 0.5].max() - t[w > 0.5].min()) / max(np.abs(t[w > 0.5]).max(), 1e-12) if (w > 0.5).any() else 1.0
+    per_value = matches(dim_fp, dim_fp) @ (w1 * v1[:m])          # the total of each dimension value, by attention
+    largest = max(groups, key=lambda g: g.sum(), default=np.zeros(n)) * (1 - total)
+    in_row = counted[:, largest > 0.5].min(axis=1, initial=1.0) * weights
+    shares = max(
+        ALL(np.array([flat(spread(per_value, w1)), 1 - colour[n], min(max(dim[:n] @ distinct - 1, 0), 1)]))[0],
+        ALL(np.array([flat(spread(values @ largest, in_row)), colour[n], min(max(largest.sum() - 1, 0), 1)]))[0]
+        * min(max(in_row.sum() - 1, 0), 1))
+    w2 = w1 * (here @ colour[:n])[:m]
+    swapped = matches(dim_fp, colour_fp) * matches(colour_fp, dim_fp)       # the row that runs the other way
+    paired = np.minimum(swapped @ w2, 1) * w2
+    one = ONE(INVERSE((v1[:m] * (swapped @ (w2 * v1[:m])))[:, None]))[:, 0]
+    reciprocal = square * (paired @ one) / max(paired.sum(), 1.0)
 
     x = np.array([
         dim[:n] @ get("date"), dim[:n] @ get("number"), dim[:n] @ (get("text") + get("geo")),
@@ -832,16 +890,18 @@ def read(grid, cells, fp):
         cloud,
         together,                                          # the most measures that share one axis
         len(groups),                                       # the axes the measures need
-        p_header[0] * (measure_w @ np.array([rate_bit(t) for t in grid[0]])) / max(measure_w.sum(), 1.0),
         square,                                            # the dimension and the colour hold the same values
         orders,                                            # powers of ten between the smallest and largest value
-        below_one,                                         # share of the first measure's values below 1
+        whole,                                             # share of the measure cells that are whole numbers
+        total.max(initial=0.0),                            # a measure is the sum of others
+        shares,                                            # the values add up to the same total everywhere
+        reciprocal,                                        # a cross table of ratios: there times back is 1
     ])
     # The measures in order, for the axes and the size of a scatter: each
     # attention is pushed off the columns the ones before it took.
     second = attend(measure_w - 5 * first[:n] - POSITION * np.arange(n) / max(n, 1), 0.5)
     third = attend(measure_w - 5 * first[:n] - 5 * second[:n] - POSITION * np.arange(n) / max(n, 1), 0.5)
-    return dict(p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, inputs=x, rows=rows_total, rough=rough,
+    return dict(p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, total=total, inputs=x, rows=rows_total, rough=rough,
                 date_order=date_order, measure_slots=[first, second, third],
                 acts=acts, **att)
 
@@ -1030,7 +1090,7 @@ def main():
     # What the reading says about the measures. Every table that came out
     # wrong so far lacked one of these, so each is judged here on a small
     # table of its own: (description, header, rows, expected).
-    print("\n== measures: copies, axes, rates, cross tables, labels ==")
+    print("\n== measures: copies, axes, sums, shares, ratios, cross tables, labels ==")
     months = [f"2025-{m:02d}" for m in range(1, 9)]
     names = ["North", "South", "East", "West", "Centre", "Coast", "Hills", "Plain"]
     pairs = [(a, b) for a in names[:3] for b in names[:3]]
@@ -1053,12 +1113,28 @@ def main():
          [[m, round(100 + 90 * jig[i]), round(100 + 90 * jig[i]) + (i == 3)] for i, m in enumerate(months)], dict(groups=[[1, 2]])),
         ("regions against products", ["region", "product", "revenue"],
          [[a, ["Pens", "Ink", "Paper"][i % 3], round(10 + 40 * jig[i])] for i, (a, _) in enumerate(pairs)],
-         dict(square=False, rates=False)),
-        ("a name that says mean and percent", ["area", "avg_growth_pct"],
-         [[n, round(2 + 9 * jig[i], 1)] for i, n in enumerate(names)], dict(rates=True)),
-        ("price per unit", ["area", "Price per unit"], [[n, round(2 + 9 * jig[i], 1)] for i, n in enumerate(names)], dict(rates=True)),
-        ("operating profit holds no rate word", ["area", "operating profit"],
-         [[n, round(2 + 9 * jig[i], 1)] for i, n in enumerate(names)], dict(rates=False)),
+         dict(square=False, reciprocal=False, whole=True)),
+        ("growth in percent, with decimals", ["area", "growth"],
+         [[n, round(2 + 9 * jig[i], 1)] for i, n in enumerate(names)], dict(whole=False, parts=False, shares=False)),
+        ("head counts", ["area", "staff"],
+         [[n, round(20 + 300 * jig[i])] for i, n in enumerate(names)], dict(whole=True)),
+        ("two parts and their total", ["month", "base", "above", "cost"],
+         [[m, round(30 + 250 * jig[i], 2), round(20 + 130 * jig[7 - i], 2),
+           round(30 + 250 * jig[i], 2) + round(20 + 130 * jig[7 - i], 2)] for i, m in enumerate(months)],
+         dict(parts=True, total=[3], whole=False)),
+        ("three columns, none the sum of the others", ["month", "north", "south", "west"],
+         [[m, round(30 + 250 * jig[i], 2), round(20 + 130 * jig[7 - i], 2), round(60 + 90 * jig[(i + 3) % 8], 2)]
+          for i, m in enumerate(months)], dict(parts=False, total=[])),
+        ("market shares that add up to 100", ["year", "brand", "share"],
+         [[y, b, v] for y, vs in zip(["2022", "2023", "2024"], [(41.5, 33.2, 25.3), (39.1, 35.4, 25.5), (36.6, 38.0, 25.4)])
+          for b, v in zip(["Alpha", "Beta", "Gamma"], vs)], dict(shares=True, whole=False)),
+        ("shares in columns", ["year", "alpha", "beta", "gamma"],
+         [[y, *vs] for y, vs in zip(["2021", "2022", "2023", "2024"],
+                                    [(0.42, 0.33, 0.25), (0.415, 0.332, 0.253), (0.391, 0.354, 0.255), (0.366, 0.38, 0.254)])],
+         dict(shares=True)),
+        ("revenue with cents by month and area", ["month", "area", "revenue"],
+         [[m, a, round(100 + 90 * jig[i] + 40 * k, 2)] for i, m in enumerate(months[:4]) for k, a in enumerate(names[:3])],
+         dict(shares=False, whole=False, parts=False)),
         ("counts in brackets after the names", ["area", "sales"],
          [[f"{n} ({3 * i + 1})", round(20 + 30 * jig[i])] for i, n in enumerate(names)], dict(ordered=False)),
         ("age bands", ["age", "sales"],
@@ -1066,10 +1142,13 @@ def main():
          dict(ordered=True)),
         ("ratios around 1 over four decades", ["from", "to", "rate"],
          [[a, b, [1, 0.005, 0.9, 190, 1, 170, 1.1, 0.006, 1][i]] for i, (a, b) in enumerate(pairs)],
-         dict(square=True, wide=True, both_sides=True)),
+         dict(square=True, wide=True, reciprocal=False)),
+        ("cross rates: there times back is 1", ["from", "to", "rate"],
+         [[a, b, round({"North": 1, "South": 4.4675, "East": 174.42}[b] / {"North": 1, "South": 4.4675, "East": 174.42}[a], 9)]
+          for a, b in pairs], dict(square=True, reciprocal=True)),
         ("distances over three decades", ["from", "to", "km"],
          [[a, b, [3, 40, 900, 40, 3, 5000, 900, 5000, 3][i]] for i, (a, b) in enumerate(pairs)],
-         dict(square=True, wide=True, both_sides=False)),
+         dict(square=True, wide=True, reciprocal=False)),
     ]
     wrong = 0
     for desc, head, rows, want in tables:
@@ -1078,7 +1157,9 @@ def main():
         rd = readings[int(p_orientation.argmax())]
         x = rd["inputs"]
         got = dict(groups=[[c for c in range(len(head)) if g[c] > 0.5] for g in rd["groups"]],
-                   ordered=x[14] > 0.5, rates=x[-4] > 0.5, square=x[-3] > 0.5, wide=x[-2] >= 2, both_sides=0.1 < x[-1] < 0.9)
+                   total=[c for c in range(len(head)) if rd["total"][c] > 0.5],
+                   ordered=x[14] > 0.5, square=x[-6] > 0.5, wide=x[-5] >= 2, whole=x[-4] > 0.95, parts=x[-3] > 0.5,
+                   shares=x[-2] > 0.5, reciprocal=x[-1] > 0.8)
         bad = {k: got[k] for k in want if got[k] != want[k]}
         wrong += bool(bad)
         print(f"{desc:36s} " + ", ".join(f"{k} = {got[k]}" for k in want) + (f"  <-- MISMATCH, judged {want}" if bad else ""))

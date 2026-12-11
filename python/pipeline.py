@@ -138,6 +138,7 @@ def recommend(grid, info=None):
                 f1=pointed(rd["facet1"]), f2=pointed(rd["facet2"]),
                 measures=[c for c in range(n) if rd["measure_w"][c] > 0.5],
                 groups=groups, together=max(groups, key=len, default=[]),
+                totals=[c for c in range(n) if rd["total"][c] > 0.5],        # measures that are the sum of others
                 scatter_measures=[pointed(a) for a in rd["measure_slots"] if pointed(a) is not None],
                 day_first=[bool(p[1] > 0.5) for p in rd["date_order"]],
                 inputs=rd["inputs"], probs=probs,
@@ -179,10 +180,27 @@ def lone_points(values, fields):
                for a in lines.values() if not all(a) for i in range(len(a)))
 
 
-def side_by_side(r, spec):
-    """Bars of several colours whose values do not add up stand next to each other."""
+def without_totals(r, spec):
+    """In a stack of measure columns, a column that is the total of the
+    others would count everything twice: it is left out of the stack."""
     enc = spec["encoding"]
-    if r["stack"] == "grouped" and "color" in enc:
+    if r["color"] != "measures" or "color" not in enc:
+        return
+    shown = r["measures"] if r["measure_facet"] != "none" else r["together"]
+    domain = enc["color"]["scale"]["domain"]
+    totals = [key for key, i in zip(domain, shown) if i in r["totals"]]
+    if totals and len(totals) < len(domain):
+        spec.setdefault("transform", []).append({"filter": {"not": {"field": "key", "oneOf": totals}}})
+        enc["color"]["legend"] = {"values": [key for key in domain if key not in totals]}
+
+
+def side_by_side(r, spec):
+    """Bars of several colours stand next to each other, unless the numbers
+    show that they add up: then they are stacked."""
+    enc = spec["encoding"]
+    if r["stack"] == "stacked":
+        without_totals(r, spec)
+    elif "color" in enc:
         along = "y" if "y" in enc and enc["y"].get("field") == "dim" else "x"
         enc[along + "Offset"] = {"field": enc["color"]["field"], "sort": enc["color"]["scale"]["domain"]}
 
@@ -430,8 +448,10 @@ def alternative_spec(r, name):
         return scatter_spec(r, *r["scatter_measures"][:3 if name == "bubble" else 2], label=r["di"])
     if r["mark"] == "rect":                      # a matrix is drawn from its bars, and so are its alternatives
         r = {**r, "mark": "bar"}
+    if name == "stacked":                        # the bars on top of each other
+        r = {**r, "stack": "stacked"}
     spec = {k: v for k, v in full_spec(r).items() if k != "$schema"}
-    if name == "bars":
+    if name in ("bars", "stacked"):
         return spec
     enc = spec["encoding"]
     faceted = "row" in enc or "column" in enc
@@ -446,6 +466,7 @@ def alternative_spec(r, name):
         side_by_side(r, spec)
     elif name == "area":                         # the lines as stacked bands
         spec["mark"] = "area"
+        without_totals(r, spec)
     elif name in ("heatmap", "grid"):            # colour moves to the other axis, the measure becomes the colour
         d = r["channel"]
         m = "x" if d == "y" else "y"
