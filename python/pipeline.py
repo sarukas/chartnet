@@ -237,6 +237,17 @@ def full_spec(r):
             # One title for the nesting, not the dimension's name on every panel.
             enc[channel]["title"] = f"{names[index]} / {names[di]}"
             enc[r["channel"]]["title"] = None
+    # An axis title that every panel would repeat is shown once, as a title
+    # of the whole chart: the measure of lines in rows at the top left, the
+    # measure of bars in columns under the panels.
+    measure_channel = "x" if r["channel"] == "y" else "y"
+    once = {"fontSize": 11, "fontWeight": "bold", "offset": 6}
+    if measure_channel == "y" and "row" in enc:
+        spec["title"] = {"text": enc["y"].pop("title"), "anchor": "start", **once}
+        enc["y"]["title"] = None
+    elif measure_channel == "x" and "column" in enc:
+        spec["title"] = {"text": enc["x"].pop("title"), "orient": "bottom", "anchor": "middle", **once}
+        enc["x"]["title"] = None
     # Panel sizes: short panels, so that many fit on a screen.
     if "row" in enc or "column" in enc:
         spec["width"] = 180 if "column" in enc else 360

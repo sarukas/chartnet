@@ -64,8 +64,10 @@ def main():
                         height=28 if panel["mark"] == "line" else {"step": 10})
         else:
             size = dict(width=220, height=140)
+        # The sheet puts its own title on the panel; keep a measure title as a last line.
+        measure = [panel["title"]["text"]] if isinstance(panel.get("title"), dict) else []
         panel.update(**size,
-                     title={"text": c["case"] + tag, "subtitle": [f"{got[0]}, {got[1]}: {got[2]}", got[3]],
+                     title={"text": c["case"] + tag, "subtitle": [f"{got[0]}, {got[1]}: {got[2]}", got[3]] + measure,
                             "color": "black" if verdict == "ok" else "firebrick"})
         panels.append(panel)
 

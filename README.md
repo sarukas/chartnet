@@ -327,6 +327,12 @@ exploring, so this limit is about what can still be displayed, not what
 can be read at a glance. Rows of panels are ordered by their mean, largest
 first.
 
+No axis title repeats from panel to panel. The name of the dimension of
+nested bars joins the name of the rows ("region / country"). The name of
+the measure is shown once for the whole chart: at the top left for lines
+in rows, under the panels for bars in columns. This is done when the spec
+is written; the network does not decide it.
+
 ### Order of the bars
 
 | Dimension | Sort |
@@ -356,8 +362,9 @@ After the networks have decided ([`python/pipeline.py`](python/pipeline.py)):
 
 - **Making the table.** It turns the table and takes off the header as
   decided, and picks the columns the attention points at.
-- **Writing the spec.** It adds data and field names to the fragment, and
-  respells dates as ISO for Vega.
+- **Writing the spec.** It adds data and field names to the fragment,
+  respells dates as ISO for Vega, sizes the panels, and shows a title that
+  every panel would repeat only once.
 
 What used to be code and is now network: finding month and quarter words,
 counting distinct values and distinct keys, removing the header, and
