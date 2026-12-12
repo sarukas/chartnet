@@ -4,6 +4,7 @@ import { expressionInterpreter } from "vega-interpreter";
 import type { Spec } from "./pipeline";
 
 const NARROW = 560; // below this the legend goes under the chart
+const TOOLTIP_STAYS = 4000; // milliseconds a hover stays open after a touch
 const MIN_PANEL = 90; // panels side by side do not shrink below this; the card scrolls instead
 
 /** How many panels stand side by side. */
@@ -38,6 +39,27 @@ export function Chart({ spec }: { spec: Spec }) {
     const observer = new ResizeObserver(() => setWidth(Math.round(target.current!.parentElement!.clientWidth)));
     observer.observe(card.current!);
     return () => observer.disconnect();
+  }, []);
+
+  // A finger never leaves a mark as a mouse does, so on a touch screen the
+  // hover would stay open. Every touch closes it first; a touch on a mark
+  // then opens the one of that mark. It also closes when the page scrolls,
+  // and by itself after a few seconds.
+  useEffect(() => {
+    let timer = 0;
+    const hide = () => document.getElementById("vg-tooltip-element")?.classList.remove("visible");
+    const touched = () => {
+      hide();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(hide, TOOLTIP_STAYS);
+    };
+    document.addEventListener("touchstart", touched, { capture: true, passive: true });
+    window.addEventListener("scroll", hide, { capture: true, passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("touchstart", touched, { capture: true });
+      window.removeEventListener("scroll", hide, { capture: true });
+    };
   }, []);
 
   const enc = spec.encoding ?? {};
