@@ -28,12 +28,12 @@
 | `Tomato Soup.csv` | - | bars of Quantity (cups) by Ingredient | not drawn there |
 | `TweetSurfData.csv` | map | map of homelon, homelat by n, colour homecontinent | same |
 | `US-presidents.csv` | line | ranges of Start_Year, End_Year by president, panels prez_party | differs |
-| `WHRreport2024.csv` | map | points of Ladder score, upperwhisker, lowerwhisker… by Country name | differs |
+| `WHRreport2024.csv` | map | points of Ladder score, upperwhisker, lowerwhisker… by Country name | theirs is our alternative |
 | `adjectives.csv` | - | density of token_id, head_token_id by doc_id, colour misc, panels feats, and xpos | not drawn there |
 | `america-vote.csv` | stackedarea | line of pct by year, colour party, panels state | theirs is our alternative |
-| `artist_data.csv` | treemap | line of mean id by yearOfBirth, colour gender | differs |
+| `artist_data.csv` | treemap | line of count number of rows by yearOfBirth, colour gender | differs |
 | `artwork.csv` | treemap | density of id, artistId, acquisitionYear… by accession_number, colour artistRole, panels creditLine | differs |
-| `asia.csv` | map | points of Total Population, Surface Area (sq. km) by Country | differs |
+| `asia.csv` | map | points of Total Population, Surface Area (sq. km) by Country | theirs is our alternative |
 | `asia_population.csv` | - | map of areas of Total Population by Country | not drawn there |
 | `barplot_change_data.csv` | barplot, lollipop | bars of var1, var2 by group | same |
 | `belgium-unemployment.csv` | barplot | bars of Werkloosheidsgraad by Gemeente | same |
@@ -57,7 +57,7 @@
 | `data_hierarchy_1level.csv` | treemap | bars of value by name | theirs is our alternative |
 | `data_hierarchy_2level.csv` | - | table of count number of rows by name, panels parent | not drawn there |
 | `data_map.csv` | - | points of sample_size1, sample_size2, sample_size2_age44… by survey, colour ae_range, panels sample_char | not drawn there |
-| `data_on_french_states.csv` | map | density of reg, dep, depcom… by dciris | differs |
+| `data_on_french_states.csv` | map | density of reg, nb_equip by dciris, panels dep | differs |
 | `data_sankey.csv` | - | points of n, Lower_CL, Upper_CL by HR, panels Prior_disorder | not drawn there |
 | `data_stacked.csv` | barplot | bars of Nitrogen, normal, stress by group | same |
 | `data_stackedXL.csv` | barplot | bars of A, B, C… by group | same |
@@ -83,7 +83,7 @@
 | `insee_salaries.csv` | histogram | bars of people by range | differs |
 | `iris.csv` | boxplot, correlogram, density, histogram, line, parallel, scatter, violin | points of Sepal_Width, Petal_Length, Petal_Width by Sepal_Length, colour Species | same |
 | `iris_wide.csv` | - | points of versicolor, virginica by setosa | not drawn there |
-| `japan-population.csv` | area | line of pop_var by date | differs |
+| `japan-population.csv` | area | line of pop_var by date | theirs is our alternative |
 | `london_recycling.csv` | waffle | points of household_waste_recycled_dry_perc, household_waste_recycled_green_perc, household_waste_not_recycled_perc_est by Display_name | no such chart here |
 | `madeUp.csv` | map | density of Y.Axis, randVals by X.Axis | differs |
 | `matches_win_and_losses.csv` | - | bars of result, share by team, colour is_smaller, panels matches, and type | not drawn there |
@@ -123,6 +123,6 @@
 | `usa-salary.csv` | histogram | map of areas of salary by state | differs |
 | `volcano.csv` | 3d | line of mean V2, V3, V4… by V1 | no such chart here |
 | `weather.csv` | - | bars of JAN, FEB, MAR… by Country | not drawn there |
-| `world_population.csv` | map | points of pop, column 4 by name | differs |
+| `world_population.csv` | map | points of pop, column 4 by name | theirs is our alternative |
 
-{"same": 29, "alternative": 13, "differ": 26, "reach": 16, "unused": 40, "unread": 0, "failed": 0}
+{"same": 29, "alternative": 17, "differ": 22, "reach": 16, "unused": 40, "unread": 0, "failed": 0}

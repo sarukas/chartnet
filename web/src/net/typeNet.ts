@@ -514,9 +514,23 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
       high = Math.max(high, values[i][c]);
     }
     const span = high >= low ? high - low + 1 : 1;
-    const handed = relu(L.HANDED_OUT, relu(L.CROWDED, [acts[c].number, wholeShare / Math.max(rows[c], 1), u[0] - u[1], namesBeside, rows[c] ** 2 / (2 * span)]))[0];
+    const crowded = (followed: number): number =>
+      relu(L.HANDED_OUT, relu(L.CROWDED, [acts[c].number, wholeShare / Math.max(rows[c], 1), u[0] - u[1], namesBeside, rows[c] ** 2 / (2 * span), followed]))[0];
     const other = cols.find((b) => b !== c && acts[b].number > 0.5);
+    let handed = crowded(0);
     if (other === undefined) return handed;
+    // A rank is unique and crowded too, but the other numbers follow it: an id says nothing about them.
+    if (handed > 0.5)
+      handed = crowded(
+        1 -
+          jumpsAt(
+            roughness(
+              values.map((row) => row[c]),
+              values.map((row) => row[other]),
+              rowsI.map((i) => weights[i] * isNumber[i][c] * isNumber[i][other]),
+            ),
+          ),
+      );
     // A key: whole numbers, one of its own in every row, rising down the table.
     let steps = 0;
     let up = 0;

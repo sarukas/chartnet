@@ -548,9 +548,11 @@ the evidence are then worked out anew for that reading.
   them. A **key in no order**: whole numbers, one of its own in every
   row, and crowded. Draw as many values from a range as the table has
   rows and some will fall on each other, about rows squared over twice
-  the range. 3,000 artists with ids up to 20,000 should show some 200
+  the range. 3,000 artists with ids up to 19,000 should show some 240
   such meetings and show none, so the numbers were not measured but
-  handed out. The network asks for 20 meetings that did not happen:
+  handed out, provided no other number follows them: a rank is unique
+  and crowded too, but a rank in another year runs along it, and it
+  stays a measure. The network asks for 20 meetings that did not happen:
   populations are unique because their range is vast, and 30 shares
   between 55 and 96 that all differ give only 11, and stay measures.
   This one needs no second number, so a table of names and ids is a
@@ -1606,27 +1608,33 @@ the chart is set beside what those sites draw from the same file.
 Nothing is judged in advance and the files are not kept here. The test
 was run on the networks as they stood, again after the repairs that the
 first run led to, a third time after the first charts it showed to be
-missing were added, a fourth time after the second set, and a fifth time
-after a pass over the networks that was not aimed at these files.
+missing were added, a fourth time after the second set, a fifth time
+after a pass over the networks that was not aimed at these files, and
+twice more after the limits and gaps that were left were taken up.
 
-| | First run | Second run | Third run | Fourth run | Now |
-| --- | --- | --- | --- | --- | --- |
-| Files run, none failed | 124 | 124 | 124 | 124 | 124 |
-| Drawn by a gallery page | 84 | 84 | 84 | 84 | 84 |
-| Our recommendation is a kind of chart drawn there | 23 | 26 | 28 | 29 | 29 |
-| Their kind is one of our alternatives | 8 | 7 | 13 | 13 | 13 |
-| We could draw their kind and do not offer it | 16 | 15 | 26 | 26 | 26 |
-| Their charts need a chart we do not have (violin, sankey; until the third run also map and treemap, until the fourth also boxplot and parallel lines) | 32 | 36 | 17 | 16 | 16 |
-| The reader left the file as one column | 5 | 0 | 0 | 0 | 0 |
+| | First run | Second run | Third run | Fourth run | Sixth run | Now |
+| --- | --- | --- | --- | --- | --- | --- |
+| Files run, none failed | 124 | 124 | 124 | 124 | 124 | 124 |
+| Drawn by a gallery page | 84 | 84 | 84 | 84 | 84 | 84 |
+| Our recommendation is a kind of chart drawn there | 23 | 26 | 28 | 29 | 29 | 29 |
+| Their kind is one of our alternatives | 8 | 7 | 13 | 13 | 13 | 17 |
+| We could draw their kind and do not offer it | 16 | 15 | 26 | 26 | 26 | 22 |
+| Their charts need a chart we do not have (violin, sankey; until the third run also map and treemap, until the fourth also boxplot and parallel lines) | 32 | 36 | 17 | 16 | 16 | 16 |
+| The reader left the file as one column | 5 | 0 | 0 | 0 | 0 | 0 |
 
 Where a comparison is possible, now on 68 files where it was 48, the
-first choice matches on 29 and the first choice or an alternative on 42.
+first choice matches on 29 and the first choice or an alternative on 46.
 The fifth run is a check that a pass of 25 changes broke nothing
 outside the cases written here: the chart and its alternatives are the
 same on 99 of the 124 files, two verdicts moved, one each way, and the
 totals stand. The sixth run, after the five limits of that pass were
 taken up, changed four files, all matrices written wide that are
 heatmaps now; no gallery draws them as one, so the totals stand again.
+The seventh run, after the gaps of this test were taken up, moved four
+files from the third row to the second: three tables of countries that
+a gallery draws as a map and that now offer one, their names known
+under the official spellings, and a single line below zero that now
+offers its area.
 A gallery page teaches one kind of chart and picks a file for it, so
 this measures overlap, not correctness. Of the first 16 differences, 7
 were faults of ours on a second look; the rest were another fair reading
@@ -1655,8 +1663,9 @@ the tree shows the spread of several values per group where the
 networks drew a mean; the spread reading closes it for one measure in
 groups. The tree also switches to a density when points are many, and
 has a branch for maps; both are now forms here, and the three leaves of
-the map branch agree. Where the tree asks for a boxplot of a table with
-two measures, the box per group is not offered, since it is for one.
+the map branch agree. Where the tree asks for a boxplot of the bills
+by day, sex, smoker and size, every row as a point is offered and the
+box is not, since four keys leave fewer than 5 rows for a box.
 Two more differences remain: it compares the variables
 of a wide numeric table where the networks compare the rows; and it
 names a set of charts without a
@@ -1668,9 +1677,11 @@ networks: files cut by spaces, the mean where a spread is meant, bars
 for named rows with many numbers, ratings taken for running numbers,
 and a square matrix taken for a table of measures. A date with its hour
 in a second column is seen and offered as one line, though not as the
-first choice. The ones that are left are under the limits: codes in no
-order that are read as measures, and a map of areas for more than one
-number for each place.
+first choice. Codes with a zero in front and ids in no order are set
+aside since the seventh run, and a map for each number of a place is
+offered. What is left is under the limits: ids that repeat or that
+another number follows, outlines below countries and states, and a
+short run of whole numbers as an order.
 
 ## The TypeScript version
 
@@ -1907,7 +1918,8 @@ Charts:
   front. A code that repeats and has none of these, such as the id of
   the artist beside each of 69,000 works, is still taken for a measure,
   and so is an id in a table too small or a range too wide for 20
-  meetings. Such a table can still get a scatter of two columns that
+  meetings, or one that another number follows: where works are filed
+  artist by artist, the artist's id runs along the id of the work. Such a table can still get a scatter of two columns that
   mean nothing together.
 - A code with a zero in front is set aside, but nothing is drawn from
   it: counties and communes have no outlines here, so rates by county

@@ -753,15 +753,18 @@ KEY_NUMBER.freeze()
 # Where twenty such meetings are due and none happens, the numbers were not
 # measured but handed out, as the ids of a database are. Populations and
 # revenues are unique because their range is vast, and stay measures.
-CROWDED = Layer(["number", "whole", "unique", "named", "meetings"])   # a number that never repeats though it should: handed out, not measured
+# A rank is unique and crowded too, but the other numbers follow it: an
+# id says nothing about them, so the first other number must jump along it.
+CROWDED = Layer(["number", "whole", "unique", "named", "meetings", "followed"])   # a number that never repeats though it should: handed out, not measured
 CROWDED.ramp("whole", {"whole": 1}, 0.95, 20.0)
 CROWDED.at_least("due", {"meetings": 1}, 20)                         # twenty pairs or more should have met: 30 shares between 55 and 96 give 11, and can all differ
 CROWDED.unit("number", {"number": 1})
 CROWDED.unit("unique", {"unique": 1})
 CROWDED.unit("named", {"named": 1})
+CROWDED.unit("followed", {"followed": 1})                            # another number runs smoothly along it
 CROWDED.freeze()
 HANDED_OUT = Layer(CROWDED.names)   # an id: whole, unique, crowded, beside names
-HANDED_OUT.unit("key", merge(r("whole"), r("due"), {"number": 1, "unique": 1, "named": 1}), -4)
+HANDED_OUT.unit("key", merge(r("whole"), r("due"), {"number": 1, "unique": 1, "named": 1, "followed": -1}), -4)
 HANDED_OUT.freeze()
 # A code written with zeros in front: 01, 02 ... 95, or 01001. A few such
 # cells are enough, since a quantity is never written so.
@@ -1265,11 +1268,14 @@ def read(grid, cells, fp, placement=None):
         u = UNIQUE(np.array([distinct[c], rows[c]]))
         w = weights * is_number[:, c]
         span = float(values[w > 0, c].max() - values[w > 0, c].min()) + 1 if (w > 0).any() else 1.0
-        identifier[c] = HANDED_OUT(CROWDED(np.array([acts[c]["number"], whole_share[c], u[0] - u[1], beside,
-                                                     rows[c] ** 2 / (2 * span)])))[0]
         other = next((b for b in range(n) if b != c and acts[b]["number"] > 0.5), None)
+        crowded = lambda followed: HANDED_OUT(CROWDED(np.array([acts[c]["number"], whole_share[c], u[0] - u[1], beside,
+                                                                rows[c] ** 2 / (2 * span), followed])))[0]
+        identifier[c] = crowded(0.0)
         if other is None:
             continue
+        if identifier[c] > 0.5:                         # for speed: the roughness only where the gate is open
+            identifier[c] = crowded(1 - jumps(roughness(values[:, c], values[:, other], w * is_number[:, other])))
         steps = w[1:] * w[:-1]
         rising = (steps * (values[1:, c] > values[:-1, c])).sum() / max(steps.sum(), 1.0)
         by_one = (steps * (values[1:, c] - values[:-1, c] == 1)).sum() / max(steps.sum(), 1.0)
@@ -1867,6 +1873,8 @@ def main():
          [[f"Shop {t}", round(0.05 + 0.9 * jig[i], 3), round(20 + 300 * jig[i])] for i, t in enumerate(names)], dict(rate=True, sales=True)),
         ("300 people with a number each out of 2,000, and a year of birth", ["id", "name", "born"],
          [[spread_out(i, 2000), person(i), 1900 + (i * 37) % 90] for i in range(300)], dict(id=False)),
+        ("300 songs with their rank in two years, the second near the first", ["name", "rank then", "rank now"],
+         [[person(i), 1 + (i * 7) % 300, 1 + ((i * 7) % 300 // 6 * 6 + (5 - (i * 7) % 300 % 6))] for i in range(300)], {"rank now": True}),
         ("300 people and their number, nothing else", ["name", "id"],
          [[person(i), spread_out(i, 2000)] for i in range(300)], dict(id=False)),
         ("300 customers and what each spent, up to a million", ["name", "spent"],
