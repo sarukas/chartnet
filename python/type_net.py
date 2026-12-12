@@ -649,10 +649,11 @@ ASIDE2.unit("crossed", merge(r("full"), {"code": 1, "is_axis": -5}), -1)
 ASIDE2.unit("attribute", merge(r("splits", -1), r("axis_repeats"), {"code": 1, "is_axis": -5}), -1)
 ASIDE2.freeze()
 
-# An identifier: a running number that only looks like a scale. Three things
-# give it away together: the column is evenly spaced, the first other number
-# jumps from one of its values to the next instead of following it, and a
-# column of names says what each row is. Such a column is neither the
+# An identifier: a running number that only looks like a scale. Four things
+# give it away together: the column is evenly spaced, every row has a value
+# of its own (a rating from 3.1 to 4.9 repeats, a running number does not),
+# the first other number jumps from one of its values to the next instead of
+# following it, and a column of names says what each row is. Such a column is neither the
 # dimension nor a measure; the names are the dimension.
 NAMES = Layer(["names", "distinct", "rows", "multi"])
 NAMES.at_least("own_names", {"distinct": 1, "rows": -OWN_NAMES}, 0)   # most rows have a name of their own
@@ -662,8 +663,11 @@ NAMES.freeze()
 NAMED = Layer(NAMES.names)
 NAMED.unit("named", merge(r("own_names"), {"names": 1, "multi": 1}), -2)
 NAMED.freeze()
-IDENT = Layer(["scale", "jumps", "named"])
-IDENT.unit("identifier", {"scale": 1, "jumps": 1, "named": 1}, -2)
+UNIQUE = Layer(["distinct", "rows"])
+UNIQUE.ramp("unique", {"distinct": 1, "rows": -1}, -1.5, 1.0)       # a value of its own in every row, or all but one
+UNIQUE.freeze()
+IDENT = Layer(["scale", "jumps", "named", "unique"])
+IDENT.unit("identifier", {"scale": 1, "jumps": 1, "named": 1, "unique": 1}, -3)
 IDENT.freeze()
 NAMES_GAIN = 2.5        # lifts the names of the rows (2.5) above a scale (3.4) and a date (4.5)
 
@@ -1028,7 +1032,8 @@ def read(grid, cells, fp, placement=None):
         if other is None or acts[c]["scale"] * named < 0.5:
             continue                                    # for speed: the gate below would be shut
         both = weights * is_number[:, c] * is_number[:, other]
-        identifier[c] = IDENT(np.array([acts[c]["scale"], jumps(roughness(values[:, c], values[:, other], both)), named]))[0]
+        u = UNIQUE(np.array([distinct[c], rows[c]]))
+        identifier[c] = IDENT(np.array([acts[c]["scale"], jumps(roughness(values[:, c], values[:, other], both)), named, u[0] - u[1]]))[0]
     att, measure_w, rel = slots(acts, relate, identifier, names, placement)
     same = np.zeros(n)
     for c in range(n):

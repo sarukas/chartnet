@@ -102,7 +102,10 @@ L1.at_least("over3_measures", {"measures": 1}, 4)
 # What shares an axis can be shown as colours on it. Measures on scales of their
 # own (a rate and a head count) still make a scatter, but not a set of lines.
 L1.at_least("several_together", {"together": 1}, 2)
-L1.at_least("over3_together", {"together": 1}, 4)           # up to 3 measures on one axis can be set against each other
+# Up to 3 measures on one axis can be set against each other; more are one
+# quantity in several columns, unless the measures need several axes: each
+# further axis allows 4 more. 7 small numbers among the 11 of a car, on 4 axes, are no such table.
+L1.at_least("over3_together", {"together": 1, "groups": -4}, 0)
 L1.at_least("over4_together", {"together": 1}, 5)           # stacked columns: at most 4 parts
 L1.at_least("many_together", {"together": 1}, MAX_COLOURS + 1)
 # Every measure is drawn. Those that do not fit on one axis get panels of their own.
@@ -419,7 +422,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
     line = (kind == "temporal" and distinct >= 4) or (kind == "numeric" and distinct >= 12 and not cloud and not counted)
     own_names = (rows - distinct) - (1 - OWN_NAMES) * rows <= 0.5
     scatter_n = kind == "numeric" and distinct >= 12 and cloud and not counted
-    scatter_c = kind == "categorical" and distinct >= 12 and own_names and measures >= 2 and together <= 3
+    scatter_c = kind == "categorical" and distinct >= 12 and own_names and measures >= 2 and together - 4 * (groups - 1) <= 3
     scatter = scatter_n or scatter_c
     size = (scatter_n and measures == 2) or (scatter_c and measures >= 3)
     if kind == "categorical":
@@ -708,6 +711,10 @@ JUDGED = [
      {"alt.axis": "yes", "alt.axis2": "yes", "alt.axis3": "no", "alt.colour": "yes", "alt.colour2": "no"}),
     ("2 years x 3 regions x 3 products x 2 channels: either facet could be the colour", "temporal", 2, 36, B, "ordinal", "none", "series",
      dict(series=2, facet1=3, facet2=3, keys=36, colour_tie=0.47, colour2_tie=0.47), {"alt.colour": "yes", "alt.colour2": "yes"}),
+    ("32 car models, 11 numbers, 7 of them small enough to share an axis, 4 axes in all: a point per car", "categorical", 32, 32, P, "nominal", "none", "none",
+     dict(measures=11, together=7, groups=4), {"size": "measure"}),
+    ("32 regions, revenue for 8 years on one axis: bars", "categorical", 32, 32, B, "nominal", "none", "measures",
+     dict(measures=8, together=8, groups=1)),
     ("2 groups of 1,000 values, read as means: the spread is the other reading", "categorical", 2, 2000, B, "nominal", "mean", "none",
      dict(spread_tie=0.3), {"alt.spread": "yes"}),
     ("1,000 values in bins, a panel per group: the mean is the other reading", "numeric", 900, 2000, B, "quantitative", "count", "none",

@@ -466,7 +466,8 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
         rowsI.map((i) => weights[i] * isNumber[i][c] * isNumber[i][other]),
       ),
     );
-    return relu(L.IDENT, [acts[c].scale, jumps, rowsNamed])[0];
+    const u = relu(L.UNIQUE, [distinct[c], rows[c]]);
+    return relu(L.IDENT, [acts[c].scale, jumps, rowsNamed, u[0] - u[1]])[0];
   });
 
   // The dimension, and its runner-up: the same attention, pushed off the
