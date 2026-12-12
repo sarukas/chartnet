@@ -157,7 +157,7 @@ more alternatives.
 | Names and nothing to measure | `data_hierarchy_2level` (a name and its parent) | the rows as a table, where it was bars that count one row each |
 | A key that was drawn as a measure | `unemployment-x`, `data_on_french_states` | `unemployment-x` was a density of the county id against the rate and is bars of the rate by county. In `data_on_french_states` the running number is gone and the codes that are in no order are still measures |
 | Parallel lines over the measures | 26 files | offered where named rows have three measures or more |
-| A heatmap where a panel column crosses the axis, an area under a single line | 26 and 14 files | offered |
+| A heatmap where a panel column crosses the axis, an area under a single line | 5 files more each (26 and 14 in all) | offered |
 | Every row as a point, a box per group | 2 files and 1 | offered where one measure has several rows for each name. Most files of that shape have 2 to 20 groups and are already drawn as a histogram per group, which is where the galleries draw a violin or a ridgeline |
 
 The place-name files that are still no map of areas show the limits of
