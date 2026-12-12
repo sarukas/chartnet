@@ -33,7 +33,7 @@ import numpy as np
 
 import vocab
 from layers import Layer, merge, r, read_out, softmax
-from limits import MAX_COLOURS, MAX_FACET_COLUMNS, MAX_FACET_ROWS
+from limits import MAX_COLOURS, MAX_FACET_COLUMNS, MAX_FACET_ROWS, OWN_NAMES
 
 G = 6.0   # output gain, as in chart_net
 
@@ -381,18 +381,27 @@ def next_neighbour(zx, w):
     return attention / attention.sum(axis=1, keepdims=True), has_next
 
 
+def mean_per_value(zx, y, w):
+    """Equality attention on x: every row takes the mean y of the rows with its x."""
+    same = np.abs(zx[None, :] - zx[:, None]) <= 1e-9
+    return (same @ (w * y)) / np.maximum(same @ w, 1.0)
+
+
 def roughness(x, y, weights):
     """How far y jumps between neighbouring values of x.
 
-    Both columns are layer-normalised, so units do not matter. Every row
-    attends to the row with the next larger x, and the jump is the
+    Both columns are layer-normalised, so units do not matter. Rows with
+    the same x attend to each other and take the mean of their y, so that
+    many rows per value are read as the curve of their means. Then every
+    row attends to the row with the next larger x, and the jump is the
     distance between its y and the y it attends to. The result is the
     mean jump. A curve of 40 points gives about 0.1, 12 points on a
     straight line 0.3, an unrelated cloud 1.1."""
     x, y, w = x[:MAX_ROWS], y[:MAX_ROWS], weights[:MAX_ROWS]
     if w.sum() < 3:
         return 0.0
-    zx, zy = layer_norm(x, w), layer_norm(y, w)
+    zx = layer_norm(x, w)
+    zy = layer_norm(mean_per_value(zx, y, w), w)
     attention, has_next = next_neighbour(zx, w)
     jump = np.abs(zy - attention @ zy)
     counted = w * has_next
@@ -425,16 +434,16 @@ def even_spacing(x, weights):
     return float(counted @ even / counted.sum())
 
 
-# A cloud: the measure jumps between neighbours, and most values of x stand
-# once. Where the values of x repeat a lot, the means may still form a curve.
+# A cloud: the measure jumps between neighbours.
 ROUGH_AT = 0.38
-CLOUD1 = Layer(["rough", "repeats", "rows"])
+CLOUD1 = Layer(["rough"])
 CLOUD1.ramp("rough", {"rough": 1}, ROUGH_AT, 8.0)     # 0.32 is still a curve, 0.44 a cloud
-CLOUD1.at_least("repeats", {"repeats": 1, "rows": -0.2}, 1)      # more than a fifth of the rows repeat an x
 CLOUD1.freeze()
-CLOUD2 = Layer(CLOUD1.names)
-CLOUD2.unit("cloud", merge(r("rough"), r("repeats", -1)))
-CLOUD2.freeze()
+
+
+def jumps(rough):
+    on, off = CLOUD1(np.array([rough]))
+    return on - off
 
 
 # ---- orientation head ---------------------------------------------------
@@ -631,17 +640,18 @@ ASIDE2.freeze()
 # jumps from one of its values to the next instead of following it, and a
 # column of names says what each row is. Such a column is neither the
 # dimension nor a measure; the names are the dimension.
-NAMES = Layer(["names", "distinct", "rows"])
-NAMES.at_least("each_once", {"distinct": 1, "rows": -1}, 0)       # a name of its own for every row
+NAMES = Layer(["names", "distinct", "rows", "multi"])
+NAMES.at_least("own_names", {"distinct": 1, "rows": -OWN_NAMES}, 0)   # most rows have a name of their own
 NAMES.unit("names", {"names": 1})
+NAMES.unit("multi", {"multi": 1})
 NAMES.freeze()
 NAMED = Layer(NAMES.names)
-NAMED.unit("named", merge(r("each_once"), {"names": 1}), -1)
+NAMED.unit("named", merge(r("own_names"), {"names": 1, "multi": 1}), -2)
 NAMED.freeze()
 IDENT = Layer(["scale", "jumps", "named"])
 IDENT.unit("identifier", {"scale": 1, "jumps": 1, "named": 1}, -2)
 IDENT.freeze()
-IDENT_COST = 1.5        # takes a scale (3.4) below a column of names (2.5)
+NAMES_GAIN = 2.5        # lifts the names of the rows (2.5) above a scale (3.4) and a date (4.5)
 
 # How another text or place column lies to the dimension, from three counts:
 # its distinct values, the dimension's, and the distinct pairs of the two.
@@ -685,9 +695,10 @@ def attend(scores, none):
     return softmax(SHARP * np.append(scores, none))
 
 
-def slots(roles, relate, identifier):
+def slots(roles, relate, identifier, named):
     """roles: one dict of layer-2 role activations per column.
     identifier: per column, how much it is a running number and not a scale.
+    named: per column, how much it names the rows: one name for most of them.
     relate: a function from the dimension attention to the REL3 activations
     of every column, as a dict of arrays.
 
@@ -698,7 +709,7 @@ def slots(roles, relate, identifier):
     multi = m[0] - m[1]
     position = POSITION * np.arange(n) / max(n, 1)
     s = np.array([SLOT1(np.array([c["date"], c["geo"], c["text"], c["number"], c["scale"], c["detail"],
-                                  multi, c["date_label"], c["long_date"]])).sum() for c in roles]) - position - IDENT_COST * identifier
+                                  multi, c["date_label"], c["long_date"]])).sum() for c in roles]) - position + NAMES_GAIN * named
     dim = attend(s, NONE_DIMENSION)
     rel = relate(dim)
 
@@ -741,6 +752,9 @@ TOGETHER1.freeze()
 TOGETHER2 = Layer(TOGETHER1.names)
 TOGETHER2.unit("joins", merge(r("below_top"), r("above_bottom"), r("seen"), r("fits"), {"measure": 1}), -4)
 TOGETHER2.freeze()
+
+
+BESIDE = 0.25      # more than the order of the columns (0.2), less than what makes a measure (0.5)
 
 
 def share_axis(values, counted, first, measure_w):
@@ -892,17 +906,18 @@ def read(grid, cells, fp):
         return dict(zip(REL3.names, np.array(out).T), aside=np.array(aside))
 
     # Is a scale a running number? The first other number is read along it.
-    named = max((NAMED(NAMES(np.array([acts[c]["text"] + acts[c]["geo"], distinct[c], rows[c]])))[0] for c in range(n)),
-                default=0.0)
+    m = MULTI(np.array([sum(a["number"] for a in acts)]))
+    names = np.array([NAMED(NAMES(np.array([acts[c]["text"] + acts[c]["geo"], distinct[c], rows[c], m[0] - m[1]])))[0]
+                      for c in range(n)])
+    named = names.max(initial=0.0)
     identifier = np.zeros(n)
     for c in range(n):
         other = next((b for b in range(n) if b != c and acts[b]["number"] > 0.5), None)
         if other is None or acts[c]["scale"] * named < 0.5:
             continue                                    # for speed: the gate below would be shut
         both = weights * is_number[:, c] * is_number[:, other]
-        jumps = CLOUD1(np.array([roughness(values[:, c], values[:, other], both), 0.0, 1.0]))
-        identifier[c] = IDENT(np.array([acts[c]["scale"], jumps[0] - jumps[1], named]))[0]
-    att, measure_w, rel = slots(acts, relate, identifier)
+        identifier[c] = IDENT(np.array([acts[c]["scale"], jumps(roughness(values[:, c], values[:, other], both)), named]))[0]
+    att, measure_w, rel = slots(acts, relate, identifier, names)
     same = np.zeros(n)
     for c in range(n):
         for b in range(c):
@@ -921,7 +936,7 @@ def read(grid, cells, fp):
     first = attend(measure_w - POSITION * np.arange(n) / max(n, 1), 0.5)
     both = weights * (is_number @ dim[:n]) * (is_number @ first[:n])
     rough = roughness(values @ dim[:n], values @ first[:n], both)
-    cloud = CLOUD2(CLOUD1(np.array([rough, dim[:n] @ (rows - distinct), dim[:n] @ rows])))[0]
+    cloud = jumps(rough)
 
     line_fp = np.concatenate([gather(dim), gather(colour)])
     line_w = np.concatenate([here @ dim[:n], here @ colour[:n]])
@@ -982,10 +997,13 @@ def read(grid, cells, fp):
         shares,                                            # the values add up to the same total everywhere
         reciprocal,                                        # a cross table of ratios: there times back is 1
     ])
-    # The measures in order, for the axes and the size of a scatter: each
-    # attention is pushed off the columns the ones before it took.
-    second = attend(measure_w - 5 * first[:n] - POSITION * np.arange(n) / max(n, 1), 0.5)
-    third = attend(measure_w - 5 * first[:n] - 5 * second[:n] - POSITION * np.arange(n) / max(n, 1), 0.5)
+    # The measures for the axes and the size of a scatter: each attention is
+    # pushed off the columns the ones before it took, and leans away from
+    # the measures that share an axis with them, which say much the same.
+    beside = lambda a: next((g for g in groups if g @ a[:n] > 0.5), np.zeros(n))
+    second = attend(measure_w - 5 * first[:n] - BESIDE * beside(first) - POSITION * np.arange(n) / max(n, 1), 0.5)
+    third = attend(measure_w - 5 * first[:n] - 5 * second[:n] - BESIDE * (beside(first) + beside(second))
+                   - POSITION * np.arange(n) / max(n, 1), 0.5)
     return dict(aside=rel["aside"], p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, total=total, inputs=x, rows=rows_total, rough=rough,
                 date_order=date_order, measure_slots=[first, second, third],
                 acts=acts, **att)
@@ -1138,6 +1156,9 @@ def main():
               ("unrelated cloud", xn, noise, True),
               ("cloud, correlation 0.5", xn, 0.5 * xn + np.sqrt(0.75) * noise, True),
               ("cloud, correlation 0.8", xn, 0.8 * xn + 0.6 * noise, True),
+              ("spend by 60 ages, 50 noisy rows for each", np.repeat(np.arange(60.0), 50),
+               np.repeat(np.arange(60.0), 50) ** 1.5 + rng.normal(0, 60, 3000), False),
+              ("80 lengths, 4 animals each, unrelated", np.repeat(np.arange(80.0), 4), rng.normal(size=320), True),
               ("zigzag over 15 ids", np.arange(15.0), np.array([50, 70, 45, 110, 150, 55, 75, 95, 58, 110, 52, 115,
                                                                 80, 112, 145.0]), True)]
     wrong = 0
@@ -1145,7 +1166,7 @@ def main():
         got = roughness(x, y, ones(x))
         ok = (got > ROUGH_AT) == cloud
         wrong += not ok
-        print(f"{desc:36s} {got:.2f}" + ("" if ok else f"  <-- MISMATCH, judged {'cloud' if cloud else 'curve'}"))
+        print(f"{desc:42s} {got:.2f}" + ("" if ok else f"  <-- MISMATCH, judged {'cloud' if cloud else 'curve'}"))
     print(f"smoothness: {len(shapes) - wrong}/{len(shapes)} agree")
 
     print("\n== place memory and date order ==")

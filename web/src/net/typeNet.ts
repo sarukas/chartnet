@@ -204,14 +204,26 @@ function attendNext(zx: Vec, w: Vec, read: Vec): (number | null)[] {
   return out;
 }
 
-/** How far y jumps between neighbouring values of x: the mean jump. */
+/** How far y jumps between neighbouring values of x: the mean jump. Many
+ *  rows per value of x are read as their mean. */
 function roughness(xAll: Vec, yAll: Vec, wAll: Vec): number {
   const x = xAll.slice(0, K.MAX_ROWS);
   const y = yAll.slice(0, K.MAX_ROWS);
   const w = wAll.slice(0, K.MAX_ROWS);
   if (w.reduce((a, b) => a + b, 0) < 3) return 0;
   const zx = layerNorm(x, w);
-  const zy = layerNorm(y, w);
+  // rows with the same x attend to each other and take the mean of their y
+  const sums = new Map<number, [number, number]>();
+  zx.forEach((v, i) => {
+    const s = sums.get(v) ?? [0, 0];
+    s[0] += w[i] * y[i];
+    s[1] += w[i];
+    sums.set(v, s);
+  });
+  const zy = layerNorm(
+    zx.map((v) => sums.get(v)![0] / Math.max(sums.get(v)![1], 1)),
+    w,
+  );
   const next = attendNext(zx, w, zy);
   let jumps = 0;
   let counted = 0;
@@ -388,35 +400,37 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
   // Is a scale a running number? The first other number is read along it:
   // if it jumps, and a column of names says what each row is, the scale is
   // an identifier, and neither the dimension nor a measure.
-  const rowsNamed = Math.max(
-    0,
-    ...cols.map((c) => relu(L.NAMED, relu(L.NAMES, [acts[c].text + acts[c].geo, distinct[c], rows[c]]))[0]),
-  );
+  // A column that has a name for most rows, beside several numbers, names
+  // the rows: it is the dimension, whatever else the table holds.
+  const numbers = acts.reduce((s, a) => s + a.number, 0);
+  const m = relu(L.MULTI, [numbers]);
+  const multi = m[0] - m[1];
+  const names = cols.map((c) => relu(L.NAMED, relu(L.NAMES, [acts[c].text + acts[c].geo, distinct[c], rows[c], multi]))[0]);
+  const rowsNamed = Math.max(0, ...names);
+  const jumpsAt = (rough: number): number => {
+    const j = relu(L.CLOUD1, [rough]);
+    return j[0] - j[1];
+  };
   const identifier = cols.map((c) => {
     const other = cols.find((b) => b !== c && acts[b].number > 0.5);
     if (other === undefined || acts[c].scale * rowsNamed < 0.5) return 0;
-    const jumps = relu(L.CLOUD1, [
+    const jumps = jumpsAt(
       roughness(
         values.map((row) => row[c]),
         values.map((row) => row[other]),
         rowsI.map((i) => weights[i] * isNumber[i][c] * isNumber[i][other]),
       ),
-      0,
-      1,
-    ]);
-    return relu(L.IDENT, [acts[c].scale, jumps[0] - jumps[1], rowsNamed])[0];
+    );
+    return relu(L.IDENT, [acts[c].scale, jumps, rowsNamed])[0];
   });
 
   // The dimension.
-  const numbers = acts.reduce((s, a) => s + a.number, 0);
-  const m = relu(L.MULTI, [numbers]);
-  const multi = m[0] - m[1];
   const dim = attend(
     acts.map(
       (a, c) =>
         relu(L.SLOT1, [a.date, a.geo, a.text, a.number, a.scale, a.detail, multi, a.date_label, a.long_date]).reduce((x, y) => x + y, 0) -
-        position[c] -
-        K.IDENT_COST * identifier[c],
+        position[c] +
+        K.NAMES_GAIN * names[c],
     ),
     K.NONE_DIMENSION,
   );
@@ -513,7 +527,7 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     both,
   );
   const repeats = cols.map((c) => rows[c] - distinct[c]);
-  const cloud = relu(L.CLOUD2, relu(L.CLOUD1, [rough, over(dim, repeats), over(dim, rows)]))[0];
+  const cloud = jumpsAt(rough);
 
   // A cross table: the values of the dimension and the colour in one line
   // have as many distinct values as each column alone.
@@ -702,14 +716,18 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     reciprocal, // a cross table of ratios: there times back is 1
   ];
 
-  // The measures in order, for the axes and the size of a scatter: each
-  // attention is pushed off the columns the ones before it took.
+  // The measures for the axes and the size of a scatter: each attention is
+  // pushed off the columns the ones before it took, and leans away from
+  // the measures that share an axis with them, which say much the same.
+  const beside = (a: Vec): number[] => groups.find((g) => over(a, g) > 0.5) ?? cols.map(() => 0);
+  const b1 = beside(first);
   const second = attend(
-    cols.map((c) => measureW[c] - 5 * first[c] - position[c]),
+    cols.map((c) => measureW[c] - 5 * first[c] - K.BESIDE * b1[c] - position[c]),
     0.5,
   );
+  const b2 = beside(second);
   const third = attend(
-    cols.map((c) => measureW[c] - 5 * first[c] - 5 * second[c] - position[c]),
+    cols.map((c) => measureW[c] - 5 * first[c] - 5 * second[c] - K.BESIDE * (b1[c] + b2[c]) - position[c]),
     0.5,
   );
   return {

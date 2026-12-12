@@ -415,7 +415,10 @@ def written_spec(r):
 
 
 def scatter_spec(r, xi, yi, zi=None, label=None):
-    """Points on two numeric columns, a third as size, a label column as detail."""
+    """Points on two numeric columns, a third as size, a label column as detail.
+
+    A parent level of the names groups the points as it groups bars: bars
+    of one parent stand together, points of one parent share a colour."""
     names = r["titles"]
     cols = {"x": xi, "y": yi}
     if zi is not None:
@@ -426,7 +429,9 @@ def scatter_spec(r, xi, yi, zi=None, label=None):
     if r["color"] == "series":
         extra["series"] = ("color", r["si"])
     for token, index, field in ((r["facet1"], r["f1"], "facet1"), (r["facet2"], r["f2"], "facet2")):
-        if token != "none":
+        if token == "nested row" and "series" not in extra:
+            extra["series"] = ("color", index)
+        elif token != "none":
             extra[field] = ("row" if "row" in token else "column", index)
     values = []
     for row in r["grid"]:
@@ -441,7 +446,8 @@ def scatter_spec(r, xi, yi, zi=None, label=None):
     for field, (channel, i) in extra.items():
         enc[channel] = {"field": field, "type": "nominal", "title": names[i]}
         if channel == "color":
-            enc[channel].update(type=COLOUR_TYPE[r["color_scale"]], sort=None, scale={"domain": colour_domain(r)})
+            enc[channel].update(type=COLOUR_TYPE[r["color_scale"]], sort=None,
+                                scale={"domain": list(dict.fromkeys(row[i] for row in r["grid"] if row[i]))})
         if channel == "row":
             enc[channel]["sort"] = {**ROW_SORT, "field": "y"}
     if label is not None:

@@ -34,8 +34,8 @@ then decides the display:
 - a **bar chart**, with horizontal bars, for a snapshot: one result split by
   a dimension;
 - **text** for a single value, with nothing to split it by;
-- a **scatter** of points where measures are set against each other and
-  nothing gives them an order, with a further measure as the size;
+- a **scatter** where the rows are things and not steps of a series: every
+  row is a point, two measures are the axes, a further measure is the size;
 - **colour** for a second dimension of up to 10 values, such as one line
   per region;
 - **panels** (facets) for further dimensions: up to 60 down the page, which
@@ -127,8 +127,12 @@ decision and is not counted):
 - A single value in a table that also had a panel column was not averaged.
   The aggregate head got a gate for "one value, and its rows repeat".
 - Height against weight came out as a line of means, because a few heights
-  occurred twice. A cloud now tolerates repeats in up to a fifth of its
-  rows.
+  occurred twice. A cloud first tolerated repeats in up to a fifth of its
+  rows. That limit is gone: smoothness is now read on the mean per value,
+  so repeats need no rule of their own.
+- A table with one row per car came out as lines of means over the model
+  year. Three special conditions were replaced by one reading, "the names
+  label the rows", which the type network and the chart network share.
 - A heatmap was offered inside a hierarchy, where the colour is a parent
   of the bars and the grid would be nearly empty. It is no longer offered
   there.
@@ -393,15 +397,19 @@ Five attention heads point at columns, each with a "none" option. The
 attention is sharp, so that two candidates that are nearly as good do not
 share a slot.
 
-- **Dimension.** A running number is taken out first. A column of
-  evenly spaced numbers looks like a scale, but it is an identifier if
-  the first other number jumps along it instead of following it, and a
-  column of text or places has a name of its own for every row. Then the
-  names are the dimension, and the identifier is neither dimension nor
-  measure: obesity by state is bars by state, not points over the id of
-  the state. Without names, or where the measure follows the numbers
-  smoothly, the numbers stay the axis.
-  A date beats a place or text, which beat a number. Among
+- **Dimension.** First the table is asked whether its rows are things. A
+  column of text or places **names the rows** if it has 6 names or more
+  for every 10 rows and the table has several columns of numbers. Such a
+  column is the dimension, ahead of a date and ahead of a scale: 406 rows
+  with 311 car names are cars, and the model year is one of their
+  attributes, not a time axis. The same reading takes a running number
+  out: a column of evenly spaced numbers looks like a scale, but beside
+  names of the rows it is an identifier if the first other number jumps
+  along it, and then it is neither dimension nor measure. Obesity by
+  state is bars by state, not points over the id of the state. One number
+  beside the names is not enough: an order log with a date, a reference
+  and an amount stays a line over the date.
+  Otherwise a date beats a place or text, which beat a number. Among
   text and places, the one with most detail wins: cities before countries
   before regions. A scale beats a text column with little detail, so doses
   for three compounds run along the doses. Among other numbers, one only
@@ -419,8 +427,11 @@ repeats an earlier column cell for cell, as a column of labels for the
 same numbers does. Equality attention compares the two cells of every
 row; a column whose cells all find their match is a copy, and the report
 lists it as not shown. Three more
-attention heads put the measures in order, each pushed off the columns the
-ones before it took; they give a scatter its x, y and size. A dimension
+attention heads pick the measures of a scatter, its x, y and size. Each is
+pushed off the columns the ones before it took, and leans away from the
+measures that share an axis with them: of six measures of a car, the
+second axis is displacement and not the number of cylinders, which lies
+on the scale of the first. A dimension
 that fits no slot is left out, and the measure is averaged over it; the
 report says so.
 
@@ -493,14 +504,17 @@ measures that share its place.
 ### Smoothness: curve or cloud
 
 When the dimension is a number, a line claims that the measure is a
-function of it. Whether that holds is measured by three layers:
+function of it. Whether that holds is measured by four layers:
 
 1. **Layer normalisation.** The dimension and the first measure are each
    brought to mean 0 and spread 1, so units do not matter.
-2. **Neighbour attention.** Every row attends to the row with the next
+2. **Equality attention.** Rows with the same value of the dimension
+   attend to each other and take the mean of their measure. Many rows per
+   value are thus read as the curve of their means.
+3. **Neighbour attention.** Every row attends to the row with the next
    larger value of the dimension; rows with a smaller or equal value are
    masked. This orders the rows without sorting them.
-3. **Jump.** The distance between a row's measure and the measure it
+4. **Jump.** The distance between a row's measure and the measure it
    attends to, averaged over the rows.
 
 | Shape | Mean jump |
@@ -510,19 +524,21 @@ function of it. Whether that holds is measured by three layers:
 | 12 points on a straight line | 0.3 |
 | a cloud with correlation 0.9 | 0.4 to 0.8 |
 | an unrelated cloud | 1.1 or more |
+| 60 ages with 50 noisy rows each, a trend in the means | 0.1 |
+| 80 lengths with 4 animals each, unrelated | 0.9 |
 
-A ramp around 0.38 turns the jump into **rough**. The table is a
-**cloud** if it is rough and no more than a fifth of its rows repeat a
-value of the dimension. Where values repeat a lot, such as 600 customers
-over 53 ages, the means may still form a curve, and the chart network
-averages.
+A ramp around 0.38 turns the jump into a **cloud**. There is no rule
+about how often values may repeat: because the jump is read on the means,
+3,000 customers over 60 ages are a curve if their means form one, and
+342 penguins over 80 beak depths are a cloud because their means still
+jump.
 
 The strength of the correlation plays no part. An unrelated cloud is a
 finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 27 inputs → 65 ReLU (ramps)
+[`python/chart_net.py`](python/chart_net.py): 27 inputs → 68 ReLU (ramps)
 → 20 ReLU (decisions) → 13 ReLU (alternatives) → 64 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
@@ -556,7 +572,7 @@ reads all the layers before it. All counts are raw counts.
 | `shares` | the values add up to the same total for every dimension value, or in every row |
 | `reciprocal` | in a cross table, the value from A to B times the value from B to A is 1 |
 
-- **Layer 1** has 31 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
+- **Layer 1** has 33 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
   and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
   are steps between two whole numbers, and neighbouring steps on one count
   share a unit: the upper unit of "at least 2 measures" is the lower unit
@@ -570,8 +586,8 @@ reads all the layers before it. All counts are raw counts.
   - *histogram*: numeric, at least 12 values, and no measure at all: the
     numbers are put into bins and counted;
   - *scatter over a number*: numeric, at least 12 values, and a cloud;
-  - *scatter over names*: at least 12 names that stand once each, and 2 or
-    3 measures;
+  - *scatter over names*: at least 12 names that label the rows, 6 or more
+    for 10 rows, and 2 measures or more, of which at most 3 share an axis;
   - *size*: a scatter with a measure to spare (one gate per form);
   - *wide measures*: 2 to 10 measure columns on one axis;
   - *measures apart*: the measures need several axes, or there are several
@@ -691,18 +707,27 @@ in one hue, its inverse from B to A in the other, and 1 on the diagonal.
 
 ### Scatter
 
-A scatter is the chart when measures are set against each other and
-nothing in the table puts the rows in an order. It comes in two forms:
+A scatter is the chart when the rows are things: nothing in the table puts
+them in an order that a measure follows. Every row is then a point, and
+nothing is averaged. It comes in two forms:
 
 | Table | Chart |
 | --- | --- |
-| columns of numbers only, the first is no scale and the next does not follow it smoothly (`height, weight`) | the first column on x, the second on y |
-| 12 or more names that stand once each, with 2 or 3 measures (`country, gdp, life expectancy`) | the first measure on x, the second on y; the names go to `detail` and label the points |
+| a numeric dimension that the first measure does not follow, also not in its means (`height, weight`; one row per penguin) | the dimension on x, the first measure on y |
+| 12 or more names that label the rows, with 2 measures or more (`country, gdp, life expectancy`; one row per car) | two measures on x and y; the names go to `detail` and label the points |
 
 A date, or a smooth curve, makes a line instead. Fewer than 12 points
-make bars. A spare measure becomes the size of the points: the third
-column of numbers in the first form, the third measure in the second.
-With more measures than that over a number, each measure is a colour.
+make bars, and so do four or more measures on one axis, which are one
+quantity in many columns, such as four quarters. A spare measure becomes
+the size of the points: the third column of numbers in the first form,
+the third measure in the second. With more measures than that over a
+number, each measure is a colour.
+
+A parent level of the names groups the points as it groups bars. Bars of
+one parent stand together under its name; points of one parent share a
+colour. The decision of the networks is the same token, `nested row`; only
+the drawing differs. So the region of a country and the origin of a car
+become the colour of their points.
 
 Which measure goes on x cannot be seen from the data. It is the first in
 column order.
@@ -900,7 +925,7 @@ columns themselves, so the types a database reports are not needed.
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures
-python3 python/chart_net.py        # 118 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 123 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
@@ -944,7 +969,6 @@ through in the browser, chart by chart and alternative by alternative.
 | `quarterly_signups` | "Q1 2024" is a date that Vega cannot parse unless it is respelled |
 | `age_bands` | labels of digits and dashes, quoted `"1,204"`, a blank row, brackets in a header |
 | `daily_readings` | 4 readings per day, D.M.YYYY dates, a dot in a header |
-| `customer_ages` | 53 ages over 600 raw rows; only the means form a curve |
 | `revenue_by_month_region_long` | 12 months × 4 regions, one row per pair |
 | `revenue_by_month_region_wide` | the same data with one column per region; must give the same chart |
 | `invoices_by_month_region` | several invoices per month and region, shuffled: colour and average |
@@ -978,6 +1002,7 @@ through in the browser, chart by chart and alternative by alternative.
 | `countries_gdp_life` | 24 countries with two unrelated measures: a point per country, not stacked bars |
 | `countries_gdp_life_population` | the same with a third measure, which becomes the size |
 | `height_weight` | two columns of numbers and no curve between them: a cloud |
+| `customer_ages` | 53 ages over 600 raw rows: even the mean spend jumps from one age to the next, so the rows are points and no curve is claimed |
 | `price_rating_units` | three columns of numbers and nothing else: x, y and size |
 | `spend_by_month_age_band` | the colour column holds age bands: one hue from light to dark, not six hues |
 | `profit_by_month_unit` | profit below zero: no stacked area or columns, and a heatmap in two hues that meet at zero |
@@ -1011,7 +1036,7 @@ Real tables carry columns that a chart must leave alone, so the whole
 table is the fair test. A rendered chart with a side over 3,000 pixels is
 scaled down before it is written.
 
-Seven pass. The other 9 have the status `xfail`: the line in `cases.tsv`
+Ten pass. The other 6 have the status `xfail`: the line in `cases.tsv`
 is the target, and the run reports what the networks give instead. A
 target that starts to pass fails the run, so that its status gets
 updated. A target may use a token that no head has yet, and leaves its
@@ -1024,17 +1049,17 @@ targets too, marked "Not right yet".
 | `gallery_iowa_electricity` | a line per source, stacked area as alternative | the same | |
 | `gallery_seattle_weather` | four lines on one axis | the readings in panels | rain, temperature and wind lie near enough to share an axis, but are different quantities; nothing in the numbers says so |
 | `gallery_weather_types` | a line of the number of rows per day, which is 1 | stacked bars of the number of days per month, by type of weather | dates grouped by month (`by month`), and then the type as colour |
-| `gallery_cars` | lines of the means of six measures over the model year | a scatter of the cars, coloured by origin | a table with one row per thing: a date column is then an attribute, not the axis; and which two of six measures to set against each other |
-| `gallery_penguins` | lines of means over beak depth, in panels by island and sex | a scatter, coloured by species | the same; and two of the four measurements are read as dimensions |
+| `gallery_cars` | a point per car, consumption against displacement, weight as the size, origin as the colour | the same | |
+| `gallery_penguins` | a point per penguin, beak length against beak depth, coloured by species, in panels by island and sex | the same | |
 | `gallery_population` | people over the census years, a line per sex, a panel per age group | bars by age group, split by sex, a panel per census year | all four columns are now read rightly; what is open is which of two scales is the axis |
 | `gallery_barley` | bars by variety, the two years as colours, a panel per site | the same | |
 | `gallery_crimea` | lines over 1854 to 1856, the army in a panel of its own | the same | |
-| `gallery_monarchs` | two lines over the index | a bar from start to end (`range`) | two columns where the first never exceeds the second; years before 1900; an index that only repeats the row order |
+| `gallery_monarchs` | a point per monarch, start against end of the reign | a bar from start to end (`range`) | two columns where the first never exceeds the second; years before 1900; an index that only repeats the row order |
 | `gallery_obesity` | bars by state, by value | the same | |
-| `gallery_airports` | bars of mean latitude and longitude by state | a dot per airport on a map (`map`) | latitude and longitude as a position |
+| `gallery_airports` | a point per airport, latitude against longitude, in a panel per state | a dot per airport on a map (`map`) | latitude and longitude as a position: longitude on x, one panel, a map behind it |
 | `gallery_movie_ratings` | a histogram | the same | |
 | `gallery_unemployment` | a row per industry over the date, count and rate side by side | the same | |
-| `gallery_gapminder_health_income` | bars by country in panels | a bubble per country, region as colour | names with three measures and a grouping column |
+| `gallery_gapminder_health_income` | a bubble per country, income against health, population as the size, region as the colour | the same | |
 | `gallery_wheat` | a bubble scatter | lines over the years | years before 1900; steps of five years are a time axis |
 
 [`tests/visual/compare.py`](tests/visual/compare.py) draws a case next to
@@ -1175,9 +1200,14 @@ Charts:
   would be set aside as a code.
 - A year before 1900 that stands alone (`1565`) is a number. A column of
   such years is drawn as a scale, and a jumpy measure along it as points.
-- An identifier is only recognised next to a column of names, one per
-  row. A running number with nothing but measures beside it is still read
-  as a scale.
+- An identifier is only recognised next to a column that names the rows.
+  A running number with nothing but measures beside it is still read as a
+  scale.
+- Names of the rows win over a date whenever the table has several
+  numbers. A log of events with a unique title, a date and two measures
+  is then read as a table of events, not as a series over time.
+- A reference such as `ORD-1007` counts as a name. With several numbers
+  beside it, an order log becomes a scatter of orders.
 - A single repeated value among more than 200 rows is not noticed, and the
   measure is then not aggregated.
 - Where rows share a mark, the aggregate is the mean; whether a sum is
@@ -1193,6 +1223,16 @@ Scatter:
   better as two colours.
 - Names with 2 or 3 measures always give a scatter from 12 rows on, also
   where the measures share a unit and stacked bars would do.
+- Which measures become the axes follows the order of the columns and the
+  axes they share, not what is interesting. The gallery sets horsepower
+  against consumption; here it is displacement.
+- A scatter shows three measures at most. The others are left out, and
+  so is a date that is an attribute, such as the model year of a car.
+- A scatter over a number keeps its panels: penguins are drawn per island
+  and sex. Its y axis starts at zero.
+- Where even the means jump, a table of many raw rows becomes points:
+  600 customers by age. A weak trend is harder to see there than in a
+  line of means.
 - The neighbour attention is quadratic in rows; it is cut at 4,000 rows.
 
 Colour:

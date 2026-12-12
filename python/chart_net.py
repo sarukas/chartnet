@@ -38,7 +38,7 @@ import itertools
 import numpy as np
 
 from layers import Layer, join, merge, r, read_out
-from limits import MAX_COLOURS, MAX_FACET_COLUMNS
+from limits import MAX_COLOURS, MAX_FACET_COLUMNS, OWN_NAMES
 
 # ---- inputs -------------------------------------------------------------
 # In the pipeline none of these is computed by code: type_net.py detects
@@ -85,6 +85,7 @@ L1.ramp("enough_numbers", {"distinct": 1}, 11.5, 0.5)       # numbers need 12 to
 L1.at_least("several", {"distinct": 1}, 2)
 L1.at_least("cloud_points", {"distinct": 1}, 12)            # a scatter needs 12 points; a step, not a slope
 L1.at_least("repeats", {"repeats": 1, "rows": -TOLERANCE}, 1)       # values of the dimension repeat
+L1.at_least("most_repeat", {"repeats": 1, "rows": -(1 - OWN_NAMES)}, 1)      # fewer names than 6 for 10 rows
 L1.at_least("key_repeats", {"key_repeats": 1, "rows": -TOLERANCE}, 1)  # several rows fall on one mark
 L1.at_least("some_measures", {"measures": 1}, 1)            # with no measure at all, the rows are counted
 L1.at_least("several_measures", {"measures": 1}, 2)
@@ -93,6 +94,7 @@ L1.at_least("over3_measures", {"measures": 1}, 4)
 # What shares an axis can be shown as colours on it. Measures on scales of their
 # own (a rate and a head count) still make a scatter, but not a set of lines.
 L1.at_least("several_together", {"together": 1}, 2)
+L1.at_least("over3_together", {"together": 1}, 4)           # up to 3 measures on one axis can be set against each other
 L1.at_least("over4_together", {"together": 1}, 5)           # stacked columns: at most 4 parts
 L1.at_least("many_together", {"together": 1}, MAX_COLOURS + 1)
 # Every measure is drawn. Those that do not fit on one axis get panels of their own.
@@ -136,17 +138,18 @@ L2.unit("curve", merge(r("enough_numbers"), {"numeric": 1, "cloud": -1}, r("some
 L2.unit("hist", merge(r("enough_numbers"), {"numeric": 1}, r("some_measures", -1)), -1)
 # A scatter comes in two forms. Over a number, where the measure does not follow a curve:
 L2.unit("scatter_n", merge(r("cloud_points"), {"numeric": 1, "cloud": 1}, r("some_measures")), -3)
-# and over 12 or more names that stand once each, with 2 or 3 measures to set against each other:
 # a matrix: names against the same names, one value per pair, one measure
 L2.unit("matrix", merge({"categorical": 1, "has_series": 1}, r("square"), r("key_repeats", -1),
                         r("several_measures", -1)), -2)
+# and where the rows are things with names of their own, 12 or more, with 2 measures or more to set
+# against each other. Four or more on one axis are one quantity in many columns, and stay bars.
 L2.unit("scatter_c", merge(r("cloud_points"), {"categorical": 1}, r("several_measures"),
-                           r("repeats", -1), r("over3_measures", -1)), -2)
+                           r("most_repeat", -1), r("over3_together", -1)), -2)
 # a further measure becomes the size: the second over a number, the third over names
 L2.unit("size_n", merge(r("cloud_points"), {"numeric": 1, "cloud": 1}, r("several_measures"),
                         r("over2_measures", -1)), -3)
 L2.unit("size_c", merge(r("cloud_points"), {"categorical": 1}, r("over2_measures"),
-                        r("repeats", -1), r("over3_measures", -1)), -2)
+                        r("most_repeat", -1), r("over3_together", -1)), -2)
 L2.unit("wide", merge(r("several_together"), r("many_together", -1)))     # 2 to 10 measure columns on one axis
 # The measures need more than one panel: they lie on several axes, or the
 # colour is taken by a series, so that two measures cannot share a panel.
@@ -261,7 +264,7 @@ ROWS_OUT = [
     ({"temporal": G, "numeric": G, "time": -G, "curve": -G, "scatter_n": -G}, 0),   # dimension.type = ordinal: dates or numbers, but no line
     ({"time": G}, 0),                                   # dimension.type = temporal
     ({"curve": G, "scatter_n": G, "hist": 2 * G}, 0),   # dimension.type = quantitative
-    (merge(r("key_repeats", -G), {"lone_repeats": -2 * G}), G / 2),      # measure.aggregate = none   no two rows fall on one mark
+    (merge(r("key_repeats", -G), {"lone_repeats": -2 * G}, {"scatter_n": 2 * G, "scatter_c": 2 * G}), G / 2),      # measure.aggregate = none   no two rows fall on one mark; in a scatter every row is a point
     (merge(r("key_repeats", G), {"lone_repeats": 2 * G}), -G / 2),       # measure.aggregate = mean
     (r("some_measures", -4 * G), 4 * G - G / 2),                         # measure.aggregate = count  no measure: the rows are counted
     ({}, G / 2),                                        # color = none
@@ -374,11 +377,11 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
     counted = measures == 0             # no measure: the rows are counted
     hist = kind == "numeric" and distinct >= 12 and counted
     line = (kind == "temporal" and distinct >= 4) or (kind == "numeric" and distinct >= 12 and not cloud and not counted)
-    once = (rows - distinct) - TOLERANCE * rows <= 0.5
+    own_names = (rows - distinct) - (1 - OWN_NAMES) * rows <= 0.5
     scatter_n = kind == "numeric" and distinct >= 12 and cloud and not counted
-    scatter_c = kind == "categorical" and distinct >= 12 and once and 2 <= measures <= 3
+    scatter_c = kind == "categorical" and distinct >= 12 and own_names and measures >= 2 and together <= 3
     scatter = scatter_n or scatter_c
-    size = (scatter_n and measures == 2) or (scatter_c and measures == 3)
+    size = (scatter_n and measures == 2) or (scatter_c and measures >= 3)
     if kind == "categorical":
         dtype = "nominal"
     elif scatter_n or hist:
@@ -413,7 +416,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
     mark = "text" if lone else "point" if scatter else "line" if line else "rect" if matrix else "bar"
     return (mark,
             "detail" if scatter_c else "x" if line or scatter_n or hist else "y", dtype,
-            "count" if counted else "none" if one_per_mark else "mean", color, f1, f2, sort, "measure" if size else "none",
+            "count" if counted else "none" if one_per_mark or scatter else "mean", color, f1, f2, sort, "measure" if size else "none",
             "ordinal" if (series_ordered if series else measures_ordered and 2 <= together <= 10)
             else "categorical",
             "diverging" if negative else "ratio" if reciprocal else "log" if orders >= 2 else "sequential",
@@ -430,7 +433,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 line and color != "none" and one_per_mark and not negative,        # area
                 color != "none" and not scatter and not (facet1 and nested) and not panels and not matrix,   # heatmap
                 measures == 2 and distinct >= 5 and not scatter_c,                 # scatter
-                measures == 3 and distinct >= 5 and not negative and not scatter_c,     # bubble
+                measures == 3 and distinct >= 5 and not negative and not (scatter_c and size),     # bubble
                 color != "none" and not scatter and not (facet1 and nested) and not panels and not negative,   # grid
                 matrix and not lone,                                               # bars
                 mark == "bar" and color != "none" and not adds_up and one_per_mark and not negative)))   # stacked
@@ -603,10 +606,20 @@ JUDGED = [
     ("monthly: a rate and a day count",   "temporal",  24,  24, L, "temporal", "none", "none",
      dict(measures=2, together=1), {"alt.area": "no", "alt.scatter": "yes"}),
     # scatter
-    ("30 countries: gdp and life expectancy", "categorical", 30, 30, P, "nominal", "none", "none", dict(measures=2),
+    ("30 countries: gdp and life expectancy", "categorical", 30, 30, P, "nominal", "none", "none",
+     dict(measures=2, together=1),
      {"dimension.channel": "detail", "size": "none", "alt.scatter": "no", "alt.dots": "no", "alt.table": "yes"}),
     ("30 countries: gdp, life expectancy, population", "categorical", 30, 30, P, "nominal", "none", "none",
-     dict(measures=3), {"dimension.channel": "detail", "size": "measure"}),
+     dict(measures=3, together=1), {"dimension.channel": "detail", "size": "measure"}),
+    ("30 stores, four quarters in columns", "categorical", 30, 30, B, "nominal", "none", "measures", dict(measures=4)),
+    ("310 car models in 400 rows, 6 measures on 3 axes", "categorical", 310, 400, P, "nominal", "none", "none",
+     dict(measures=6, together=3, groups=3), {"dimension.channel": "detail", "size": "measure", "measure.facet": "none"}),
+    ("190 countries: income, health and population, grouped by region", "categorical", 190, 190, P, "nominal", "none", "none",
+     dict(measures=3, together=1, facet1=6, nested=True), {"size": "measure", "facet1": "nested row"}),
+    ("340 animals: 80 beak depths, 3 other measurements", "numeric", 80, 340, P, "quantitative", "none", "series",
+     dict(cloud=True, measures=3, together=1, series=3, keys=200), {"dimension.channel": "x", "size": "none"}),
+    ("30 countries, two indicators, 5000 raw rows", "categorical", 30, 5000, B, "nominal", "mean", "none",
+     dict(measures=2, together=1), {"measure.facet": "row"}),
     ("30 countries, 6 indicator columns", "categorical", 30, 30, B, "nominal", "none", "measures", dict(measures=6)),
     ("200 SKUs, one measure",             "categorical", 200, 200, B, "nominal", "none", "none", dict(), {"size": "none"}),
     ("40 stores x 2 measures, raw daily rows", "categorical", 40, 4000, B, "nominal", "mean", "measures", dict(measures=2)),
@@ -680,6 +693,7 @@ def main():
                dict(measures=12, together=3), dict(measures=2, together=1, cloud=True),
                dict(measures=5, together=5, negative=True), dict(measures=3, together=2, series=3),
                dict(measures=6, together=2, groups=4), dict(measures=4, together=2, groups=2),
+               dict(measures=6, together=3, groups=3), dict(measures=3, together=1, facet1=6, nested=True),
                dict(measures=2, series=3), dict(measures=5, series=3), dict(measures=4, together=1, cloud=True),
                dict(whole=False), dict(whole=False, series=3), dict(whole=False, measures=3), dict(whole=False, series=3, shares=True),
                dict(whole=False, measures=3, parts=True), dict(whole=False, series=3, negative=True),
@@ -693,7 +707,7 @@ def main():
                            series=3 if f2 else 0))
     for kind in ["temporal", "numeric", "categorical"]:
         for d, mult in itertools.product([1, 2, 3, 4, 5, 6, 8, 11, 12, 13, 24, 30, 100, 399],
-                                         [1, 1.004, 1.02, 1.5, 2, 3, 5, 8, 20, 100]):
+                                         [1, 1.004, 1.02, 1.3, 1.5, 2, 3, 5, 8, 20, 100]):
             n = int(d * mult)
             for extra in splits:
                 for keys in {d, n, (d + n) // 2}:

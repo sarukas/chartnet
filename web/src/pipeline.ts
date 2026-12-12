@@ -276,7 +276,7 @@ export function fragment(r: Recommendation): Spec {
 }
 
 /** Which column feeds which extra field of the data: field -> [channel, column]. */
-function extraFields(r: Recommendation, label: number | null = null): [string, string, number][] {
+function extraFields(r: Recommendation, label: number | null = null, points = false): [string, string, number][] {
   const extra: [string, string, number][] = [];
   if (label !== null) extra.push(["label", "detail", label]);
   if (r.color === "series") extra.push(["series", "color", r.si!]);
@@ -285,7 +285,9 @@ function extraFields(r: Recommendation, label: number | null = null): [string, s
     [r.facet2, r.f2, "facet2"],
   ];
   for (const [token, index, field] of facets)
-    if (token !== "none") extra.push([field, token.includes("row") ? "row" : "column", index!]);
+    // a parent level groups points as it groups bars: points of one parent share a colour
+    if (points && token === "nested row" && r.color !== "series") extra.push(["series", "color", index!]);
+    else if (token !== "none") extra.push([field, token.includes("row") ? "row" : "column", index!]);
   return extra;
 }
 
@@ -495,7 +497,7 @@ export function scatterSpec(
     ["y", yi],
   ];
   if (zi !== null) cols.push(["size", zi]);
-  const extra = extraFields(r, label);
+  const extra = extraFields(r, label, true);
   const values: Spec[] = [];
   for (const row of r.grid) {
     const v: Spec = {};
@@ -511,7 +513,11 @@ export function scatterSpec(
   for (const [field, channel, i] of extra) {
     enc[channel] = { field, type: "nominal", title: names[i] };
     if (channel === "color")
-      Object.assign(enc[channel], { type: COLOUR_TYPE[r.colorScale], sort: null, scale: { domain: colourDomain(r) } });
+      Object.assign(enc[channel], {
+        type: COLOUR_TYPE[r.colorScale],
+        sort: null,
+        scale: { domain: [...new Set(r.grid.map((row) => row[i]).filter((x) => x))] },
+      });
     if (channel === "row") enc[channel].sort = { ...ROW_SORT, field: "y" };
   }
   if (label !== null)
