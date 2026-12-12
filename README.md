@@ -96,7 +96,7 @@ typed a second time, and a test holds the two to the same answers.
    two on every visual case. A tweak in Python reaches the browser by
    running the export again.
 
-Judging has changed the networks sixteen times so far (the move of data
+Judging has changed the networks twenty times so far (the move of data
 preparation from code into the networks, described below, changed no
 decision and is not counted):
 
@@ -169,7 +169,7 @@ that several problems in one file are solved together.
 | Decision | How it is made |
 | --- | --- |
 | **Format**: JSON or delimited | The share of lines that open and close with a brace, or a text that is one `[...]`. |
-| **Delimiter**: comma, semicolon, tab or pipe | A gated recurrent cell counts each candidate per line, and stops counting while a quote is open. A candidate fits if every line has it, and as often as the first line. Where two fit, a small bias decides: a tab or a semicolon is rare inside a value, a comma is common, so `1,5;2,3` is two cells. |
+| **Delimiter**: comma, semicolon, tab, pipe or space | A gated recurrent cell counts each candidate per line, and stops counting while a quote is open. A candidate fits if every line has it, and as often as the second line, the first line of values: a header may be one name short, as R writes a table with row names, and then gets an empty name in front. Where two fit, a small bias decides: a tab or a semicolon is rare inside a value, a comma is common, so `1,5;2,3` is two cells. A space is in most values, so its bias is negative: it is the delimiter only where nothing else fits. |
 | **Number, under each reading** | A cell encoder like the type network's: embedding, convolution, pooling, MLP. It answers twice: is this a number if the point is the decimal sign, and if the comma is? A separator of thousands must have exactly three digits after it; convolution filters find the ones that do not. |
 | **Decimal sign**, one for the table | A cell that is a number under one reading only is evidence for that reading: `12,5` and `1.204,50` for the comma, `12.5` for the point. `1,204` is evidence for neither. The head sums the evidence over all cells. With none, it takes the comma in a semicolon file and the point elsewhere. |
 | **No value** | A memory of 22 words (`NULL`, `n/a`, `NaN`, `-`, `None`, `#N/A` ...), read by the same equality attention that finds places: 1 for a cell that is one of them, in any case and inside quotes, else 0. `Unknown` and `missing` are not in it: they are often a category of their own. |
@@ -452,8 +452,10 @@ the evidence are then worked out anew for that reading.
   attributes, not a time axis. The same reading takes a running number
   out: a column of evenly spaced numbers looks like a scale, but beside
   names of the rows it is an identifier if the first other number jumps
-  along it, and then it is neither dimension nor measure. Obesity by
-  state is bars by state, not points over the id of the state. One number
+  along it and every row has a value of its own, and then it is neither
+  dimension nor measure. Obesity by state is bars by state, not points
+  over the id of the state. A rating from 3.1 to 4.9 or a count of ports
+  is evenly spaced too, but repeats, and stays a measure. One number
   beside the names is not enough: an order log with a date, a reference
   and an amount stays a line over the date.
   Otherwise a date beats a place or text, which beat a number. Among
@@ -585,8 +587,8 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 32 inputs → 83 ReLU (ramps)
-→ 20 ReLU (decisions) → 15 ReLU (alternatives) → 74 logits. Each layer
+[`python/chart_net.py`](python/chart_net.py): 33 inputs → 87 ReLU (ramps)
+→ 20 ReLU (decisions) → 15 ReLU (alternatives) → 76 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
@@ -620,6 +622,7 @@ reads all the layers before it. All counts are raw counts.
 | `reciprocal` | in a cross table, the value from A to B times the value from B to A is 1 |
 | `axis_tie`, `axis2_tie`, `axis3_tie` | the probability of the first, second and third runner-up for the dimension: 50% for a column that is as good as the winner |
 | `colour_tie`, `colour2_tie` | the same for the first and the second facet as the colour |
+| `spread_tie` | the probability of the other reading of one measure in groups: the spread where the mean is given, the mean where the spread is |
 
 - **Layer 1** has 38 ramps and 13 flags. Two units `relu(k(v − t) + ½)`
   and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
@@ -655,7 +658,7 @@ reads all the layers before it. All counts are raw counts.
   measure*: the measures are apart, and the chart is neither a single
   value nor a scatter. It reads the
   decisions, so "a line with colour whose parts add up" is one gate.
-- **The output** writes the logits of thirty heads, each a softmax over
+- **The output** writes the logits of thirty-one heads, each a softmax over
   the values that one place in the spec may take. It reads all three
   layers, so no unit exists only to carry a value forward.
 
@@ -767,7 +770,10 @@ nothing is averaged. It comes in two forms:
 
 A date, or a smooth curve, makes a line instead. Fewer than 12 points
 make bars, and so do four or more measures on one axis, which are one
-quantity in many columns, such as four quarters. A spare measure becomes
+quantity in many columns, such as four quarters. That holds while the
+measures need few axes: each further axis allows four more on the first.
+A car with 11 numbers, 7 of them small enough to share an axis and the
+others on three axes of their own, is a point, not 11 bars. A spare measure becomes
 the size of the points: the third column of numbers in the first form,
 the third measure in the second. With more measures than that over a
 number, each measure is a colour.
@@ -878,12 +884,50 @@ area, pie, heatmap, grid, bars, scatter, bubbles, table. A matrix offers neither
 the chart. This order is a small bias on each head, so it shows in the
 scores: 99.97% for dots, 99.75% for a table.
 
+#### Mean or spread
+
+One measure in groups has two readings. 150 reaction times for each of
+two groups can be two bars of means, or the two distributions. The type
+network reads which from six counts: exactly one measure, a dimension of
+text, 2 to about 20 groups, the rows per group, a measure of 12 values
+or more, and no colour or panel in use. The rows per group are a ramp
+from 8 to 16. From 16 the spread is what the network gives: the measure
+takes the dimension slot, the groups become the panels, and no measure
+is left, so the chart network does what it already does with numbers and
+nothing measured along them: bins and a count. No head was added for the
+histogram per group.
+
+![The spread of reaction times in two groups](tests/visual/out/alts/reaction_two_groups.png)
+
+The other reading is a placement like those below, named `spread`: where
+the network gives the spread it shows "the mean of reaction_ms", and
+where it gives the mean and a group has 8 rows or more it shows "the
+spread of ...". The mean keeps a probability of at least 30% beside a
+clear spread: it is what most readers expect first.
+
+| Table | Reading |
+| --- | --- |
+| 2 groups, 150 values each | histogram per group; the mean as the other reading |
+| 5 phrases, 46 answers each from 0 to 100 | histogram per phrase |
+| 3 groups of 10 | bars of means; the spread offered at 25% |
+| 4 regions, 5 rows each | bars of means |
+| 30 countries, 5,000 orders | bars of means: 30 panels of bins are no comparison |
+| 2 groups × 2 sexes | bars of means: with more keys than one the spread is not read yet |
+
+The answers from 0 to 100 needed a second repair. They are whole
+numbers on an even grid, which made them a scale and so the dimension,
+with nothing left to measure. A scale is the dimension because something
+is measured along it: one of many values that is the only number beside
+a column of names is now measured itself. Answers from 1 to 5 stay a
+scale and are counted per answer.
+
 #### Other placements
 
 A placement is a different kind of alternative. It does not redraw the
 same decision; it shows the table with another emphasis: products on the
-axis and regions as the colours, in place of the reverse. Each of the
-five heads belongs to one runner-up. It is offered where the type
+axis and regions as the colours, in place of the reverse. Five of the
+six placement heads belong to one runner-up each; the sixth is the
+mean or the spread above. It is offered where the type
 network reports a tie of 20% or more, and the tie is its rank. Its logit
 takes the tie times 5, which at 50% is more than the largest bias of the
 other alternatives: a placement that was as good as the recommendation
@@ -910,7 +954,7 @@ the table with the columns placed as asked: the same weights, applied to
 another reading. Nothing is added for this but the heads and their
 inputs. Placements are alternatives of the recommendation only: a
 placement is not offered again as dots or as a heatmap, which keeps the
-list at 16 at most; the longest in the test cases has 9. In the page the
+list at 17 at most; the longest in the test cases has 9. In the page the
 second run happens when a placement is first shown, not when the table
 is read.
 
@@ -1012,12 +1056,21 @@ table (`cleanText`); the result of a query is another
 meant to be replaced. Either way the networks get text: they do the typing of the
 columns themselves, so the types a database reports are not needed.
 
+- Outside files, run as a test, showed four things at once. Files cut by
+  spaces stayed one column: the delimiter head got the space. A thousand
+  values in each of two groups came out as two bars of means: the type
+  network got a reading for the spread, a histogram per group. Cars with
+  11 numbers came out as bars, because 7 of the numbers were small enough
+  to share an axis: sharing an axis only counts while few axes are needed.
+  And ratings beside names were set aside as running numbers: a running
+  number now needs a value of its own in every row.
+
 ## Test
 
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures, ties
-python3 python/chart_net.py        # 131 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 136 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
@@ -1025,7 +1078,7 @@ cd web && npm test                 # TypeScript against Python, on every visual 
 python3 tests/external/compare.py usage.json ours.json   # against the charts of outside galleries, see below
 ```
 
-The visual suite has 76 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 80 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
@@ -1113,6 +1166,10 @@ through in the browser, chart by chart and alternative by alternative.
 | `costs_with_total` | the third column is the sum of the other two: the two parts are stacked, and the total is left out of the stack |
 | `json_lines` | JSON, one object per line; a key that is always null is dropped |
 | `irregular_smooth_curve` | x is irregular and shuffled, but the measure follows it smoothly: still a line |
+| `reaction_two_groups` | 150 values for each of 2 groups: a histogram per group, not two bars of means |
+| `survey_phrases` | 46 answers from 0 to 100 for each of 5 phrases: the answers are whole numbers on an even grid and still the measure; a histogram per phrase |
+| `r_table_spaces` | a table as R writes it: cut by spaces, names in quotes, a header one name short |
+| `laptops` | 26 laptops with 9 numbers on five scales: a point per laptop; ratings and counts of ports are measures, not running numbers |
 
 ### Targets from the Vega-Lite gallery
 
@@ -1172,46 +1229,49 @@ not be written; and a table without a measure stopped the whole run.
 The Vega-Lite targets are still files picked here, with an answer judged
 here. [`tests/external/`](tests/external/README.md) goes one step
 further out: every data file of the Python, R and D3 Graph Galleries and
-of From Data to Viz, all by Yan Holtz, is run through the networks as
-they stand, and the chart is set beside what those sites draw from the
-same file. Nothing is judged in advance, the files are not kept here, and
-no weight was changed for this test.
+of From Data to Viz, all by Yan Holtz, is run through the networks, and
+the chart is set beside what those sites draw from the same file.
+Nothing is judged in advance and the files are not kept here. The test
+was run on the networks as they stood, and again after the repairs that
+the first run led to.
 
-| | Files |
-| --- | --- |
-| Run, none failed | 124 |
-| Drawn by a gallery page | 84 |
-| Our recommendation is a kind of chart drawn there | 23 |
-| Their kind is one of our alternatives | 8 |
-| We could draw their kind and do not offer it | 16 |
-| Their charts need a mark we do not have (map, treemap, violin, sankey) | 32 |
-| The reader left the file as one column | 5 |
+| | First run | Now |
+| --- | --- | --- |
+| Files run, none failed | 124 | 124 |
+| Drawn by a gallery page | 84 | 84 |
+| Our recommendation is a kind of chart drawn there | 23 | 26 |
+| Their kind is one of our alternatives | 8 | 7 |
+| We could draw their kind and do not offer it | 16 | 15 |
+| Their charts need a mark we do not have (map, treemap, violin, sankey) | 32 | 36 |
+| The reader left the file as one column | 5 | 0 |
 
-So where a comparison is possible, on 47 files, the first choice matches
-on 23 and the first choice or an alternative on 31. A gallery page
-teaches one kind of chart and picks a file for it, so this measures
-overlap, not correctness; of the 16 that differ, 7 are faults of ours on
-a second look, 6 are another fair reading and 3 are the same chart under
-another name or a matter of taste.
+Where a comparison is possible, on 48 files, the first choice matches on
+26 and the first choice or an alternative on 33. A gallery page teaches
+one kind of chart and picks a file for it, so this measures overlap, not
+correctness. Of the first 16 differences, 7 were faults of ours on a
+second look; the rest were another fair reading or the same chart under
+another name.
 
 From Data to Viz is a decision tree, and the comparison with it is of
 the decisions themselves. Its questions have counterparts here, read
 from the numbers and not asked of the reader: "is it ordered" is the
 date or scale role with smoothness, "one value per group or several" is
 the rows per mark, "subgroups or nested" is the relation head. On 24
-leaves with an example file the answer is the same on 11 and theirs is
-our alternative on 3. The two part in four places: the tree shows the
-spread of several values per group (boxplot, violin, histogram) where
-the networks draw a mean; it switches to a density when points are many;
-it compares the variables of a wide numeric table where the networks
-compare the rows; and it names a set of charts without a first choice
-and without saying which column goes where, which is what the slots and
-the placements decide here.
+leaves with an example file the answer is the same on 13 and theirs is
+our alternative on 4. On the first run the largest difference was that
+the tree shows the spread of several values per group where the
+networks drew a mean; the spread reading closes it for one measure in
+groups. Three differences remain: the tree switches to a density when
+points are many; it compares the variables of a wide numeric table where
+the networks compare the rows; and it names a set of charts without a
+first choice and without saying which column goes where, which is what
+the slots and the placements decide here.
 
-The faults this turned up, none repaired yet, are listed under the
-limits: files cut by spaces, the mean where a spread is meant, small
-whole numbers taken for codes, a square matrix, and a date with its hour
-in a second column.
+Four of the faults that the first run turned up are repaired, in the
+networks: files cut by spaces, the mean where a spread is meant, bars
+for named rows with many numbers, and ratings taken for running numbers.
+The ones that are left are under the limits: a square matrix, a date
+with its hour in a second column, and the marks that are missing.
 
 ## The TypeScript version
 
@@ -1225,14 +1285,14 @@ in a second column.
 | `src/useRecommendation.ts` | the React hooks: text in, a clean table out; a clean table in, charts out |
 | `src/App.tsx`, `src/Chart.tsx` | the page, and the fitting of a spec to its width |
 | `src/samples.json` | every visual case with its trap, for the sample picker of the page, written by `python/export.py` |
-| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 76 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
+| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 80 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 32 inputs and 74 probabilities of the chart network, the tokens,
+slot, the 33 inputs and 76 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
-network. All 92 agree: on a target the two languages must give the same wrong
+network. All 96 agree: on a target the two languages must give the same wrong
 answer. Numbers may differ in the last digits, since the two languages
 add in a different order; nothing else may differ.
 
@@ -1262,10 +1322,10 @@ Input:
   single `12 kg` under a name stays text.
 - **Multipliers are not units.** `12k` becomes 12 with the unit `k`.
 - **Apostrophes as thousands** (`1'204`) are not read.
-- **A space is no delimiter.** A file cut by spaces, as R writes them,
-  stays one column, and so does a file whose header is one cell shorter
-  than its rows because the first column holds row names without a
-  title. Seven of the 124 gallery files are lost this way.
+- **A space can cut one column in two.** Where no other delimiter fits
+  and every line has the same number of spaces, the space is taken: a
+  single column of first and last names becomes two columns. Columns
+  aligned with runs of spaces are not read.
 - **A line break inside a quoted cell** is counted as two lines by the
   format head, and JSON keys that look like whole numbers come out in
   numeric order in the browser.
@@ -1292,10 +1352,8 @@ Type detection:
 - **An evenly spaced measure of 5 or more values looks like a scale.** It
   only matters when the table has no date, place or text column.
 
-- **Small whole numbers that repeat can pass for codes.** Among five
-  columns of titles won per tennis player, two are read as dimensions,
-  and a value from 6 to 99 in each cell of a 10 by 10 crossing is counted
-  instead of drawn.
+- **A lone scale of many values is measured only beside names.** With no
+  text column, or with a date, it stays the dimension.
 - **A date and an hour in two columns are not one moment.** The hour
   becomes a dimension, and hourly readings come out as 24 panels.
 - **A square matrix is not seen.** Column titles that repeat the row
@@ -1365,18 +1423,18 @@ Charts:
   measure is then not aggregated.
 - Where rows share a mark, the aggregate is the mean; whether a sum is
   meant cannot be seen from the shape.
-- The spread within a group is never drawn. A thousand values for each of
-  two groups become two bars of means; only a lone column of numbers gets
-  a histogram. From Data to Viz answers this shape with a boxplot, a
-  violin or a histogram per group, and that is the better answer.
+- The spread is read for one measure in one set of groups. With a second
+  key (group and sex), with two measures, or with more than about 20
+  groups, the mean is drawn and the spread is not offered. The panels
+  share Vega-Lite's default bins; there is no boxplot or violin.
 - Many points are drawn as points. There is no reading of overplotting
   and no density.
-- A row per named thing with many numbers is not always points. Countries
-  with 8 measures and car models with 11 come out as bars of the first
-  measures per name.
+- A row per named thing with many numbers is a point with two measures
+  as its axes and a third as its size. The other measures are not shown;
+  there is no heatmap of names by measures.
 - A single series over time offers dots as the other choice, not an area.
 - There is no mark for a map, a range from start to end, a hierarchy
-  (treemap) or a flow (sankey). Of 84 gallery files, 32 are drawn there
+  (treemap) or a flow (sankey). Of 84 gallery files, 36 are drawn there
   only with such charts.
 
 Placements:
