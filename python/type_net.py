@@ -975,9 +975,12 @@ OWN.freeze()
 
 # A cross table: the dimension and the colour hold the same set of values
 # (from CHF, EUR ... to CHF, EUR ...). The values of both columns in one
-# line have as many distinct values as each column alone.
-SQUARE = Layer(["both", "dimension", "colour"])
-SQUARE.unit("square", {"both": -2, "dimension": 1, "colour": 1}, 1)
+# line have as many distinct values as each column alone. One name in
+# twenty may be spelled differently on the two sides (Washington, and
+# Washington D.C.): the two counts weigh 1.05 each, and the unit is read
+# up to 1.
+SQUARE = Layer(["both", "dimension", "colour"])   # the dimension and the colour hold the same names
+SQUARE.unit("square", {"both": -2, "dimension": 1.05, "colour": 1.05}, 1)
 SQUARE.freeze()
 
 # Evidence, in the numbers alone, that values are parts of a whole or are
@@ -1210,7 +1213,7 @@ def read(grid, cells, fp, placement=None):
             mirror = 0.0
             if abs(distinct[c] - axis_distinct) < 0.5 and distinct[c] <= MAX_FACET_ROWS and label[c] * axis_categorical > 0.5:    # for speed: else the gate is shut
                 union = count_distinct(np.concatenate([axis_fp, fp[:, c]]), np.concatenate([axis_here, here[:, c]]))
-                mirror = SQUARE(np.array([union, axis_distinct, distinct[c]]))[0] * (1 - dim[c])
+                mirror = min(SQUARE(np.array([union, axis_distinct, distinct[c]]))[0], 1.0) * (1 - dim[c])
             out.append(REL3(REL2(REL1(np.array([pairs, axis_distinct, distinct[c],
                                                 label[c] + aside[c], axis_categorical, dim[c], min(ordered[c] + mirror, 1.0)])))))
         return dict(zip(REL3.names, np.array(out).T), aside=np.array(aside))
@@ -1303,7 +1306,7 @@ def read(grid, cells, fp, placement=None):
 
     line_fp = np.concatenate([gather(dim), gather(colour)])
     line_w = np.concatenate([here @ dim[:n], here @ colour[:n]])
-    square = SQUARE(np.array([count_distinct(line_fp, line_w), dim[:n] @ distinct, colour[:n] @ distinct]))[0] \
+    square = min(SQUARE(np.array([count_distinct(line_fp, line_w), dim[:n] @ distinct, colour[:n] @ distinct]))[0], 1.0) \
         * (1 - colour[n])
 
     groups = axis_groups(values, weights[:, None] * is_number, measure_w)

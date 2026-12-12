@@ -586,7 +586,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     let mirror = 0;
     if (Math.abs(distinct[c] - axisDistinct) < 0.5 && distinct[c] <= WEIGHTS.limits.MAX_FACET_ROWS && label[c] * axisCategorical > 0.5) {
       const union = countDistinct([...axisFp, ...column(fp, c)], [...axisHere, ...rowsI.map((i) => here[i][c])]);
-      mirror = relu(L.SQUARE, [union, axisDistinct, distinct[c]])[0] * (1 - dim[c]);
+      mirror = Math.min(relu(L.SQUARE, [union, axisDistinct, distinct[c]])[0], 1) * (1 - dim[c]);
     }
     const x = [pairs, axisDistinct, distinct[c], label[c] + aside[c], axisCategorical, dim[c], Math.min(ordered[c] + mirror, 1)];
     return named(L.REL3, relu(L.REL3, relu(L.REL2, relu(L.REL1, x))));
@@ -755,7 +755,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
   const colourFp = gather(colour);
   const lineW = [...rowsI.map((i) => over(dim, here[i])), ...rowsI.map((i) => over(colour, here[i]))];
   const square =
-    relu(L.SQUARE, [countDistinct([...dimFp, ...colourFp], lineW), over(dim, distinct), over(colour, distinct)])[0] *
+    Math.min(relu(L.SQUARE, [countDistinct([...dimFp, ...colourFp], lineW), over(dim, distinct), over(colour, distinct)])[0], 1) *
     (1 - colour[n]);
 
   // The measures in groups that share an axis each. Min and max pooling give

@@ -617,7 +617,9 @@ the chart network:
 **Are the values ratios?** `square` says that the dimension and the
 colour hold the same set of values, as `from` and `to` do in a table of
 exchange rates: the values of both columns in one line have as many
-distinct values as each column alone. In such a table each row attends to
+distinct values as each column alone, or one in twenty more, so that a
+name spelled differently on the two sides does not undo a table of 28
+cities. In such a table each row attends to
 the row that runs the other way, B to A for A to B, by the product of two
 equality scores. `reciprocal` is the share of those pairs whose two
 values multiply to 1, within 2%.
@@ -1776,7 +1778,9 @@ Type detection:
   17, and minutes in a third column are not put together.
 - **A cross table written wide is seen by its titles.** At least 85% of
   the titles of the measure columns must be names of the rows, spelled
-  the same. A matrix without a header and without a column of names,
+  the same, and for the matrix the two sides may differ in one name out
+  of twenty: `Washington` across and `Washington D.C.` down among 28
+  cities pass, one odd name among 10 does not. A matrix without a header and without a column of names,
   only numbers, is still a table of measures.
 
 - **Equal means equal text, whatever its case and spacing.** `North` and
