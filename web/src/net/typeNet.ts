@@ -555,14 +555,14 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     // A code that is crossed with the dimension, or an attribute of it, is set aside: no measure.
     const full = pairs / Math.max(axisDistinct * distinct[c], 1);
     aside.push(Math.max(...relu(L.ASIDE2, relu(L.ASIDE1, [code[c], full, pairs, axisDistinct, axisRows, dim[c]]))));
-    const x = [pairs, axisDistinct, distinct[c], label[c] + aside[c], axisCategorical, dim[c]];
+    const x = [pairs, axisDistinct, distinct[c], label[c] + aside[c], axisCategorical, dim[c], ordered[c]];
     return named(L.REL3, relu(L.REL3, relu(L.REL2, relu(L.REL1, x))));
   });
   const rel = (key: string) => relations.map((a) => a[key]);
 
   // Colour: the crossed column with the fewest values, 2 to 10.
   const colour1 = attend(
-    cols.map((c) => 3 * relations[c].colour_crossed - 9 * relations[c].size - position[c]),
+    cols.map((c) => 3 * relations[c].colour_crossed - 9 * relations[c].colour_size - position[c]),
     K.NONE_OTHER,
   );
   // First facet: the nearest parent level, else the crossed column with the most values.
@@ -599,7 +599,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
   // How good a colour would a facet be? As good as the column that has the
   // colour, or as leaving the colour empty, is a tie.
   const asColour = [
-    ...cols.map((c) => 3 * Math.max(relations[c].colour_crossed, relations[c].colour_parent) - 9 * relations[c].size - position[c]),
+    ...cols.map((c) => 3 * Math.max(relations[c].colour_crossed, relations[c].colour_parent) - 9 * relations[c].colour_size - position[c]),
     K.NONE_OTHER,
   ];
   const colourScore = colour.reduce((t, v, i) => t + v * asColour[i], 0);

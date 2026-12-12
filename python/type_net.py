@@ -705,15 +705,17 @@ NAMES_GAIN = 2.5        # lifts the names of the rows (2.5) above a scale (3.4) 
 #   crossed   its values repeat under several dimension values, and the
 #             other way round: the same products under every region
 #   parent    every dimension value has one value of it: the region of a country
-REL1 = Layer(["pairs", "axis_distinct", "distinct", "candidate", "axis_categorical", "is_axis"])
+REL1 = Layer(["pairs", "axis_distinct", "distinct", "candidate", "axis_categorical", "is_axis", "ordered"])
 REL1.at_least("axis_repeats", {"pairs": 1, "axis_distinct": -1}, 1)
 REL1.at_least("value_repeats", {"pairs": 1, "distinct": -1}, 1)
 REL1.at_least("several", {"distinct": 1}, 2)
-REL1.at_least("over_colours", {"distinct": 1}, MAX_COLOURS + 1)
+# ten hues can be told apart; values with an order of their own (hours, years,
+# age bands) are a gradient, and that holds for as many as panels would
+REL1.at_least("over_colours", {"distinct": 1, "ordered": -(MAX_FACET_ROWS - MAX_COLOURS)}, MAX_COLOURS + 1)
 REL1.at_least("over_columns", {"distinct": 1}, MAX_FACET_COLUMNS + 1)
 REL1.at_least("over_rows", {"distinct": 1}, MAX_FACET_ROWS + 1)
 REL1.ramp("size", {"distinct": 1}, MAX_FACET_ROWS / 2, 1 / MAX_FACET_ROWS)     # distinct / 60, up to 1
-for name in ["candidate", "axis_categorical", "is_axis"]:
+for name in ["candidate", "axis_categorical", "is_axis", "ordered"]:
     REL1.unit(name, {name: 1})
 REL1.freeze()
 REL2 = Layer(REL1.names)
@@ -725,6 +727,8 @@ REL2.unit("few", merge(r("several"), r("over_colours", -1)))
 REL2.unit("fits_rows", r("over_rows", -1), 1)
 REL2.unit("fits_columns", r("over_columns", -1), 1)
 REL2.unit("size", r("size"))
+# many colours are hard to tell apart, unless they are steps of one gradient
+REL2.unit("colour_size", merge(r("size"), {"ordered": -1}))
 # one value of it for each value of the dimension, and one of the dimension for each of its own
 REL2.unit("one_to_one", merge(r("axis_repeats", -1), r("value_repeats", -1), {"is_axis": -5}), 1)
 REL2.freeze()
@@ -736,6 +740,7 @@ REL3.unit("facet_parent", {"parent": 1, "fits_rows": 1}, -1)
 REL3.unit("facet_size", {"crossed": 1, "parent": 1, "fits_rows": 1, "size": 1}, -2)
 REL3.unit("facet2", {"crossed": 1, "fits_columns": 1}, -1)
 REL3.unit("size", {"size": 1})
+REL3.unit("colour_size", {"colour_size": 1})
 REL3.unit("parent", {"parent": 1})
 REL3.unit("one_to_one", {"one_to_one": 1})
 REL3.freeze()
@@ -820,7 +825,7 @@ def slots(roles, relate, identifier, named, placement=None):
                  open=(1 - best[n]) * (1 - a[n]) * (1 - a[:n] @ rel["one_to_one"])) for a in runners]
 
     # Colour: the crossed column with the fewest values, 2 to 10.
-    colour1 = attend(3 * rel["colour_crossed"] - 9 * rel["size"] - position, NONE_OTHER)
+    colour1 = attend(3 * rel["colour_crossed"] - 9 * rel["colour_size"] - position, NONE_OTHER)
     # First facet: the nearest parent level, else the crossed column with the
     # most values. It may run down the page, so it may have up to 60.
     facet1 = attend(5 * rel["facet_parent"] + 3 * rel["facet_crossed"] + 1.2 * rel["facet_size"]
@@ -833,7 +838,7 @@ def slots(roles, relate, identifier, named, placement=None):
     colour[n] = colour1[n] + colour2[n] - 1
     # How good a colour would a facet be? As good as the column that has
     # the colour, or as leaving the colour empty, is a tie.
-    as_colour = np.append(3 * np.maximum(rel["colour_crossed"], rel["colour_parent"]) - 9 * rel["size"] - position, NONE_OTHER)
+    as_colour = np.append(3 * np.maximum(rel["colour_crossed"], rel["colour_parent"]) - 9 * rel["colour_size"] - position, NONE_OTHER)
     colours = [dict(column=f, margin=colour @ as_colour - f[:n] @ as_colour[:n], open=1 - f[n]) for f in (facet1, facet2)]
     if placement == "colour":
         colour, facet1 = facet1, colour
@@ -1077,7 +1082,7 @@ def read(grid, cells, fp, placement=None):
             full = pairs / max(axis_distinct * distinct[c], 1.0)
             aside.append(ASIDE2(ASIDE1(np.array([code[c], full, pairs, axis_distinct, axis_rows, dim[c]]))).max())
             out.append(REL3(REL2(REL1(np.array([pairs, axis_distinct, distinct[c],
-                                                label[c] + aside[c], axis_categorical, dim[c]])))))
+                                                label[c] + aside[c], axis_categorical, dim[c], ordered[c]])))))
         return dict(zip(REL3.names, np.array(out).T), aside=np.array(aside))
 
     # Is a scale a running number? The first other number is read along it.

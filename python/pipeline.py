@@ -290,6 +290,7 @@ def full_spec(r):
     # Labels on an axis of names or of dates as steps are left out where they
     # would run into each other: every mark is drawn, not every label.
     spec["config"] = {**spec.get("config", {}), "mark": {"tooltip": True}, "axisDiscrete": {"labelOverlap": "greedy"}}
+    paint(spec)
     return spec
 
 
@@ -491,6 +492,47 @@ def colour_of(r, i):
             "scale": {"domain": list(dict.fromkeys(row[i] for row in r["grid"] if row[i]))}}
 
 
+BLUES, ORANGES = ("#08306b", "#6baed6"), ("#fdae6b", "#7f2704")
+RAMP = ["#deebf7", "#08306b"]
+
+
+def blend(a, b, t):
+    """The colour a share t of the way from a to b."""
+    a, b = (tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in (a, b))
+    return "#" + "".join(f"{math.floor(x + (y - x) * t + 0.5):02x}" for x, y in zip(a, b))
+
+
+def two_hues(n):
+    """n colours for values in an order, more than can be told apart as
+    hues: the first half as steps of blue from dark to light, the second as
+    steps of orange from light to dark. Each half is a gradient, and the
+    two halves cannot be mistaken for each other."""
+    first = (n + 1) // 2
+    steps = lambda ends, k: [blend(*ends, i / max(k - 1, 1)) for i in range(k)]
+    return steps(BLUES, first) + steps(ORANGES, n - first)
+
+
+def paint(spec):
+    """The colours of every chart, in one place. Values in an order that are
+    more than ten get two hues with a gradient each; an amount as a colour
+    gets one hue from light to dark, unless the chart chose a scale with two
+    ends of its own. Code: a palette, not a decision."""
+    if isinstance(spec, list):
+        for part in spec:
+            paint(part)
+    elif isinstance(spec, dict):
+        colour = spec.get("encoding", {}).get("color") if isinstance(spec.get("encoding"), dict) else None
+        if isinstance(colour, dict):
+            scale = colour.get("scale") or {}
+            if colour.get("type") == "ordinal" and len(scale.get("domain", [])) > chart_net.MAX_COLOURS:
+                colour["scale"] = {**scale, "range": two_hues(len(scale["domain"]))}
+            elif colour.get("type") == "quantitative" and "range" not in scale and "scheme" not in scale:
+                colour["scale"] = {**scale, "range": RAMP}
+        for key in ("layer", "vconcat", "hconcat", "concat", "spec"):
+            if key in spec:
+                paint(spec[key])
+
+
 def range_spec(r):
     """A bar for each name from the first measure to the second, in the order of the starts."""
     names, di, (a, b) = r["titles"], r["di"], r["measures"][:2]
@@ -529,8 +571,9 @@ def density_spec(r):
 
 
 OUTLINES = None
+AREA_RAMP = ["#c6dbef", "#08306b"]      # one hue, and its lightest step is still darker than the land without a value
 MAP_WIDTH, MAP_MIN_HEIGHT, MAP_MAX_HEIGHT, MAX_LATITUDE = 420, 180, 340, 80.0
-LAND = {"type": "geoshape", "fill": "#eceff1", "stroke": "white", "strokeWidth": 0.5, "tooltip": None}
+LAND = {"type": "geoshape", "fill": "#f6f6f6", "stroke": "#cfcfcf", "strokeWidth": 0.5, "tooltip": None}
 
 
 def outlines(which):
@@ -629,7 +672,9 @@ def areas_spec(r):
     if r["measure_scale"] == "diverging":                    # two hues that meet at zero
         colour["scale"] = {"scheme": "redblue", "domainMid": 0}
     elif r["measure_scale"] == "log" and all(v["value"] > 0 for v in values):
-        colour["scale"] = {"type": "log"}
+        colour["scale"] = {"type": "log", "range": AREA_RAMP}
+    else:
+        colour["scale"] = {"range": AREA_RAMP}
     spec = {"width": MAP_WIDTH, "height": height, "projection": projection,
             "data": {"values": atlas["outlines"], "format": {"type": "topojson", "feature": atlas["feature"]}},
             "layer": [{"mark": LAND},

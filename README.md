@@ -47,7 +47,8 @@ then decides the display:
 - the **table itself** where the rows are named things with no number
   beside them: nothing to draw, and counting them would say 1 for each;
 - **colour** for a second dimension of up to 10 values, such as one line
-  per region;
+  per region, or of up to 60 where the values have an order of their own
+  (hours, years, age bands) and can be steps of a gradient;
 - **panels** (facets) for further dimensions: up to 60 down the page, which
   scrolls, and up to 4 side by side, which must stay legible;
 - the **order** of the bars: by value, along a scale, or as in the file;
@@ -412,7 +413,13 @@ A parent only counts on bars. A quarter is a parent of its months, and
 must not cut a line into pieces.
 
 Further gates say what the column would fit: colour (2 to 10 values), rows
-of panels (up to 60) and columns of panels (up to 4).
+of panels (up to 60) and columns of panels (up to 4). The share of a
+column's labels that carry an order (a digit or a month) is an input of
+the gate for colour and moves its limit from 10 to 60: ten hues are all
+that can be told apart, and 24 hours on one scale are still one chart
+when the lines are steps of a gradient. The slot for the colour also
+counts the size of a column against it, and that count is switched off
+by the same input.
 
 ### Slots
 
@@ -912,7 +919,8 @@ The page scrolls down and not sideways, and that decides the direction.
 | bars, one crossed facet of up to 4 values | columns: the bars line up side by side |
 | bars, a larger facet, or two facets | rows, and the second facet in columns |
 
-The limits are 10 colours, 4 panels side by side and 60 down the page:
+The limits are 10 colours (60 for values in an order), 4 panels side by
+side and 60 down the page:
 about ten screens of six short panels. Large sets of panels are for
 exploring, so this limit is about what can still be displayed, not what
 can be read at a glance. Rows of panels are ordered by their mean, largest
@@ -942,7 +950,8 @@ alone. The network chooses the type, from what the type network knows:
 | --- | --- | --- |
 | names with no order: regions, products | a set of distinct hues | `nominal` |
 | names with an order: `18-24`, `Q1`, year columns | one hue from light to dark | `ordinal` |
-| a measure with nothing below zero (heatmap) | one ramp, light to dark | `quantitative` |
+| more than 10 values with an order: 24 hours | two hues with a gradient each: blue from dark to light for the first half, orange from light to dark for the second | `ordinal` with a `range` |
+| a measure with nothing below zero (heatmap, density, map of areas) | one blue ramp, light to dark | `quantitative` with a `range` |
 | a measure on both sides of zero (heatmap) | two hues that meet at zero | scheme `redblue`, `domainMid` 0 |
 
 Where both a series column and measure columns could be the colour, the
@@ -952,7 +961,14 @@ The spec writer adds one thing: the values of the colour field are listed
 in the order of the table, in every spec. A value therefore keeps its
 colour from the chart to each of its alternatives.
 
-The palette is Vega's default, `tableau10`.
+The palette for names is Vega's default, `tableau10`. The ramps are set
+in one function of the spec writer, `paint`, so that every chart and
+alternative uses the same ones: an amount is always one blue from light
+to dark, never a run through yellow and green, and two hues are kept for
+the cases where the data has two sides (zero in the middle, or two
+halves of an order). On a map of areas the ramp starts at a blue that is
+clearly darker than the land without a value, which is nearly white
+with a thin grey outline.
 
 ### Alternatives
 
@@ -1339,7 +1355,7 @@ through in the browser, chart by chart and alternative by alternative.
 | `population_us_states` | the 50 states: the names are found among the states and not among the countries, so the map is the United States |
 | `staff_list` | 14 people with role, office and team and no number: the table itself |
 | `county_codes` | 34 counties with a code that rises down the table and a rate: the code is a key, so bars of the rate and no scatter of code against rate |
-| `temperature_day_hour` | a temperature for each hour of 14 days: a line per hour in 24 panels, and day against hour as a heatmap one click away |
+| `temperature_day_hour` | a temperature for each hour of 14 days, all on one scale: one chart with a line per hour in two hues with a gradient each, and day against hour as a heatmap one click away |
 | `bills_by_day_sex` | restaurant bills by day, sex and smoker, many for each: bars of the mean, and every bill as a point or each group as a box one click away |
 
 ### Targets from the Vega-Lite gallery

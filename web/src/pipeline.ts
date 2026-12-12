@@ -369,6 +369,7 @@ export function fullSpec(r: Recommendation): Spec {
   const spec = writtenSpec(r);
   // Labels on an axis of names or of dates as steps are left out where they would run into each other.
   spec.config = { ...spec.config, mark: { tooltip: true }, axisDiscrete: { labelOverlap: "greedy" } };
+  paint(spec);
   return spec;
 }
 
@@ -565,6 +566,44 @@ function parentOf(r: Recommendation): number | null {
   return r.facet1 !== "none" ? r.f1 : null;
 }
 
+const BLUES: [string, string] = ["#08306b", "#6baed6"];
+const ORANGES: [string, string] = ["#fdae6b", "#7f2704"];
+const RAMP = ["#deebf7", "#08306b"];
+
+/** The colour a share t of the way from a to b. */
+function blend(a: string, b: string, t: number): string {
+  const parts = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  const [x, y] = [parts(a), parts(b)];
+  return "#" + x.map((v, i) => Math.floor(v + (y[i] - v) * t + 0.5).toString(16).padStart(2, "0")).join("");
+}
+
+/** n colours for values in an order, more than can be told apart as hues:
+ * the first half as steps of blue from dark to light, the second as steps
+ * of orange from light to dark. */
+function twoHues(n: number): string[] {
+  const first = Math.floor((n + 1) / 2);
+  const steps = (ends: [string, string], k: number) =>
+    Array.from({ length: k }, (_, i) => blend(ends[0], ends[1], i / Math.max(k - 1, 1)));
+  return [...steps(BLUES, first), ...steps(ORANGES, n - first)];
+}
+
+/** The colours of every chart, in one place: two hues with a gradient each
+ * for more than ten values in an order, one hue from light to dark for an
+ * amount, unless the chart chose a scale with two ends of its own. */
+function paint(spec: any): void {
+  if (Array.isArray(spec)) return spec.forEach(paint);
+  if (!spec || typeof spec !== "object") return;
+  const colour = spec.encoding?.color;
+  if (colour && typeof colour === "object") {
+    const scale = colour.scale ?? {};
+    if (colour.type === "ordinal" && (scale.domain?.length ?? 0) > WEIGHTS.limits.MAX_COLOURS)
+      colour.scale = { ...scale, range: twoHues(scale.domain.length) };
+    else if (colour.type === "quantitative" && !("range" in scale) && !("scheme" in scale))
+      colour.scale = { ...scale, range: RAMP };
+  }
+  for (const key of ["layer", "vconcat", "hconcat", "concat", "spec"]) if (key in spec) paint(spec[key]);
+}
+
 function colourOf(r: Recommendation, i: number): Spec {
   return {
     field: "series",
@@ -629,7 +668,8 @@ const radians = (d: number): number => (d * Math.PI) / 180;
 const mercator = (lat: number): number => Math.log(Math.tan(Math.PI / 4 + radians(Math.max(Math.min(lat, MAX_LATITUDE), -MAX_LATITUDE)) / 2));
 const round = (v: number, digits: number): number => Math.round(v * 10 ** digits) / 10 ** digits;
 
-const LAND = { type: "geoshape", fill: "#eceff1", stroke: "white", strokeWidth: 0.5, tooltip: null };
+const LAND = { type: "geoshape", fill: "#f6f6f6", stroke: "#cfcfcf", strokeWidth: 0.5, tooltip: null };
+const AREA_RAMP = ["#c6dbef", "#08306b"]; // one hue, and its lightest step is still darker than the land without a value
 
 /** A Mercator projection cut to a box in degrees, with a tenth of its extent
  *  as a margin on each side. Returns the projection and the height. */
@@ -685,7 +725,8 @@ function areasSpec(r: Recommendation): Spec {
   }
   const colour: Spec = { field: "value", type: "quantitative", title: names[m] };
   if (r.measureScale === "diverging") colour.scale = { scheme: "redblue", domainMid: 0 };
-  else if (r.measureScale === "log" && values.every((v) => v.value > 0)) colour.scale = { type: "log" };
+  else if (r.measureScale === "log" && values.every((v) => v.value > 0)) colour.scale = { type: "log", range: AREA_RAMP };
+  else colour.scale = { range: AREA_RAMP };
   const spec: Spec = {
     width: MAP_WIDTH,
     height,
