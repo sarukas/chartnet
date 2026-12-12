@@ -1348,10 +1348,10 @@ A gallery page teaches one kind of chart and picks a file for it, so
 this measures overlap, not correctness. Of the first 16 differences, 7
 were faults of ours on a second look; the rest were another fair reading
 or the same chart under another name. The range, the density, the map
-and the treemap brought 19 files into reach. Eight of them now agree.
-Eleven differ, nine of those because the gallery fills countries or
-states with a colour, from their names, and the map here only places
-points by their coordinates.
+and the treemap brought 19 files into reach. Seven of them now agree.
+Twelve differ, nine of those because the gallery draws countries or
+states as areas, from their names, and the map here only places points
+by their coordinates.
 
 From Data to Viz is a decision tree, and the comparison with it is of
 the decisions themselves. Its questions have counterparts here, read

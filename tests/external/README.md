@@ -59,7 +59,7 @@ Where a comparison is possible, now 67 files where it was 48, the
 recommendation matches on 28 and the gallery's chart is the
 recommendation or an alternative on 41, where it was 33. The files that
 came into reach did not all turn into agreement: 19 left "no such chart
-here", 8 of them for "same" or "alternative" and 11 for "differs", for
+here", 7 of them for "same" or "alternative" and 12 for "differs", for
 the reasons under "What the new charts changed". That is a lower bound on agreement of a loose kind: a gallery page
 shows how to draw one kind of chart and picks a file for it, and often
 uses two columns of a file that has ten. It was not asked what suits the
@@ -118,13 +118,14 @@ alternative to bars of one value per name.
 | Two numbers with many rows | `data_for_density2d`, `2_TwoNum` | the plane in bins. The gallery page of `2_TwoNum` draws its 1,460 points as a scatter, the tree asks for a density: the scatter is now the alternative |
 | A start and an end | `US-presidents` | a bar from the first year in office to the last, by president. The gallery calls its segments a line plot, so the keyword verdict still says "differs" |
 
-Eleven files moved from "no such chart here" to "differs", and they show
+Twelve files moved from "no such chart here" to "differs", and they show
 what the new charts do not cover:
 
 - **A map of areas.** `cancer_rate`, `asia`, `WHRreport2024`,
   `co2PerCapita`, `pop_US`, `State_mariage_rate`, `world_population`,
   `unemployment-x` and `data_on_french_states` hold a country, a state or
-  a county and a number, and the gallery fills each area with a colour.
+  a county and a number, and the gallery draws the areas, filled with a
+  colour or as a density over them.
   The networks know that the column is a place and still draw bars or
   points: there are no outlines by name, only points by coordinate.
 - **A density of the wrong numbers.** `artwork`, `unemployment-x` and
