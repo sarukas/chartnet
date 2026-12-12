@@ -463,6 +463,12 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     for (const i of rowsI) whole += weights[i] * cells[i][c][OUT.whole];
     return relu(L.CODE2, relu(L.CODE1, [acts[c].number, whole / Math.max(rows[c], 1), distinct[c], rows[c]]))[0];
   });
+  // Numbers with a zero in front are codes: not a measure.
+  const led = cols.map((c) => {
+    let some = 0;
+    for (const i of rowsI) some += weights[i] * isNumber[i][c] * cells[i][c][OUT.led];
+    return relu(L.LED2, relu(L.LED1, [acts[c].number, some / Math.max(rows[c], 1)]))[0];
+  });
   const position = cols.map((c) => (K.POSITION * c) / Math.max(n, 1));
   /** What an attention over the columns reads from a value per column. */
   const over = (attention: Vec, perColumn: Vec) => cols.reduce((s, c) => s + attention[c] * perColumn[c], 0);
@@ -481,21 +487,36 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
   // Is a scale a running number? The first other number is read along it:
   // if it jumps, and a column of names says what each row is, the scale is
   // an identifier, and neither the dimension nor a measure.
-  // A column that has a name for most rows, beside several numbers, names
+  // A column that has a name for most rows, namesBeside several numbers, names
   // the rows: it is the dimension, whatever else the table holds.
   const numbers = acts.reduce((s, a) => s + a.number, 0);
   const m = relu(L.MULTI, [numbers]);
   const multi = m[0] - m[1];
   const names = cols.map((c) => relu(L.NAMED, relu(L.NAMES, [acts[c].text + acts[c].geo, distinct[c], rows[c], multi]))[0]);
   const rowsNamed = Math.max(0, ...names);
+  // the same without asking for a second number: a crowded key is one also where it is the only number
+  const namesBeside = Math.max(0, ...cols.map((c) => relu(L.NAMED, relu(L.NAMES, [acts[c].text + acts[c].geo, distinct[c], rows[c], 1]))[0]));
   const jumpsAt = (rough: number): number => {
     const j = relu(L.CLOUD1, [rough]);
     return j[0] - j[1];
   };
   const identifier = cols.map((c) => {
-    const other = cols.find((b) => b !== c && acts[b].number > 0.5);
-    if (other === undefined || acts[c].number * rowsNamed < 0.5) return 0;
+    if (acts[c].number * namesBeside < 0.5) return 0; // for speed: the gates below would be shut
     const u = relu(L.UNIQUE, [distinct[c], rows[c]]);
+    // A number handed out: whole, one of its own in every row, though so many in so narrow a range should have met.
+    let low = Infinity;
+    let high = -Infinity;
+    let wholeShare = 0;
+    for (const i of rowsI) {
+      wholeShare += weights[i] * cells[i][c][OUT.whole];
+      if (weights[i] * isNumber[i][c] <= 0) continue;
+      low = Math.min(low, values[i][c]);
+      high = Math.max(high, values[i][c]);
+    }
+    const span = high >= low ? high - low + 1 : 1;
+    const handed = relu(L.HANDED_OUT, relu(L.CROWDED, [acts[c].number, wholeShare / Math.max(rows[c], 1), u[0] - u[1], namesBeside, rows[c] ** 2 / (2 * span)]))[0];
+    const other = cols.find((b) => b !== c && acts[b].number > 0.5);
+    if (other === undefined) return handed;
     // A key: whole numbers, one of its own in every row, rising down the table.
     let steps = 0;
     let up = 0;
@@ -517,7 +538,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     }
     const rising = up / Math.max(steps, 1);
     // A row number: from 0 or 1, up by exactly 1 in every row.
-    const counts = relu(L.ROW_NUMBER2, relu(L.ROW_NUMBER, [acts[c].number, one / Math.max(steps, 1), first, rowsNamed]))[0];
+    const counts = Math.max(handed, relu(L.ROW_NUMBER2, relu(L.ROW_NUMBER, [acts[c].number, one / Math.max(steps, 1), first, rowsNamed]))[0]);
     if (acts[c].scale < 0.5 && (u[0] - u[1]) * rising < 0.5) return counts;
     const jumps = jumpsAt(
       roughness(
@@ -580,7 +601,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     );
     // A code that is crossed with the dimension, or an attribute of it, is set aside: no measure.
     const full = pairs / Math.max(axisDistinct * distinct[c], 1);
-    aside.push(Math.max(...relu(L.ASIDE2, relu(L.ASIDE1, [code[c], full, pairs, axisDistinct, axisRows, dim[c]]))));
+    aside.push(Math.max(...relu(L.ASIDE2, relu(L.ASIDE1, [code[c], full, pairs, axisDistinct, axisRows, dim[c]])), led[c] * (1 - dim[c])));
     // A column that holds the very names of the dimension stands across it, as in a cross table:
     // like a column with an order it can be the colour beyond ten values, since it will be a second axis.
     let mirror = 0;

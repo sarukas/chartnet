@@ -212,8 +212,8 @@ L2.ramp("adds_up", merge(r("whole"), r("parts"), r("shares"), r("some_measures",
 # a place by name with one value: its area on a map can carry the value as a colour
 L2.unit("areas_ok", merge({"geo": 1, "has_series": -1}, r("some_measures"), r("several_measures", -1),
                           r("key_repeats", -1), r("three_values")), -2)
-# the same place with 2 to 4 values: a small map for each, as an alternative
-L2.unit("areas_many", merge({"geo": 1, "has_series": -1}, r("several_measures"), r("over4_measures", -1),
+# the same place with several values: a map for each, one under the other, as an alternative
+L2.unit("areas_many", merge({"geo": 1, "has_series": -1}, r("several_measures"),
                             r("key_repeats", -1), r("three_values")), -2)
 # A fourth OR: the dimension has an order of its own. Dates, numbers, or labels such as Jan, Feb or 18-24.
 L2.ramp("in_order", merge({"temporal": 1, "numeric": 1}, r("ordered_labels")), 0.5, 1.0)
@@ -229,9 +229,10 @@ L3.unit("columns", merge(LINE_HERE, r("many_points", -1), r("over4_series", -1),
 L3.unit("stack_loss", merge(r("negative"), r("split")), -1)        # stacked parts below zero mislead
 # a stacked area: a line split by colour, whose parts may add up: not averaged, not below zero
 L3.unit("area", merge(LINE_HERE, r("coloured"), r("key_repeats", -1), r("negative", -1)), -1)
-# an area under a single line: one measure and no colour, with the same two conditions
+# an area under a single line: one measure and no colour, not averaged. It fills to the zero line
+# from either side, so values below zero do not mislead as they do in a stack
 L3.unit("area1", merge(LINE_HERE, r("some_measures"), r("several_measures", -1), {"has_series": -1},
-                       r("key_repeats", -1), r("negative", -1)), -1)
+                       r("key_repeats", -1)), -1)
 # stacked bars, where the bars stand side by side for want of evidence: coloured bars, not averaged, not below zero
 L3.unit("stackable", merge(r("coloured"), r("several"), r("adds_up", -1), r("key_repeats", -1), r("negative", -1),
                            {"time": -1, "curve": -1, "scatter_n": -1, "scatter_c": -1, "matrix": -1}), -1)
@@ -243,11 +244,13 @@ L3.unit("heatmap", merge(r("coloured"), r("several"), {"scatter_n": -1, "scatter
 # a heatmap of the dimension against a crossed facet: 24 hours of 30 days are too many colours and still one grid
 L3.unit("heatmap_f", merge({"facet1": 1, "facet1_nested": -1, "facet2": -1, "has_series": -1}, r("several"), r("some_measures"),
                            r("several_measures", -1), {"scatter_n": -1, "scatter_c": -1}), -2)
-# every row as a point beside its group, where a bar would be a mean of several rows; one measure
-L3.unit("strip", merge({"categorical": 1}, r("several"), r("key_repeats", 2), r("some_measures"), r("several_measures", -1)), -4)
+# what is no chart of bars: a line, a curve, a scatter, a matrix, a histogram
+NOT_BARS = {"time": -1, "curve": -1, "scatter_n": -1, "scatter_c": -1, "matrix": -1, "hist": -1}
+# every row as a point beside its group, where a bar would be a mean of several rows; a panel for each measure
+L3.unit("strip", merge(r("several"), r("key_repeats", 2), r("some_measures"), NOT_BARS), -3)
 # the same rows as a box per group: median, quartiles and what lies outside
-L3.unit("boxplot", merge({"categorical": 1}, r("several"), r("key_repeats", 2), r("some_measures"), r("several_measures", -1),
-                         r("five_each")), -5)
+L3.unit("boxplot", merge(r("several"), r("key_repeats", 2), r("some_measures"),
+                         r("five_each"), NOT_BARS), -4)
 # a line for each name across all its measures, each on a scale of its own: 3 measures or more, one row per name
 L3.unit("parallel", merge({"categorical": 1, "has_series": -1, "facet2": -1}, r("three_values"), r("over2_measures"),
                           r("key_repeats", -1)), -2)
@@ -269,7 +272,6 @@ L3.unit("treemap", merge({"categorical": 1, "has_series": -1, "facet2": -1}, r("
                          r("key_repeats", -1), r("negative", -1), r("three_values")), -2)
 # a map of areas: places by name with one value each, and so many that bars would be a long list
 L3.unit("areas", merge({"areas_ok": 1}, r("many_places")), -1)
-NOT_BARS = {"time": -1, "curve": -1, "scatter_n": -1, "scatter_c": -1, "matrix": -1, "hist": -1}
 # a line where bars stand in an order: three annual totals, a rating from 1 to 5, the months by name
 L3.unit("line_alt", merge(r("in_order"), r("three_values"), NOT_BARS), -1)
 # a date on the axis and its hours as the colour are one moment: one line over days and hours together
@@ -604,7 +606,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 not lone and not scatter and not matrix,                           # dots
                 kind == "categorical" and 2 <= distinct <= 6 and not series and together < 2
                 and one_per_mark and not negative and not panels,                  # pie
-                line and one_per_mark and not negative and (color != "none" or (measures == 1 and not series)),        # area
+                line and one_per_mark and ((color != "none" and not negative) or (measures == 1 and not series)),        # area
                 (color != "none" and not scatter and not (facet1 and nested) and not panels and not matrix)
                 or bool(facet1 and not nested and not facet2 and not series and measures == 1 and not lone and not scatter),   # heatmap
                 measures == 2 and distinct >= 5 and not scatter_c,                 # scatter
@@ -617,10 +619,10 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 bool(position) or (kind == "categorical" and span and distinct >= 6 and one_per_mark)
                 or (scatter and rows >= 1000) or areas or records,                 # plain: the chart without its form
                 (areas_ok and not areas and not position) or bool(
-                    geo and 2 <= measures <= 4 and one_per_mark and not series and distinct >= 3
+                    geo and measures >= 2 and one_per_mark and not series and distinct >= 3
                     and not position),                                             # areas: a map where bars are the first choice
-                kind == "categorical" and measures == 1 and not one_per_mark and not lone,     # strip
-                kind == "categorical" and measures == 1 and not one_per_mark and not lone
+                mark == "bar" and not hist and measures >= 1 and not one_per_mark and not lone,     # strip
+                mark == "bar" and not hist and measures >= 1 and not one_per_mark and not lone
                 and 5 * (rows - keys) - 4 * rows >= -0.5,                          # boxplot
                 kind == "categorical" and measures >= 3 and one_per_mark and not series and not facet2
                 and distinct >= 3,                                                 # parallel
@@ -740,8 +742,8 @@ JUDGED = [
      {"alt.area": "yes", "alt.heatmap": "yes", "alt.scatter": "no"}),
     ("monthly, one line: an area under it is another choice", "temporal",  24,  24, L, "temporal", "none", "none", dict(),
      {"alt.area": "yes", "alt.heatmap": "no"}),
-    ("monthly profit, one line, some losses: no area", "temporal",  24,  24, L, "temporal", "none", "none", dict(negative=True),
-     {"alt.area": "no"}),
+    ("monthly profit, one line, some losses: the area fills to zero from either side", "temporal",  24,  24, L, "temporal", "none", "none", dict(negative=True),
+     {"alt.area": "yes"}),
     ("temperature by day in a panel for each of 24 hours: day against hour as a heatmap", "temporal", 30, 720, L, "temporal", "none", "none",
      dict(facet1=24, keys=720), {"facet1": "row", "alt.heatmap": "yes"}),
     ("revenue by city in panels of the country each lies in: no heatmap, the grid would be empty", "categorical", 30, 30, B, "nominal", "none", "none",
@@ -910,6 +912,8 @@ JUDGED = [
      dict(whole=False), {"alt.strip": "yes", "alt.boxplot": "yes"}),
     ("244 bills by day and sex: the same with a colour", "categorical", 4, 244, B, "nominal", "mean", "series",
      dict(whole=False, series=2, keys=8), {"alt.strip": "yes", "alt.boxplot": "yes"}),
+    ("244 bills and their tips by 4 days: two means per day, and the rows or boxes of each number", "categorical", 4, 244, B, "nominal", "mean", "measures",
+     dict(whole=False, measures=2, together=2), {"alt.strip": "yes", "alt.boxplot": "yes"}),
     ("12 teams, 2 or 3 results each: points, and too few for a box", "categorical", 12, 30, B, "nominal", "mean", "none",
      dict(whole=False), {"alt.strip": "yes", "alt.boxplot": "no"}),
     ("revenue by 5 regions, one row each: nothing to spread", "categorical", 5, 5, B, "nominal", "none", "none",
@@ -948,6 +952,8 @@ JUDGED = [
      dict(series=3, keys=18), {"stack": "stacked", "alt.grouped": "yes", "alt.stacked": "no"}),
     ("40 countries with 3 numbers each: a small map for each number is offered", "categorical", 40, 40, P, "nominal", "none", "none",
      dict(geo=True, measures=3, together=1, whole=False), {"alt.areas": "yes"}),
+    ("140 countries with 17 numbers each: still a map for each number, one click away", "categorical", 140, 140, P, "nominal", "none", "none",
+     dict(geo=True, measures=17, together=1, whole=False), {"alt.areas": "yes"}),
     ("one number",                        "categorical", 1,   1, T, "nominal", "none", "none", dict(),
      {"alt.table": "no", "alt.dots": "no", "alt.pie": "no", "alt.columns": "no"}),
 ]

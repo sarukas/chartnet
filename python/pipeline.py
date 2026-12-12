@@ -752,7 +752,7 @@ def areas_spec(r):
     do not hold (a small island state) is not drawn, and the map says how
     many are. With several measures there is a map for each, one under the
     other, each with a colour scale of its own."""
-    names, di, shown = r["titles"], r["di"], r["measures"][:chart_net.MAX_FACET_COLUMNS]
+    names, di, shown = r["titles"], r["di"], r["measures"]
     rows = [(row[di], [parse_number(row[m]) for m in shown]) for row in r["grid"]]
     rows = [(name, v) for name, v in rows if name != "" and any(x is not None for x in v)]
     found = {which: sum(fold(name) in outlines(which)["names"] for name, _ in rows) for which in ("world", "us")}
@@ -882,28 +882,36 @@ def treemap_spec(r):
 def rows_spec(r, name):
     """Every row of a table whose bars are means: as a point beside its group
     ("strip"), or the rows of each group as a box ("boxplot"). The groups,
-    the colour and the panels are those of the bars."""
-    names, di, m = r["titles"], r["di"], r["measures"][0]
+    the colour and the panels are those of the bars. Several measures get a
+    panel each, on a scale of its own, across the panels of the bars."""
+    names, di, ms = r["titles"], r["di"], r["measures"]
     group = r["si"] if r["color"] == "series" else None
     facet = r["f1"] if r["facet1"] != "none" else None
+    several = len(ms) > 1
     values = []
     for row in r["grid"]:
-        v = {"dim": row[di], "value": parse_number(row[m])}
-        if group is not None:
-            v["series"] = row[group]
-        if facet is not None:
-            v["facet1"] = row[facet]
-        if all(x is not None and x != "" for x in v.values()):
-            values.append(v)
-    by_mean = {"field": "value", "op": "mean", "order": "descending"} if r["sort"] == "-measure" else None
+        for m in ms:
+            v = {"dim": row[di], "value": parse_number(row[m])}
+            if several:
+                v["key"] = names[m]
+            if group is not None:
+                v["series"] = row[group]
+            if facet is not None:
+                v["facet1"] = row[facet]
+            if all(x is not None and x != "" for x in v.values()):
+                values.append(v)
+    by_mean = {"field": "value", "op": "mean", "order": "descending"} if r["sort"] == "-measure" and not several else None
     enc = {"y": {"field": "dim", "type": "nominal", "title": names[di], "sort": by_mean},
-           "x": {"field": "value", "type": "quantitative", "title": names[m], "scale": {"zero": False}}}
+           "x": {"field": "value", "type": "quantitative", "title": None if several else names[ms[0]], "scale": {"zero": False}}}
     if group is not None:
         enc["color"] = colour_of(r, group)
         enc["yOffset"] = {"field": "series", "sort": None}
     if facet is not None:
         enc["column" if r["facet1"] == "column" else "row"] = {"field": "facet1", "type": "nominal", "title": names[facet], "sort": None}
-    spec = {"data": {"values": values}, "encoding": enc, "width": 140 if r["facet1"] == "column" else 300,
+    if several:
+        enc["row" if r["facet1"] == "column" else "column"] = {"field": "key", "type": "nominal", "title": None, "sort": None}
+    narrow = r["facet1"] == "column" or len(ms) > 2
+    spec = {"data": {"values": values}, "encoding": enc, "width": 140 if narrow else 300 if not several else 220,
             "height": {"step": 12 * max(len(enc["color"]["scale"]["domain"]), 2) if group is not None else 20}}
     if name == "boxplot":
         spec["mark"] = {"type": "boxplot", "extent": 1.5}
@@ -912,9 +920,15 @@ def rows_spec(r, name):
             enc["y"]["sort"] = {"field": "mean", "op": "max", "order": "descending"}
     else:
         spec["mark"] = {"type": "point", "filled": True, "size": 18, "opacity": 0.45}
-        enc["tooltip"] = [{"field": "dim", "title": names[di]}, {"field": "value", "title": names[m]}]
+        enc["tooltip"] = [{"field": "dim", "title": names[di]}, *([{"field": "key", "title": "measure"}] if several else []),
+                          {"field": "value", "title": "value" if several else names[ms[0]]}]
+    resolve = {}
     if r["facet1"] == "nested row":
-        spec["resolve"] = {"scale": {"y": "independent"}}
+        resolve["y"] = "independent"
+    if several:
+        resolve["x"] = "independent"
+    if resolve:
+        spec["resolve"] = {"scale": resolve}
     return spec
 
 

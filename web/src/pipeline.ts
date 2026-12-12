@@ -818,7 +818,7 @@ const fold = (text: string): string => [...text.toLowerCase()].filter((ch) => /\
 function areasSpec(r: Recommendation): Spec {
   const names = r.titles;
   const di = r.di!;
-  const shown = r.measures.slice(0, WEIGHTS.limits.MAX_FACET_COLUMNS);
+  const shown = r.measures;
   const rows = r.grid
     .map((row): [string, (number | null)[]] => [row[di], shown.map((m) => parseNumber(row[m]))])
     .filter(([name, v]) => name !== "" && v.some((x) => x !== null));
@@ -1026,30 +1026,36 @@ function treemapSpec(r: Recommendation): Spec {
 function rowsSpec(r: Recommendation, name: string): Spec {
   const names = r.titles;
   const di = r.di!;
-  const m = r.measures[0];
+  const ms = r.measures;
   const group = r.color === "series" ? r.si : null;
   const facet = r.facet1 !== "none" ? r.f1 : null;
+  const several = ms.length > 1; // a panel for each measure, on a scale of its own
   const values: Spec[] = [];
   for (const row of r.grid) {
-    const v: Spec = { dim: row[di], value: parseNumber(row[m]) };
-    if (group !== null) v.series = row[group];
-    if (facet !== null) v.facet1 = row[facet];
-    if (complete(v)) values.push(v);
+    for (const m of ms) {
+      const v: Spec = { dim: row[di], value: parseNumber(row[m]) };
+      if (several) v.key = names[m];
+      if (group !== null) v.series = row[group];
+      if (facet !== null) v.facet1 = row[facet];
+      if (complete(v)) values.push(v);
+    }
   }
-  const byMean = r.sort === "-measure" ? { field: "value", op: "mean", order: "descending" } : null;
+  const byMean = r.sort === "-measure" && !several ? { field: "value", op: "mean", order: "descending" } : null;
   const enc: Spec = {
     y: { field: "dim", type: "nominal", title: names[di], sort: byMean },
-    x: { field: "value", type: "quantitative", title: names[m], scale: { zero: false } },
+    x: { field: "value", type: "quantitative", title: several ? null : names[ms[0]], scale: { zero: false } },
   };
   if (group !== null) {
     enc.color = colourOf(r, group);
     enc.yOffset = { field: "series", sort: null };
   }
   if (facet !== null) enc[r.facet1 === "column" ? "column" : "row"] = { field: "facet1", type: "nominal", title: names[facet], sort: null };
+  if (several) enc[r.facet1 === "column" ? "row" : "column"] = { field: "key", type: "nominal", title: null, sort: null };
+  const narrow = r.facet1 === "column" || ms.length > 2;
   const spec: Spec = {
     data: { values },
     encoding: enc,
-    width: r.facet1 === "column" ? 140 : 300,
+    width: narrow ? 140 : !several ? 300 : 220,
     height: { step: group !== null ? 12 * Math.max(enc.color.scale.domain.length, 2) : 20 },
   };
   if (name === "boxplot") {
@@ -1063,10 +1069,14 @@ function rowsSpec(r: Recommendation, name: string): Spec {
     spec.mark = { type: "point", filled: true, size: 18, opacity: 0.45 };
     enc.tooltip = [
       { field: "dim", title: names[di] },
-      { field: "value", title: names[m] },
+      ...(several ? [{ field: "key", title: "measure" }] : []),
+      { field: "value", title: several ? "value" : names[ms[0]] },
     ];
   }
-  if (r.facet1 === "nested row") spec.resolve = { scale: { y: "independent" } };
+  const resolve: Spec = {};
+  if (r.facet1 === "nested row") resolve.y = "independent";
+  if (several) resolve.x = "independent";
+  if (Object.keys(resolve).length) spec.resolve = { scale: resolve };
   return spec;
 }
 

@@ -243,7 +243,8 @@ nothing is cut off or turned on the way.
 
 One vector per cell: `nonempty`, `number`, `date`, `year`, `geo`, `digit`,
 `word`, `negative`, the parts of a date that settle its order, `whole`,
-the four timestamps, and `old`, a year before 1900 standing alone. And a
+the four timestamps, `old`, a year before 1900 standing alone, `fine`
+for a position's decimals and `led` for a zero in front. And a
 fingerprint, used only to tell whether two cells hold the same text.
 
 1. **Character embedding.** Each character becomes a vector of 42 channels:
@@ -272,11 +273,20 @@ fingerprint, used only to tell whether two cells hold the same text.
      of the name;
    - a point with four digits or more behind it, as in `54.6872`: the
      cell reports `fine`, which a position is and a price is not (see
-     "Spans, positions, hours and cross tables").
+     "Spans, positions, hours and cross tables");
+   - a zero and then a digit that open the cell, as in `01001`: the cell
+     reports `led`. Nobody writes a measured number that way, and `0.5`
+     does not fire, since a point follows its zero.
 3. **Place memory.** Two tables of fingerprints
-   ([`python/vocab.py`](python/vocab.py)): the names of every country and
-   US state, and their codes, which are the two-letter and three-letter
-   country codes and the state abbreviations. A cell attends to both with
+   ([`python/vocab.py`](python/vocab.py)): 329 names, and the codes. The
+   names are every country and US state, the territories that tables of
+   countries list beside them (Greenland, Macao, New Caledonia), and the
+   official spellings under which the statistics offices and the World
+   Bank write some countries: `Viet Nam`, `Lao PDR`, `Korea, Rep.`,
+   `Türkiye`, `Russian Federation`. Each spelling is a name of its own in
+   the memory, and the outline file knows which country it means. The
+   codes are the two-letter and three-letter country codes and the state
+   abbreviations. A cell attends to both with
    the equality score that counts distinct values, 1 for the same text
    and 0 for any other, and the sum is its place bit. Names are met with
    a fingerprint that does not see case. Codes are met as written, in
@@ -427,7 +437,10 @@ Three more units say what a column may not be:
   colour or a panel. If the dimension has several rows per value and the
   column has one value for all of them, it is an attribute of the
   dimension, like the month of a date, and is left out. In both cases it
-  is set aside and not drawn as a measure.
+  is set aside and not drawn as a measure. A column of numbers of which
+  3 in 100 or more are written with a zero in front is a code whatever
+  else it does: postal codes, county codes such as `01001`. It is set
+  aside too, and can still be a colour or a panel.
 
 ### Date order head: day first or month first
 
@@ -529,9 +542,19 @@ the evidence are then worked out anew for that reading.
   the same way, also where they are not evenly spaced. A **key**: whole
   numbers, one of its own in every row, rising down the table, along
   which the first other number jumps, such as an id from a database or a
-  county code. The jump matters: the years in which reigns began are
+  county code; it may fall back in a few rows, as long as it rises
+  in 93 of 100. The jump matters: the years in which reigns began are
   whole, unique and rising too, but the years in which they ended follow
-  them. And a **row number**: it starts at 0 or 1 and goes up by exactly
+  them. A **key in no order**: whole numbers, one of its own in every
+  row, and crowded. Draw as many values from a range as the table has
+  rows and some will fall on each other, about rows squared over twice
+  the range. 3,000 artists with ids up to 20,000 should show some 200
+  such meetings and show none, so the numbers were not measured but
+  handed out. The network asks for 20 meetings that did not happen:
+  populations are unique because their range is vast, and 30 shares
+  between 55 and 96 that all differ give only 11, and stay measures.
+  This one needs no second number, so a table of names and ids is a
+  table and not a chart of the ids. And a **row number**: it starts at 0 or 1 and goes up by exactly
   1 in every row, whatever the other numbers do. A rating from 3.1 to 4.9 or a count of ports
   is evenly spaced too, but repeats, and stays a measure. One number
   beside the names is not enough: an order log with a date, a reference
@@ -794,7 +817,8 @@ reads all the layers before it. All counts are raw counts.
     and which are no span;
   - *range*: names, a span, at least 6 of them, one row for each;
   - *areas possible*: places by name, one measure, one row for each, at
-    least 3, no colour;
+    least 3, no colour; and *a map for each measure*: the same with two
+    measures or more;
   - *records*: names that do not repeat, and no measure;
   - *size*: a scatter with a measure to spare (one gate per form);
   - *wide measures*: 2 to 10 measure columns on one axis;
@@ -1100,9 +1124,9 @@ degree it is a slow ramp, so the score falls off near the limit:
 | --- | --- | --- | --- |
 | dots | bars and lines | there is more than one value | 100% |
 | stacked bars | bars with colour that stand side by side | not averaged, nothing below zero, more than one value | 100% |
-| every row (strip) | bars over names that are means | one measure; several rows fall on a bar | 100% |
+| every row (strip) | bars that are means | several rows fall on a bar; with several measures a panel for each | 100% |
 | box per group | the same | and 5 rows or more for each bar | 100% |
-| area | lines | not averaged, nothing below zero; with colour the bands are stacked, without it one measure | 100% |
+| area | lines | not averaged; with colour the bands are stacked, and nothing is below zero; without colour one measure, which may fall below zero | 100% |
 | heatmap | bars and lines with colour, or with panels in place of a colour | the colour, or the panel column, is crossed with the dimension, not its parent; with panels: one measure and no second set of panels | 100% |
 | grid of bubbles | bars and lines with colour | as the heatmap, with the value as the size of a bubble and each row in its own colour; nothing below zero | 100% |
 | scatter | bars and lines with exactly 2 measures | at least 5 points | 75% at 5 points, 100% from 6 |
@@ -1114,7 +1138,7 @@ degree it is a slow ramp, so the score falls off near the limit:
 | pie | bars | names, not dates or a scale; no colour; one row per slice; no value below zero; few slices | 100% up to 5 slices, 95% at 6, 5% at 7 |
 | treemap | bars over names with one measure | one row per name, at least 3 names, nothing below zero, no colour from a crossed column and no second facet | 100% |
 | bars | a matrix | none | 100% |
-| map of areas | bars or points over places by name | one row per place, at least 3 places, no colour; one measure and fewer than 26 places, where the map is not the chart already, or 2 to 4 measures, a map for each | 100% |
+| map of areas | bars or points over places by name | one row per place, at least 3 places, no colour; one measure and fewer than 26 places, where the map is not the chart already, or 2 measures or more, a map for each | 100% |
 | parallel lines | names with 3 measures or more | one row per name, at least 3 names, no colour from a crossed column and no second facet | 100% |
 | the bars or points under a form (`plain`) | a range, a density, a map, a map of areas, the table | none | 100% |
 | table | everything but a single value | none | 100%, falling to 95% from 30 to 300 rows |
@@ -1152,7 +1176,13 @@ the mean of several rows, **every row** is drawn as a point beside its
 group, and from 5 rows per bar on the groups are also offered as
 **boxes**. These work with a colour and with panels, so the 244
 restaurant bills by day, sex and smoker, which the spread reading below
-does not reach, can still be seen bill by bill. Where named rows have
+does not reach, can still be seen bill by bill. They work for bars over
+names and over a short scale, such as ratings from 1 to 5, and for
+several measures, each in a panel with an axis of its own: the bill and
+the tip by day are two rows of boxes side by side. A single line has an
+**area** under it also where it falls below zero, since one area fills
+to the zero line from either side; stacked bands do not, and are still
+refused there. Where named rows have
 many measures, a scatter shows two or three of them and bars show those
 that share an axis. **Parallel lines** show all: a line for each name
 across every measure, each measure on a scale of its own from its lowest
@@ -1394,8 +1424,8 @@ columns themselves, so the types a database reports are not needed.
 
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
-python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures, ties, what is found by value
-python3 python/chart_net.py        # 176 judged tables, and fidelity to the rule on 169,371 more
+python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures, ties, what is found by value, codes and keys
+python3 python/chart_net.py        # 178 judged tables, and fidelity to the rule on 169,371 more
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
@@ -1403,13 +1433,13 @@ cd web && npm test                 # TypeScript against Python, on every visual 
 python3 tests/external/compare.py usage.json ours.json   # against the charts of outside galleries, see below
 ```
 
-The visual suite has 97 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 102 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. 94 come out as expected, and 3 are targets that the networks do not
+chart shows in a diff. 99 come out as expected, and 3 are targets that the networks do not
 reach yet (see below). Every unit of the
 chart network fires in at least one of them.
 
@@ -1506,6 +1536,11 @@ through in the browser, chart by chart and alternative by alternative.
 | `revenue_multipliers` | revenue written as `$12k`, `$3.5M` and `$1.25bn` in one column, staff as `40` and `1.2k`: the multipliers are worked out and the dollar stays the unit |
 | `distances_wide` | the distances between 16 cities with a column for each city: read as a row for each pair and drawn as a matrix, without a number in each of the 256 cells |
 | `shops_unnamed_coordinates` | shops with columns `y` and `x`: no title says latitude, but the numbers do, so the rows are places on a map |
+| `shops_postal_codes` | postal codes that open with a zero beside sales and staff: the zero in front makes the column a code, so the chart is sales against staff |
+| `members_with_ids` | 120 members with an id out of 300 that never repeats: 24 pairs should have met and none did, so the id was handed out; it stays off the chart, which is age against visits |
+| `countries_official_names` | 30 countries as the World Bank spells them, with three numbers: all are places, and a map for each number is one click away |
+| `bills_and_tips_by_day` | 120 bills and their tips by day: two means per day, and the rows or a box of each number as other choices |
+| `monthly_profit_with_losses` | 24 months of profit with losses: a line, and the area under it is offered, filled to zero from either side |
 | `bills_by_day_sex` | restaurant bills by day, sex and smoker, many for each: bars of the mean, and every bill as a point or each group as a box one click away |
 
 ### Targets from the Vega-Lite gallery
@@ -1660,7 +1695,7 @@ The parity test compares the clean table, the orientation, the header, every rol
 slot, the 38 inputs and 110 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
-network. All 119 agree: on a target the two languages must give the same wrong
+network. All 124 agree: on a target the two languages must give the same wrong
 answer. Numbers may differ in the last digits, since the two languages
 add in a different order; nothing else may differ.
 
@@ -1690,7 +1725,7 @@ recommendation. While the networks run, the layer code notes for every
 unit in how many of the layer's runs it was above zero and the highest
 value it reached: a layer of the chart network runs once, a layer of the
 cell encoder once for each different cell. The view lists the three
-networks layer by layer with a square for each unit, 619 in all, filled
+networks layer by layer with a square for each unit, 635 in all, filled
 where the unit was active and darker the more often or the more
 strongly; for the chart network it also lists the 38 inputs with their
 values and the token of each head with its probability. Pointing at a
@@ -1745,7 +1780,8 @@ Type detection:
   two columns of fine measurements that happen to lie on land, with no
   third beside them, are taken for places.
 - **A map of areas knows countries and US states**, by the names of the
-  lexicon: English names, two-letter and three-letter country codes and
+  lexicon: English names, the official spellings and territories listed
+  there, two-letter and three-letter country codes and
   state abbreviations, the codes in capitals only; no counties, regions
   or cities. The
   outlines are coarse, and 17 small states of the lexicon, among them
@@ -1866,12 +1902,16 @@ Charts:
 - A range needs exactly two measures, in the order start, end. With a
   third number that is no row number, or with the columns the other way
   round, the bars stand side by side.
-- A key is seen where it rises down the table. An id in no order (3,000
-  artists with ids as the database gave them) is still taken for a
-  measure, and so is a code that repeats, such as the id of the artist
-  beside each work. A table of text and such codes therefore still gets
-  a scatter or a density of two columns that mean nothing together; the
-  table is only shown where no number is left at all.
+- A key is seen where it rises down the table, where it is crowded
+  (20 meetings due and none) or where it is written with a zero in
+  front. A code that repeats and has none of these, such as the id of
+  the artist beside each of 69,000 works, is still taken for a measure,
+  and so is an id in a table too small or a range too wide for 20
+  meetings. Such a table can still get a scatter of two columns that
+  mean nothing together.
+- A code with a zero in front is set aside, but nothing is drawn from
+  it: counties and communes have no outlines here, so rates by county
+  code are bars and not a map.
 - A table sorted from small to large by a whole number that no other
   number follows loses that number as a key.
 - The map of areas takes over at 26 places whatever the places are: 27

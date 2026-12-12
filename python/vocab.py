@@ -63,7 +63,41 @@ tur tto twn tza ukr uga usa ury uzb ven vnm vut yem zaf zmb zwe""".split()
 STATE_CODES = """ak al ar az ca co ct de fl ga hi ia id il in ks ky la ma md me mi mn mo ms mt nc nd ne nh nj nm nv
 ny oh ok or pa ri sc sd tn tx ut va vt wa wi wv wy""".split()
 
-PLACE_NAMES = COUNTRIES + US_STATES                       # read whatever their case
+# Territories, small states and one country that the list above lacks, as statistics list them.
+TERRITORIES = [c.strip() for c in """
+macao, macau, bermuda, aruba, guam, french polynesia, cayman islands, faroe islands, gibraltar,
+isle of man, american samoa, martinique, reunion, french guiana, mayotte, cook islands, niue,
+tokelau, montserrat, anguilla, british virgin islands, united states virgin islands,
+northern mariana islands, saint kitts and nevis, saint vincent and the grenadines,
+sao tome and principe, micronesia, nauru, tuvalu, samoa, antigua and barbuda, saint lucia,
+cabo verde, swaziland, guadeloupe, curacao, san marino, palau, marshall islands, timor-leste,
+greenland, new caledonia, solomon islands, falkland islands, western sahara, antarctica, macedonia,
+democratic republic of the congo
+""".split(",")]
+
+# Other spellings of a country, as the World Bank, the United Nations and the
+# surveys write them, each with the name of the lexicon it stands for.
+COUNTRY_SPELLINGS = {
+    "lao pdr": "laos", "lao people's democratic republic": "laos", "kyrgyz republic": "kyrgyzstan",
+    "syrian arab republic": "syria", "viet nam": "vietnam", "brunei darussalam": "brunei",
+    "iran (islamic republic of)": "iran", "islamic republic of iran": "iran", "iran, islamic rep.": "iran",
+    "republic of moldova": "moldova", "united republic of tanzania": "tanzania",
+    "dr congo": "democratic republic of the congo",
+    "congo (kinshasa)": "democratic republic of the congo", "congo, dem. rep.": "democratic republic of the congo",
+    "congo (brazzaville)": "congo", "republic of the congo": "congo", "congo, rep.": "congo",
+    "cote d'ivoire": "ivory coast", "côte d'ivoire": "ivory coast", "turkiye": "turkey", "türkiye": "turkey",
+    "burma": "myanmar", "russian federation": "russia", "slovak republic": "slovakia",
+    "the former yugoslav republic of macedonia": "north macedonia", "libyan arab jamahiriya": "libya",
+    "taiwan province of china": "taiwan", "state of palestine": "palestine",
+    "republic of korea": "south korea", "korea, rep.": "south korea",
+    "democratic people's republic of korea": "north korea", "dem. people's rep. korea": "north korea",
+    "korea, dem. people's rep.": "north korea", "egypt, arab rep.": "egypt", "venezuela, rb": "venezuela",
+    "venezuela (bolivarian republic of)": "venezuela", "bolivia (plurinational state of)": "bolivia",
+    "yemen, rep.": "yemen", "gambia, the": "gambia", "bahamas, the": "bahamas",
+    "hong kong sar, china": "hong kong", "hong kong s.a.r. of china": "hong kong", "macao sar, china": "macao",
+}
+
+PLACE_NAMES = COUNTRIES + TERRITORIES + list(COUNTRY_SPELLINGS) + US_STATES     # read whatever their case
 PLACE_CODES = [c.upper() for c in ISO2 + ISO3 + STATE_CODES if c not in PLACE_NAMES]   # read in capitals only: "ok", "in" and "no" are words
 PLACES = PLACE_NAMES + PLACE_CODES
 

@@ -124,11 +124,13 @@ for word in vocab.MONTHS + vocab.QUARTERS:
     conv_filter("period_word", taps, -(len(word) - 1))
 # the cell opens with a 1: with ten or thirteen digits and nothing else, a timestamp
 conv_filter("lead_one", {0: START, 1: {"one": 1}}, 0)
+# the cell opens with a zero and goes on with a digit: a code, since no quantity is written so   01  01001  007
+conv_filter("lead_zero", {0: START, 1: {"zero": 1}, 2: DIGIT}, -1)
 # digits that open a bracket are a note, not part of the name:  Europe (31)
 conv_filter("bracketed", {1: {"open": 1}, 2: DIGIT}, -1)
 FILTERS, FILTER_BIAS = np.array(FILTERS), np.array(FILTER_BIAS)
 CONV_OUT = ["groups", "years", "old_years", "late_sign", "period_word", "lead_minus", "first_big", "second_big", "lead_one",
-            "bracketed", "bad_date", "fine"]
+            "bracketed", "bad_date", "fine", "lead_zero"]
 CONV_POOL = np.array([[out == name for out in FILTER_OUT] for name in CONV_OUT], dtype=float)
 
 
@@ -208,6 +210,7 @@ C1.at_least("year", {"years": 1}, 1)
 C1.at_least("old_year", {"old_years": 1}, 1)
 C1.at_least("bad_date", {"bad_date": 1}, 1)
 C1.at_least("fine", {"fine": 1}, 1)
+C1.at_least("lead_zero", {"lead_zero": 1}, 1)
 C1.at_least("period_word", {"period_word": 1}, 1)
 C1.at_least("place", {"place": 1}, 1)
 C1.at_least("lead_minus", {"lead_minus": 1}, 1)
@@ -244,6 +247,7 @@ C2.unit("digit", r("free_groups"))                 # a label with a digit or a m
 C2.unit("word", r("period_word"))                  # carries an order of its own: 18-24, Jan
 C2.unit("minus", r("lead_minus"))
 C2.unit("fine", r("fine"))                         # four decimals or more
+C2.unit("led", r("lead_zero"))                     # opens with a zero and a digit
 C2.unit("fraction", r("dot"))                      # a number with a decimal point is no count
 C2.unit("day_first", r("first_big"))               # 25/3/2024: the first part is no month
 C2.unit("month_first", r("second_big"))            # 3/25/2024
@@ -258,7 +262,7 @@ C2.unit("epoch_ns", merge(r("digits19"), r("lead_one"), r("digits20", -1), r("no
 C2.freeze()
 
 C3 = Layer(C2.names)                               # layer 3: OR of the dates, clamped to 1
-for name in ["nonempty", "year", "old", "fine", "geo", "digit", "word", "day_first", "month_first", "slashed", "epoch_s", "epoch_ms", "epoch_us",
+for name in ["nonempty", "year", "old", "fine", "led", "geo", "digit", "word", "day_first", "month_first", "slashed", "epoch_s", "epoch_ms", "epoch_us",
              "epoch_ns"]:
     C3.unit(name, {name: 1})
 C3.unit("number", {"number": 1, "epoch_s": -1, "epoch_ms": -1, "epoch_us": -1, "epoch_ns": -1})     # a timestamp is a date, not a number
@@ -269,11 +273,11 @@ C3.unit("date+", DATES)
 C3.unit("date-", DATES, -1)
 C3.freeze()
 CELL_OUT = ["nonempty", "number", "date", "year", "geo", "digit", "word", "negative",
-            "day_first", "month_first", "slashed", "whole", "epoch_s", "epoch_ms", "epoch_us", "epoch_ns", "old", "fine"]
+            "day_first", "month_first", "slashed", "whole", "epoch_s", "epoch_ms", "epoch_us", "epoch_ns", "old", "fine", "led"]
 C4 = read_out(C3, [{"nonempty": 1}, {"number": 1}, r("date"), {"year": 1}, {"geo": 1},
                    {"digit": 1}, {"word": 1}, {"negative": 1},
                    {"day_first": 1}, {"month_first": 1}, {"slashed": 1}, {"whole": 1},
-                   {"epoch_s": 1}, {"epoch_ms": 1}, {"epoch_us": 1}, {"epoch_ns": 1}, {"old": 1}, {"fine": 1}])                          # layer 4: linear
+                   {"epoch_s": 1}, {"epoch_ms": 1}, {"epoch_us": 1}, {"epoch_ns": 1}, {"old": 1}, {"fine": 1}, {"led": 1}])                          # layer 4: linear
 
 
 def encode_cell(text):
@@ -734,7 +738,7 @@ IDENT.freeze()
 # also where its steps are uneven.
 KEYED = Layer(["number", "whole", "unique", "rising", "named", "jumps"])
 KEYED.ramp("whole", {"whole": 1}, 0.95, 20.0)
-KEYED.ramp("rising", {"rising": 1}, 0.97, 50.0)                      # 96% of the steps go up: no; 98%: yes
+KEYED.ramp("rising", {"rising": 1}, 0.93, 50.0)                      # 92% of the steps go up: no; 94%: yes
 KEYED.unit("number", {"number": 1})
 KEYED.unit("unique", {"unique": 1})
 KEYED.unit("named", {"named": 1})
@@ -743,6 +747,31 @@ KEYED.freeze()
 KEY_NUMBER = Layer(KEYED.names)   # a whole number that rises with the rows and is unique: a key
 KEY_NUMBER.unit("key", merge(r("whole"), r("rising"), {"number": 1, "unique": 1, "named": 1, "jumps": 1}), -5)
 KEY_NUMBER.freeze()
+# A key in no order: whole numbers, one of its own in every row, beside
+# names, and crowded. Draw as many values from a range as it has rows, and
+# some will fall on each other: about rows squared over twice the range.
+# Where twenty such meetings are due and none happens, the numbers were not
+# measured but handed out, as the ids of a database are. Populations and
+# revenues are unique because their range is vast, and stay measures.
+CROWDED = Layer(["number", "whole", "unique", "named", "meetings"])   # a number that never repeats though it should: handed out, not measured
+CROWDED.ramp("whole", {"whole": 1}, 0.95, 20.0)
+CROWDED.at_least("due", {"meetings": 1}, 20)                         # twenty pairs or more should have met: 30 shares between 55 and 96 give 11, and can all differ
+CROWDED.unit("number", {"number": 1})
+CROWDED.unit("unique", {"unique": 1})
+CROWDED.unit("named", {"named": 1})
+CROWDED.freeze()
+HANDED_OUT = Layer(CROWDED.names)   # an id: whole, unique, crowded, beside names
+HANDED_OUT.unit("key", merge(r("whole"), r("due"), {"number": 1, "unique": 1, "named": 1}), -4)
+HANDED_OUT.freeze()
+# A code written with zeros in front: 01, 02 ... 95, or 01001. A few such
+# cells are enough, since a quantity is never written so.
+LED1 = Layer(["number", "led"])   # a column of numbers, some with a zero in front
+LED1.ramp("some", {"led": 1}, 0.03, 100.0)                           # 3 cells in 100
+LED1.unit("number", {"number": 1})
+LED1.freeze()
+LED2 = Layer(LED1.names)   # the numbers are codes: not a measure
+LED2.unit("coded", merge(r("some"), {"number": 1}), -1)
+LED2.freeze()
 # A row number: it starts at 0 or 1 and goes up by exactly 1 in every row,
 # beside names. It only repeats the order of the rows, whatever the other
 # numbers do along it.
@@ -1191,6 +1220,9 @@ def read(grid, cells, fp, placement=None):
 
     # What can stand to the dimension as names do: text, places, dates of a few values.
     label = get("text") + get("geo") + get("date_label")
+    led_cells = cells[:, :, CELL_OUT.index("led")]
+    led = np.array([LED2(LED1(np.array([acts[c]["number"], (weights * is_number[:, c] * led_cells[:, c]).sum() / max(rows[c], 1.0)])))[0]
+                    for c in range(n)])
     whole_share = np.array([(weights * cells[:, c, CELL_OUT.index("whole")]).sum() / max(rows[c], 1.0) for c in range(n)])
     code = np.array([CODE2(CODE1(np.array([acts[c]["number"], whole_share[c], distinct[c], rows[c]])))[0] for c in range(n)])
 
@@ -1207,7 +1239,8 @@ def read(grid, cells, fp, placement=None):
             both = np.maximum(axis_here + here[:, c] - 1, 0)
             pairs = count_distinct(np.concatenate([axis_fp, fp[:, c]], axis=1), both)
             full = pairs / max(axis_distinct * distinct[c], 1.0)
-            aside.append(ASIDE2(ASIDE1(np.array([code[c], full, pairs, axis_distinct, axis_rows, dim[c]]))).max())
+            aside.append(max(ASIDE2(ASIDE1(np.array([code[c], full, pairs, axis_distinct, axis_rows, dim[c]]))).max(),
+                             led[c] * (1 - dim[c])))
             # A column that holds the very names of the dimension stands across it, as in a cross table:
             # like a column with an order it can be the colour beyond ten values, since it will be a second axis.
             mirror = 0.0
@@ -1223,18 +1256,25 @@ def read(grid, cells, fp, placement=None):
     names = np.array([NAMED(NAMES(np.array([acts[c]["text"] + acts[c]["geo"], distinct[c], rows[c], m[0] - m[1]])))[0]
                       for c in range(n)])
     named = names.max(initial=0.0)
+    # the same without asking for a second number: a crowded key is one also where it is the only number
+    beside = max((NAMED(NAMES(np.array([acts[c]["text"] + acts[c]["geo"], distinct[c], rows[c], 1.0])))[0] for c in range(n)), default=0.0)
     identifier = np.zeros(n)
     for c in range(n):
-        other = next((b for b in range(n) if b != c and acts[b]["number"] > 0.5), None)
-        if other is None or acts[c]["number"] * named < 0.5:
+        if acts[c]["number"] * beside < 0.5:
             continue                                    # for speed: the gates below would be shut
         u = UNIQUE(np.array([distinct[c], rows[c]]))
         w = weights * is_number[:, c]
+        span = float(values[w > 0, c].max() - values[w > 0, c].min()) + 1 if (w > 0).any() else 1.0
+        identifier[c] = HANDED_OUT(CROWDED(np.array([acts[c]["number"], whole_share[c], u[0] - u[1], beside,
+                                                     rows[c] ** 2 / (2 * span)])))[0]
+        other = next((b for b in range(n) if b != c and acts[b]["number"] > 0.5), None)
+        if other is None:
+            continue
         steps = w[1:] * w[:-1]
         rising = (steps * (values[1:, c] > values[:-1, c])).sum() / max(steps.sum(), 1.0)
         by_one = (steps * (values[1:, c] - values[:-1, c] == 1)).sum() / max(steps.sum(), 1.0)
         first = abs(float(values[int(np.argmax(w > 0)), c])) if w.any() else 9.0
-        counts = ROW_NUMBER2(ROW_NUMBER(np.array([acts[c]["number"], by_one, first, named])))[0]
+        counts = max(identifier[c], ROW_NUMBER2(ROW_NUMBER(np.array([acts[c]["number"], by_one, first, named])))[0])
         identifier[c] = counts
         if acts[c]["scale"] < 0.5 and (u[0] - u[1]) * rising < 0.5:
             continue                                    # for speed again: the roughness is the costly part
@@ -1813,6 +1853,43 @@ def main():
         wrong += bool(bad)
         print(f"{desc:54s} " + ", ".join(f"{k} = {got[k]}" for k in want) + (f"  <-- MISMATCH, judged {want}" if bad else ""))
     print(f"found by value: {len(found) - wrong}/{len(found)} agree")
+
+    # Numbers that were handed out, not measured: no chart should add them up.
+    print("\n== codes and keys: a zero in front, a number that never repeats though it should ==")
+    person = lambda i: f"{'BCDFGHJKLM'[i % 10]}{'aeiou'[i % 5]}{'nrstl'[(i // 5) % 5]}{'aeiou'[(i // 25) % 5]} {'NPRSTVZ'[i % 7]}{'aeiou'[(i // 7) % 5]}{'kmnt'[(i // 35) % 4]}{i}"
+    spread_out = lambda i, top: 1 + (i * 7919 + 13) % top                 # unique below 7919 rows where top is no multiple of 7919
+    keyed = [
+        ("shops with a postal code that opens with a zero", ["shop", "code", "sales"],
+         [[f"Shop {t}", f"0{1000 + 37 * i}", round(20 + 300 * jig[i])] for i, t in enumerate(names)], dict(code=False, sales=True)),
+        ("the same codes, none with a zero in front", ["shop", "code", "sales"],
+         [[f"Shop {t}", f"{11000 + round(30000 * jig[i])}", round(20 + 300 * jig[i])] for i, t in enumerate(names)], dict(code=True, sales=True)),
+        ("rates below one: the zero stands before a point", ["shop", "rate", "sales"],
+         [[f"Shop {t}", round(0.05 + 0.9 * jig[i], 3), round(20 + 300 * jig[i])] for i, t in enumerate(names)], dict(rate=True, sales=True)),
+        ("300 people with a number each out of 2,000, and a year of birth", ["id", "name", "born"],
+         [[spread_out(i, 2000), person(i), 1900 + (i * 37) % 90] for i in range(300)], dict(id=False)),
+        ("300 people and their number, nothing else", ["name", "id"],
+         [[person(i), spread_out(i, 2000)] for i in range(300)], dict(id=False)),
+        ("300 customers and what each spent, up to a million", ["name", "spent"],
+         [[person(i), spread_out(i, 1000000)] for i in range(300)], dict(spent=True)),
+        ("30 countries and a share in whole per cent, all different, between 55 and 96", ["name", "share"],
+         [[person(i), 55 + (i * 11) % 42] for i in range(30)], dict(share=True)),
+        ("40 players and their scores, all different, up to 500", ["name", "score"],
+         [[person(i), spread_out(i, 500)] for i in range(40)], dict(score=True)),
+        ("300 people and their weight to one decimal, all different", ["name", "weight"],
+         [[person(i), spread_out(i, 2000) / 10 + 40] for i in range(300)], dict(weight=True)),
+        ("8 towns and their people", ["town", "people"],
+         [[t, round(40000 + 500000 * jig[i])] for i, t in enumerate(towns)], dict(people=True)),
+    ]
+    wrong = 0
+    for desc, head, rows, want in keyed:
+        grid = [head] + [[str(v) for v in row] for row in rows]
+        p_orientation, readings = forward(grid)
+        reading = readings[int(p_orientation.argmax())]
+        got = {k: bool(reading["measure_w"][head.index(k)] > 0.5) for k in want}
+        bad = {k: got[k] for k in want if got[k] != want[k]}
+        wrong += bool(bad)
+        print(f"{desc:62s} " + ", ".join(f"{k}: {'measure' if got[k] else 'set aside'}" for k in want) + (f"  <-- MISMATCH, judged {want}" if bad else ""))
+    print(f"codes and keys: {len(keyed) - wrong}/{len(keyed)} agree")
 
 
 if __name__ == "__main__":
