@@ -327,12 +327,22 @@ function columnRole(cells: Vec[], fp: Vec[], weights: Vec, grid: number) {
 // ---- relations and slots -------------------------------------------------------
 const attend = (scores: Vec, none: number): Vec => softmax([...scores, none].map((s) => K.SHARP * s));
 
+// A position is read from the header, as a place is read from a lexicon.
+const LATITUDE = ["lat", "latitude"];
+const LONGITUDE = ["lon", "long", "lng", "longitude"];
+/** 1 if the letters of a header end in one of the words. */
+function coordinate(text: string, words: string[]): number {
+  const letters = [...text.toLowerCase()].filter((ch) => /\p{L}/u.test(ch)).join("");
+  return words.some((w) => letters.endsWith(w)) ? 1 : 0;
+}
+
 export interface Reading {
   pHeader: number[];
   pRoles: number[][];
   measureW: number[];
   measured: number[]; // the measures before a spread reading took them off: for the roles
   spread: boolean; // the measure is on the axis, in bins, a panel per group
+  place: [number, number] | null; // the columns of latitude and longitude
   groups: number[][]; // the measures in groups that share an axis each
   total: number[]; // 1 for a measure that is the sum of others
   aside: number[]; // 1 for a code: a number that is a key or an attribute, not a measure
@@ -839,6 +849,40 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
   const reciprocal = (square * ones) / Math.max(pairs, 1);
 
   const headerLabels = cols.map((c) => Math.min(cells[0][c][OUT.digit] + cells[0][c][OUT.word], 1));
+  const beside = (a: Vec): number[] => groups.find((g) => over(a, g) > 0.5) ?? cols.map(() => 0);
+  const b1 = beside(first);
+  const second = attend(
+    cols.map((c) => measureW[c] - 5 * first[c] - K.BESIDE * b1[c] - position[c]),
+    0.5,
+  );
+  const b2 = beside(second);
+  const third = attend(
+    cols.map((c) => measureW[c] - 5 * first[c] - 5 * second[c] - K.BESIDE * (b1[c] + b2[c]) - position[c]),
+    0.5,
+  );
+  // A span, read on the first two measures in the order of the columns.
+  const pair = cols.filter((c) => measureW[c] > 0.5).slice(0, 2);
+  let isSpan = 0;
+  if (pair.length === 2) {
+    let w = 0;
+    let notAbove = 0;
+    let below = 0;
+    for (const i of rowsI) {
+      const wi = weights[i] * isNumber[i][pair[0]] * isNumber[i][pair[1]];
+      w += wi;
+      if (values[i][pair[0]] <= values[i][pair[1]]) notAbove += wi;
+      if (values[i][pair[0]] < values[i][pair[1]]) below += wi;
+    }
+    isSpan = relu(L.SPAN2, relu(L.SPAN1, [measureTotal, notAbove / Math.max(w, 1), below / Math.max(w, 1)]))[0];
+  }
+  // A position, from the header and the range of the numbers.
+  const inside = (c: number, limit: number): number =>
+    rowsI.some((i) => weights[i] * isNumber[i][c] > 0 && Math.abs(values[i][c]) > limit) ? 0 : 1;
+  const lat = cols.map((c) => pHeader[0] * acts[c].number * coordinate(grid[0][c], LATITUDE) * inside(c, 90));
+  const lon = cols.map((c) => pHeader[0] * acts[c].number * coordinate(grid[0][c], LONGITUDE) * inside(c, 180) * (1 - lat[c]));
+  const isPlace = relu(L.PLACE, [Math.max(0, ...lat), Math.max(0, ...lon)])[0];
+  const place: [number, number] | null = isPlace > 0.5 ? [argmax(lat), argmax(lon)] : null;
+
   const inputs = [
     over(dim, acts.map((a) => a.date)),
     over(dim, acts.map((a) => a.number)),
@@ -870,28 +914,20 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     ...axisTies, // how likely each runner-up for the dimension is
     ...colourTies, // how likely the first and the second facet are as the colour
     spreadTie, // how likely the other of mean and spread is
+    isSpan, // two measures, the first never above the second
+    isPlace, // a latitude and a longitude
   ];
 
   // The measures for the axes and the size of a scatter: each attention is
   // pushed off the columns the ones before it took, and leans away from
   // the measures that share an axis with them, which say much the same.
-  const beside = (a: Vec): number[] => groups.find((g) => over(a, g) > 0.5) ?? cols.map(() => 0);
-  const b1 = beside(first);
-  const second = attend(
-    cols.map((c) => measureW[c] - 5 * first[c] - K.BESIDE * b1[c] - position[c]),
-    0.5,
-  );
-  const b2 = beside(second);
-  const third = attend(
-    cols.map((c) => measureW[c] - 5 * first[c] - 5 * second[c] - K.BESIDE * (b1[c] + b2[c]) - position[c]),
-    0.5,
-  );
   return {
     pHeader,
     pRoles: col.map((x) => x.p),
     measureW,
     measured,
     spread: asSpread,
+    place,
     candidates,
     groups,
     total,

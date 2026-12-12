@@ -61,7 +61,7 @@ def input_weights():
 def weights():
     t, c = type_net, chart_net
     type_layers = ["C1", "C2", "C3", "PURITY", "PURE", "HEAD1", "HEAD2", "ROWS2", "R1", "R2", "ORDER1", "MULTI",
-                   "SLOT1", "ANY", "LONE", "SPREAD1", "SPREAD2", "REL1", "REL2", "REL3", "KEY", "CLOUD1", "TOGETHER1", "TOGETHER2", "COPY", "OWN", "SQUARE", "FLAT", "ALL", "INVERSE", "ONE", "NAMES", "NAMED", "IDENT", "UNIQUE", "CODE1", "CODE2", "ASIDE1", "ASIDE2"]
+                   "SLOT1", "ANY", "LONE", "SPREAD1", "SPREAD2", "SPAN1", "SPAN2", "PLACE", "REL1", "REL2", "REL3", "KEY", "CLOUD1", "TOGETHER1", "TOGETHER2", "COPY", "OWN", "SQUARE", "FLAT", "ALL", "INVERSE", "ONE", "NAMES", "NAMED", "IDENT", "UNIQUE", "CODE1", "CODE2", "ASIDE1", "ASIDE2"]
     filters = sparse(t.FILTERS)
     return {
         "type": {
@@ -124,4 +124,5 @@ if __name__ == "__main__":
                 "text": (ROOT / "tests/visual/cases" / f"{c['case']}.csv").read_text(encoding="utf-8-sig")}
                for c in cases]
     (ROOT / "web/src/samples.json").write_text(json.dumps(samples, ensure_ascii=False, separators=(",", ":")))
+    (ROOT / "web/src/net/world.json").write_text((ROOT / "python/world-110m.json").read_text())
     print("wrote web/src/net/weights.json, web/src/samples.json, web/test/parity.json and web/test/input.json")

@@ -20,6 +20,8 @@ import argparse
 import csv
 import datetime
 import json
+import math
+import pathlib
 import re
 import sys
 
@@ -120,7 +122,7 @@ def recommend(grid, info=None, placement=None):
     made = [k for k in (0, 1) if readings[k] is not None]
     probs = sum(p_orientation[k] * chart_net.forward(readings[k]["inputs"]) for k in made) \
         / sum(p_orientation[k] for k in made)
-    mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, color_scale, measure_scale, measure_facet, stack, bins, *_ = \
+    mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, color_scale, measure_scale, measure_facet, stack, bins, form, *_ = \
         chart_net.decode(probs)
     # The score of each alternative is the probability of yes in its head.
     names3 = [f"{head}={token}" for head, tokens in chart_net.HEADS for token in tokens]
@@ -168,7 +170,7 @@ def recommend(grid, info=None, placement=None):
                 inputs=rd["inputs"], probs=probs,
                 mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color,
                 facet1=facet1, facet2=facet2, sort=sort, size=size, alt_scores=alt_scores,
-                color_scale=color_scale, measure_scale=measure_scale, measure_facet=measure_facet, stack=stack, bin=bins,
+                color_scale=color_scale, measure_scale=measure_scale, measure_facet=measure_facet, stack=stack, bin=bins, form=form, place=rd["place"],
                 rough=rd["rough"], input=info)
 
 
@@ -300,6 +302,12 @@ def written_spec(r):
         raise SystemExit("the network found no measure column, so there is nothing to draw")
     names, di = r["titles"], r["di"]
     schema = {"$schema": "https://vega.github.io/schema/vega-lite/v5.json"}
+    if r["form"] == "map":
+        return {**schema, **map_spec(r)}
+    if r["form"] == "range":
+        return {**schema, **range_spec(r)}
+    if r["form"] == "density":
+        return {**schema, **density_spec(r)}
     first = r["measures"][0]
     if r["mark"] == "rect":                      # a cross table: the heatmap of its bars, both axes in the order of the table
         spec = alternative_spec(r, "heatmap")
@@ -463,6 +471,196 @@ def scatter_spec(r, xi, yi, zi=None, label=None):
             "encoding": enc, "width": 180 if faceted else 300, "height": 120 if faceted else 220}
 
 
+def parent_of(r):
+    """The column that groups the marks by colour where a form has no panels:
+    the colour column, or else the first facet. (field name, column) or None."""
+    if r["color"] == "series":
+        return r["si"]
+    return r["f1"] if r["facet1"] != "none" else None
+
+
+def colour_of(r, i):
+    """The colour encoding of a grouping column, with its values in the order of the table."""
+    return {"field": "series", "type": COLOUR_TYPE[r["color_scale"]], "title": r["titles"][i], "sort": None,
+            "scale": {"domain": list(dict.fromkeys(row[i] for row in r["grid"] if row[i]))}}
+
+
+def range_spec(r):
+    """A bar for each name from the first measure to the second, in the order of the starts."""
+    names, di, (a, b) = r["titles"], r["di"], r["measures"][:2]
+    group = parent_of(r)
+    values = []
+    for row in r["grid"]:
+        v = {"dim": row[di], "start": parse_number(row[a]), "end": parse_number(row[b])}
+        if group is not None:
+            v["series"] = row[group]
+        if all(x is not None and x != "" for x in v.values()):
+            values.append(v)
+    enc = {"y": {"field": "dim", "type": "nominal", "title": names[di], "sort": {"field": "start", "order": "ascending"}},
+           "x": {"field": "start", "type": "quantitative", "title": f"{names[a]} to {names[b]}", "scale": {"zero": False}},
+           "x2": {"field": "end"},
+           "tooltip": [{"field": "dim", "title": names[di]}, {"field": "start", "title": names[a]}, {"field": "end", "title": names[b]}]}
+    if group is not None:
+        enc["color"] = colour_of(r, group)
+    return {"data": {"values": values}, "mark": {"type": "bar", "cornerRadius": 2}, "encoding": enc,
+            "width": 300, "height": {"step": 14}}
+
+
+DENSITY_BINS = 40
+
+
+def density_spec(r):
+    """The plane of two numbers in bins, each coloured by the number of rows in it."""
+    names = r["titles"]
+    xi, yi = r["scatter_measures"][:2] if r["channel"] == "detail" else (r["di"], r["measures"][0])
+    values = [{"x": parse_number(row[xi]), "y": parse_number(row[yi])} for row in r["grid"]]
+    values = [v for v in values if v["x"] is not None and v["y"] is not None]
+    enc = {axis: {"field": axis, "type": "quantitative", "bin": {"maxbins": DENSITY_BINS}, "title": names[i]}
+           for axis, i in (("x", xi), ("y", yi))}
+    enc["color"] = {"aggregate": "count", "type": "quantitative", "title": COUNTED}
+    return {"data": {"values": values}, "mark": "rect", "encoding": enc, "width": 300, "height": 220,
+            "config": {"view": {"stroke": None}}}
+
+
+WORLD = None
+MAP_WIDTH, MAP_MIN_HEIGHT, MAP_MAX_HEIGHT, MAX_LATITUDE = 420, 180, 340, 80.0
+
+
+def mercator(lat):
+    return math.log(math.tan(math.pi / 4 + math.radians(max(min(lat, MAX_LATITUDE), -MAX_LATITUDE)) / 2))
+
+
+def map_spec(r):
+    """A point for each row at its longitude and latitude, over the outlines
+    of the countries. The map is cut to the points, with a tenth of their
+    extent as a margin. A measure that is no coordinate is the size, and a
+    grouping column the colour."""
+    global WORLD
+    if WORLD is None:
+        WORLD = json.loads((pathlib.Path(__file__).parent / "world-110m.json").read_text())
+    names, (lat, lon) = r["titles"], r["place"]
+    group = parent_of(r)
+    if group is not None and len(set(row[group] for row in r["grid"])) > chart_net.MAX_COLOURS:
+        group = None
+    size = next((m for m in r["measures"] if m not in (lat, lon) and r["names"][m] != COUNTED), None)
+    label = r["di"] if r["di"] is not None and r["di"] not in (lat, lon) and r["roles"][r["di"]] in ("dimension", "geo") else None
+    cols = {"lat": lat, "lon": lon, **({"size": size} if size is not None else {})}
+    extra = {**({"series": group} if group is not None else {}), **({"label": label} if label is not None else {})}
+    values = []
+    for row in r["grid"]:
+        v = {field: parse_number(row[i]) for field, i in cols.items()}
+        v.update({field: row[i] for field, i in extra.items()})
+        if all(x is not None and x != "" for x in v.values()):
+            values.append(v)
+    lats, lons = [v["lat"] for v in values] or [0.0], [v["lon"] for v in values] or [0.0]
+    west, east = min(lons), max(lons)
+    south, north = mercator(min(lats)), mercator(max(lats))
+    d_lon = max(math.radians(east - west), math.radians(1.0)) * 1.2
+    d_lat = max(north - south, math.radians(1.0)) * 1.2
+    height = min(max(MAP_WIDTH * d_lat / d_lon, MAP_MIN_HEIGHT), MAP_MAX_HEIGHT)
+    scale = min(MAP_WIDTH / d_lon, height / d_lat)
+    middle = math.degrees(2 * math.atan(math.exp((south + north) / 2)) - math.pi / 2)
+    projection = {"type": "mercator", "scale": round(scale, 1), "center": [round((west + east) / 2, 3), round(middle, 3)],
+                  "translate": [MAP_WIDTH / 2, round(height) / 2], "clipExtent": [[0, 0], [MAP_WIDTH, round(height)]]}
+    enc = {"longitude": {"field": "lon", "type": "quantitative"}, "latitude": {"field": "lat", "type": "quantitative"}}
+    tooltip = [{"field": "lat", "title": names[lat]}, {"field": "lon", "title": names[lon]}]
+    if size is not None:
+        enc["size"] = {"field": "size", "type": "quantitative", "title": names[size], "scale": {"range": [8, 400]}}
+        tooltip.insert(0, {"field": "size", "title": names[size]})
+    if group is not None:
+        enc["color"] = colour_of(r, group)
+        tooltip.insert(0, {"field": "series", "title": names[group]})
+    if label is not None:
+        tooltip.insert(0, {"field": "label", "title": names[label]})
+    enc["tooltip"] = tooltip
+    small = len(values) > 300 and size is None
+    return {"width": MAP_WIDTH, "height": round(height), "projection": projection,
+            "layer": [{"data": {"values": WORLD, "format": {"type": "topojson", "feature": "countries"}},
+                       "mark": {"type": "geoshape", "fill": "#eceff1", "stroke": "white", "strokeWidth": 0.5, "tooltip": None}},
+                      {"data": {"values": values},
+                       "mark": {"type": "circle", "opacity": 0.6, **({"size": 12} if small else {})}, "encoding": enc}],
+            "config": {"view": {"stroke": None}}}
+
+
+TREEMAP_WIDTH, TREEMAP_HEIGHT = 420, 260
+
+
+def squarify(items, x, y, w, h):
+    """The squarified treemap of Bruls, Huizing and van Wijk: items, as
+    (key, size) from large to small, are laid in rows along the shorter
+    side, and a row is closed when one more item would make its tiles less
+    square. Returns {key: (x, y, w, h)}. Code: a layout, as a line break is."""
+    out, items = {}, [(k, v) for k, v in items if v > 0]
+    total = sum(v for _, v in items)
+
+    def worst(row, side, scale):
+        """The least square tile of a row: its longer side over its shorter."""
+        area = sum(row) * scale
+        return max(max(side * side * v * scale / (area * area), area * area / (side * side * v * scale)) for v in row)
+
+    while items:
+        scale = w * h / total                    # pixels of area per unit, for what is left
+        side = min(w, h)
+        n = 1
+        while n < len(items) and worst([v for _, v in items[:n + 1]], side, scale) <= worst([v for _, v in items[:n]], side, scale):
+            n += 1
+        row = items[:n]
+        thick = sum(v for _, v in row) * scale / side
+        at = 0.0
+        for k, v in row:
+            length = v * scale / thick
+            out[k] = (x, y + at, thick, length) if w >= h else (x + at, y, length, thick)
+            at += length
+        if w >= h:
+            x, w = x + thick, w - thick
+        else:
+            y, h = y + thick, h - thick
+        total -= sum(v for _, v in row)
+        items = items[n:]
+    return out
+
+
+def treemap_spec(r):
+    """The values as areas. With a parent level, the parents are laid out
+    first and their children inside them, and a parent is a colour."""
+    names, di, m = r["titles"], r["di"], r["measures"][0]
+    group = parent_of(r)
+    leaves = []
+    for row in r["grid"]:
+        v = parse_number(row[m])
+        if v is not None and v > 0 and row[di] != "" and (group is None or row[group] != ""):
+            leaves.append((row[di], row[group] if group is not None else "", v))
+    parents = {}
+    for _, p, v in leaves:
+        parents[p] = parents.get(p, 0.0) + v
+    order = sorted(parents.items(), key=lambda kv: -kv[1])
+    boxes = squarify(order, 0.0, 0.0, float(TREEMAP_WIDTH), float(TREEMAP_HEIGHT))
+    values = []
+    for p, _ in order:
+        inside = sorted(((i, v) for i, (_, q, v) in enumerate(leaves) if q == p), key=lambda kv: -kv[1])
+        for i, (x, y, w, h) in squarify(inside, *boxes[p]).items():
+            name, _, v = leaves[i]
+            fits = h >= 14 and len(name) * 6.5 + 6 <= w
+            values.append({"dim": name, "series": p, "value": v, "x": round(x, 2), "x2": round(x + w, 2),
+                           "y": round(y, 2), "y2": round(y + h, 2), "label": name if fits else ""})
+    plane = lambda field, size: {"field": field, "type": "quantitative", "axis": None, "scale": {"domain": [0, size], "nice": False}}
+    colour = colour_of(r, group) if group is not None else \
+        {"field": "dim", "type": "nominal", "legend": None, "sort": None}
+    tooltip = [{"field": "dim", "title": names[di]}, {"field": "value", "title": names[m]}]
+    if group is not None:
+        tooltip.insert(0, {"field": "series", "title": names[group]})
+    return {"data": {"values": values}, "width": TREEMAP_WIDTH, "height": TREEMAP_HEIGHT,
+            "encoding": {"x": plane("x", TREEMAP_WIDTH), "x2": {"field": "x2"},
+                         "y": {**plane("y", TREEMAP_HEIGHT), "scale": {"domain": [0, TREEMAP_HEIGHT], "nice": False, "reverse": True}},
+                         "y2": {"field": "y2"}},
+            "layer": [{"mark": {"type": "rect", "stroke": "white", "strokeWidth": 1},
+                       "encoding": {"color": colour, "tooltip": tooltip}},
+                      {"mark": {"type": "text", "align": "left", "baseline": "top", "dx": 3, "dy": 3, "fontSize": 10, "tooltip": None},
+                       "encoding": {"text": {"field": "label"}}}],
+            "title": {"text": names[m], "fontSize": 11, "anchor": "start"},
+            "config": {"view": {"stroke": None}}}
+
+
 TABLE_ROWS = 15
 
 
@@ -506,6 +704,12 @@ def alternative_spec(r, name):
         return table_spec(r)
     if name in chart_net.PLACEMENTS:             # the same table with the columns placed otherwise, decided anew
         return {k: v for k, v in full_spec(placed(r, name)).items() if k != "$schema"}
+    if name == "treemap":
+        return treemap_spec(r)
+    if r["form"] != "plain":                     # every other alternative is drawn from the bars or points under the form
+        r = {**r, "form": "plain"}
+    if name == "plain":
+        return {k: v for k, v in full_spec(r).items() if k != "$schema"}
     if name in ("scatter", "bubble"):            # the measures against each other; the dimension labels the points
         return scatter_spec(r, *r["scatter_measures"][:3 if name == "bubble" else 2], label=r["di"])
     if r["mark"] == "rect":                      # a matrix is drawn from its bars, and so are its alternatives

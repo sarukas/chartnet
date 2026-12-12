@@ -965,6 +965,36 @@ SPREAD2.unit("spread", merge(r("some"), r("several", -1), r("two"), r("few"), r(
 SPREAD2.freeze()
 SECOND = 0.3       # the mean per group stays a fair second reading, however clear the spread
 
+# A span: exactly two measures, and in every row the first is not above the
+# second, and in most rows below it. A start and an end, a low and a high.
+SPAN1 = Layer(["measures", "not_above", "below"])
+SPAN1.at_least("two", {"measures": 1}, 2)
+SPAN1.at_least("three", {"measures": 1}, 3)
+SPAN1.ramp("never_above", {"not_above": 1}, 0.995, 200.0)
+SPAN1.ramp("mostly_below", {"below": 1}, 0.85, 20.0)
+SPAN1.freeze()
+SPAN2 = Layer(SPAN1.names)
+SPAN2.unit("span", merge(r("two"), r("three", -1), r("never_above"), r("mostly_below")), -2)
+SPAN2.freeze()
+
+# A position: a column of numbers within 90 either way under a name that
+# ends in "lat" or "latitude", and one within 180 under a name that ends in
+# "lon", "long", "lng" or "longitude". The numbers alone cannot say it: two
+# columns of decimals between -90 and 90 are as often rates. So this is
+# read from the header, as a place is read from a lexicon, and the numbers
+# can only take it back.
+LATITUDE, LONGITUDE = ("lat", "latitude"), ("lon", "long", "lng", "longitude")
+PLACE = Layer(["latitude", "longitude"])
+PLACE.unit("position", {"latitude": 1, "longitude": 1}, -1)
+PLACE.freeze()
+
+
+def coordinate(text, words):
+    """1 if the letters of a header end in one of the words."""
+    letters = "".join(ch for ch in text.lower() if ch.isalpha())
+    return float(letters.endswith(words))
+
+
 KEY = Layer(["dimension", "colour", "facet1", "facet2"])
 KEY.unit("all", {"dimension": 1, "colour": 1, "facet1": 1, "facet2": 1}, -3)   # a row counts if no key cell is missing
 KEY.freeze()
@@ -1133,6 +1163,28 @@ def read(grid, cells, fp, placement=None):
     one = ONE(INVERSE((v1[:m] * (swapped @ (w2 * v1[:m])))[:, None]))[:, 0]
     reciprocal = square * (paired @ one) / max(paired.sum(), 1.0)
 
+    # The measures for the axes and the size of a scatter: each attention is
+    # pushed off the columns the ones before it took, and leans away from
+    # the measures that share an axis with them, which say much the same.
+    beside = lambda a: next((g for g in groups if g @ a[:n] > 0.5), np.zeros(n))
+    second = attend(measure_w - 5 * first[:n] - BESIDE * beside(first) - POSITION * np.arange(n) / max(n, 1), 0.5)
+    third = attend(measure_w - 5 * first[:n] - 5 * second[:n] - BESIDE * (beside(first) + beside(second))
+                   - POSITION * np.arange(n) / max(n, 1), 0.5)
+    # A span, read on the first two measures in the order of the columns.
+    pair = [c for c in range(n) if measure_w[c] > 0.5][:2]
+    span = 0.0
+    if len(pair) == 2:
+        w = weights * is_number[:, pair[0]] * is_number[:, pair[1]]
+        a, b = values[:, pair[0]], values[:, pair[1]]
+        span = float(SPAN2(SPAN1(np.array([measure_w.sum(), (w * (a <= b)).sum() / max(w.sum(), 1.0),
+                                           (w * (a < b)).sum() / max(w.sum(), 1.0)])))[0])
+    # A position, from the header and the range of the numbers.
+    inside = lambda c, limit: float(not (weights * is_number[:, c] * (np.abs(values[:, c]) > limit)).any())
+    lat = np.array([p_header[0] * get("number")[c] * coordinate(grid[0][c], LATITUDE) * inside(c, 90) for c in range(n)])
+    lon = np.array([p_header[0] * get("number")[c] * coordinate(grid[0][c], LONGITUDE) * inside(c, 180) * (1 - lat[c]) for c in range(n)])
+    position = float(PLACE(np.array([lat.max(initial=0.0), lon.max(initial=0.0)]))[0])
+    place = (int(lat.argmax()), int(lon.argmax())) if position > 0.5 else None
+
     x = np.array([
         dim[:n] @ get("date"), dim[:n] @ get("number"), dim[:n] @ (get("text") + get("geo")),
         dim[:n] @ distinct + dim[n],                       # no dimension: one group
@@ -1157,15 +1209,10 @@ def read(grid, cells, fp, placement=None):
         *axis_ties,                                        # how likely each runner-up for the dimension is
         *colour_ties,                                      # how likely the first and the second facet are as the colour
         spread_tie,                                        # how likely the other of mean and spread is
+        span,                                              # two measures, the first never above the second
+        position,                                          # a latitude and a longitude
     ])
-    # The measures for the axes and the size of a scatter: each attention is
-    # pushed off the columns the ones before it took, and leans away from
-    # the measures that share an axis with them, which say much the same.
-    beside = lambda a: next((g for g in groups if g @ a[:n] > 0.5), np.zeros(n))
-    second = attend(measure_w - 5 * first[:n] - BESIDE * beside(first) - POSITION * np.arange(n) / max(n, 1), 0.5)
-    third = attend(measure_w - 5 * first[:n] - 5 * second[:n] - BESIDE * (beside(first) + beside(second))
-                   - POSITION * np.arange(n) / max(n, 1), 0.5)
-    return dict(candidates=candidates, spread=as_spread, measured=measured, aside=rel["aside"], p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, total=total, inputs=x, rows=rows_total, rough=rough,
+    return dict(candidates=candidates, place=place, spread=as_spread, measured=measured, aside=rel["aside"], p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, total=total, inputs=x, rows=rows_total, rough=rough,
                 date_order=date_order, measure_slots=[first, second, third],
                 acts=acts, **att)
 
@@ -1426,8 +1473,8 @@ def main():
         x = rd["inputs"]
         got = dict(groups=[[c for c in range(len(head)) if g[c] > 0.5] for g in rd["groups"]],
                    total=[c for c in range(len(head)) if rd["total"][c] > 0.5],
-                   ordered=x[14] > 0.5, square=x[-12] > 0.5, wide=x[-11] >= 2, whole=x[-10] > 0.95, parts=x[-9] > 0.5,
-                   shares=x[-8] > 0.5, reciprocal=x[-7] > 0.8)
+                   ordered=x[14] > 0.5, square=x[-14] > 0.5, wide=x[-13] >= 2, whole=x[-12] > 0.95, parts=x[-11] > 0.5,
+                   shares=x[-10] > 0.5, reciprocal=x[-9] > 0.8)
         bad = {k: got[k] for k in want if got[k] != want[k]}
         wrong += bool(bad)
         print(f"{desc:36s} " + ", ".join(f"{k} = {got[k]}" for k in want) + (f"  <-- MISMATCH, judged {want}" if bad else ""))
@@ -1485,11 +1532,11 @@ def main():
         p_orientation, readings = forward(grid)
         reading = readings[int(p_orientation.argmax())]
         x = reading["inputs"]
-        got = dict(axis=x[-6] >= 0.2, colour=x[-3] >= 0.2, strong=x[-6] >= 0.4, third=x[-5] >= 0.2,
-                   spread=reading["spread"], other=x[-1] >= 0.2)
+        got = dict(axis=x[-8] >= 0.2, colour=x[-5] >= 0.2, strong=x[-8] >= 0.4, third=x[-7] >= 0.2,
+                   spread=reading["spread"], other=x[-3] >= 0.2)
         bad = {k: got[k] for k in want if got[k] != want[k]}
         wrong += bool(bad)
-        print(f"{desc:60s} axis {x[-6]:.2f} {x[-5]:.2f} {x[-4]:.2f}, colour {x[-3]:.2f} {x[-2]:.2f}, {'spread' if got['spread'] else 'mean'}, the other {x[-1]:.2f}" + (f"  <-- MISMATCH, judged {want}" if bad else ""))
+        print(f"{desc:60s} axis {x[-8]:.2f} {x[-7]:.2f} {x[-6]:.2f}, colour {x[-5]:.2f} {x[-4]:.2f}, {'spread' if got['spread'] else 'mean'}, the other {x[-3]:.2f}" + (f"  <-- MISMATCH, judged {want}" if bad else ""))
     print(f"ties: {len(ties) - wrong}/{len(ties)} agree")
 
 

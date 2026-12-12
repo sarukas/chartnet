@@ -79,6 +79,8 @@ INPUTS = [
     "colour_tie",       # the probability of the first facet as the colour
     "colour2_tie",      # and of the second facet
     "spread_tie",       # the probability of the other reading of one measure in groups: the spread, or the mean
+    "span",             # exactly two measures, and the first is never above the second: a start and an end
+    "position",         # a latitude and a longitude were found: the rows are places
 ]
 PLACEMENTS = ["axis", "axis2", "axis3", "colour", "colour2", "spread"]
 CLOSE = 0.2         # a runner-up with 1 chance in 5 is worth showing
@@ -141,6 +143,12 @@ L1.ramp("enough_points", {"distinct": 1}, 4.5, 0.5)         # a cloud: weak at 5
 # Another placement of the columns is offered where the runner-up of a slot
 # has a probability of 20% or more. The probability itself is carried
 # forward: it ranks the placement among the alternatives.
+# The forms that are no bars, lines or points of their own.
+L1.unit("span", {"span": 1})
+L1.unit("position", {"position": 1})
+L1.at_least("six", {"distinct": 1}, 6)                      # a range needs some rows to show an order
+L1.at_least("three_values", {"distinct": 1}, 3)             # a treemap of two tiles says nothing
+L1.ramp("crowded", {"rows": 1}, 1000, 1 / 500)              # points start to hide each other: none at 750, all at 1,250
 for place in PLACEMENTS:
     L1.ramp(f"{place}_close", {f"{place}_tie": 1}, CLOSE, 20.0)
     L1.unit(f"{place}_tie", {f"{place}_tie": 1})
@@ -160,12 +168,15 @@ L2.unit("matrix", merge({"categorical": 1, "has_series": 1}, r("square"), r("key
                         r("several_measures", -1)), -2)
 # and where the rows are things with names of their own, 12 or more, with 2 measures or more to set
 # against each other. Four or more on one axis are one quantity in many columns, and stay bars.
-L2.unit("scatter_c", merge(r("cloud_points"), {"categorical": 1}, r("several_measures"),
+# A start and an end are no two measures to set against each other.
+L2.unit("scatter_c", merge(r("cloud_points"), {"categorical": 1, "span": -1}, r("several_measures"),
                            r("most_repeat", -1), r("over3_together", -1)), -2)
+# a range: a bar from the first measure to the second, for each name
+L2.unit("range", merge({"categorical": 1, "span": 1}, r("six"), r("key_repeats", -1)), -2)
 # a further measure becomes the size: the second over a number, the third over names
 L2.unit("size_n", merge(r("cloud_points"), {"numeric": 1, "cloud": 1}, r("several_measures"),
                         r("over2_measures", -1)), -3)
-L2.unit("size_c", merge(r("cloud_points"), {"categorical": 1}, r("over2_measures"),
+L2.unit("size_c", merge(r("cloud_points"), {"categorical": 1, "span": -1}, r("over2_measures"),
                         r("most_repeat", -1), r("over3_together", -1)), -2)
 L2.unit("wide", merge(r("several_together"), r("many_together", -1)))     # 2 to 10 measure columns on one axis
 # The measures need more than one panel: they lie on several axes, or the
@@ -213,6 +224,11 @@ L3.unit("panels", merge({"apart_axes": 1, "apart_series": 1}, r("several"), {"sc
 # colour and panels change places; points over names show a parent as colour already
 L3.unit("recolour", merge(r("colour_close"), r("several"), {"scatter_c": -1}), -1)
 L3.unit("recolour2", merge(r("colour2_close"), r("several"), {"scatter_c": -1}), -1)
+# so many points that they hide each other: the plane in bins, coloured by how many fall into each
+L3.unit("density", merge({"scatter_n": 1, "scatter_c": 1, "position": -1}, r("crowded")), -1)
+# a treemap: one value above zero for each name, and nothing else splitting the table but a parent level
+L3.unit("treemap", merge({"categorical": 1, "has_series": -1, "facet2": -1}, r("some_measures"), r("several_measures", -1),
+                         r("key_repeats", -1), r("negative", -1), r("three_values")), -2)
 L3.unit("rows_taken", {"facet1": 1, "facet1_column": -1})          # the first facet runs down the page
 L3.unit("ordered_series", merge({"has_series": 1}, r("series_ordered")), -1)
 L3.unit("ordered_measures", merge({"wide": 1, "has_series": -1}, r("measures_ordered")), -1)
@@ -238,6 +254,8 @@ HEADS = [
     # Alternatives. Each is a head of its own, since several can hold at once;
     # the probability of yes is the score of the alternative.
     ("bin", ["none", "binned"]),
+    # A drawing of its own in place of the bars, lines or points that the other heads describe.
+    ("form", ["plain", "range", "density", "map"]),
     ("alt.table", ["no", "yes"]),
     ("alt.columns", ["no", "yes"]),
     ("alt.dots", ["no", "yes"]),
@@ -249,16 +267,18 @@ HEADS = [
     ("alt.grid", ["no", "yes"]),
     ("alt.bars", ["no", "yes"]),
     ("alt.stacked", ["no", "yes"]),
+    ("alt.treemap", ["no", "yes"]),
+    ("alt.plain", ["no", "yes"]),
     # Other placements of the columns: the same table read with another
     # column on the axis, or with the colour and the panels changed over.
     *[(f"alt.{place}", ["no", "yes"]) for place in PLACEMENTS],
 ]
 ALTERNATIVES = ["table", "columns", "dots", "pie", "area", "heatmap", "scatter", "bubble", "grid", "bars", "stacked",
-                *PLACEMENTS]
+                "treemap", "plain", *PLACEMENTS]
 # Among alternatives that work equally well, the one that changes least
 # comes first. A bias per head keeps that order in the scores. It is small
 # against a gate (12), and larger than the noise a soft header leaves in a count.
-NEAREST = ["dots", "stacked", "columns", "area", "pie", "heatmap", "grid", "bars", "scatter", "bubble", "table"]
+NEAREST = ["plain", "dots", "stacked", "columns", "area", "pie", "treemap", "heatmap", "grid", "bars", "scatter", "bubble", "table"]
 EDGE = {a: 2.1 * (len(NEAREST) - 1 - i) / (len(NEAREST) - 1) for i, a in enumerate(NEAREST)}
 
 LINE = {"time": G, "curve": G}
@@ -322,6 +342,10 @@ ROWS_OUT = [
     ({}, G / 2),                                        # stack = grouped   side by side is never wrong
     ({}, G / 2),                                        # bin = none
     ({"hist": 2 * G}, -G / 2),                          # bin = binned      a histogram
+    ({}, G / 2),                                        # form = plain
+    ({"range": 2 * G}, -G / 2),                         # form = range      a bar from the start to the end
+    ({"density": 2 * G}, -G / 2),                       # form = density    too many points to see
+    ({"position": 3 * G}, -G / 2),                      # form = map        places, whatever else the table looks like
     ({}, 0),                                            # alt.table = no
     alt("table", merge(r("several", 2 * G), r("many_marks", -G / 2))),    # alt.table = yes   always, less so for long tables
     ({}, 0),                                            # alt.columns = no
@@ -345,6 +369,10 @@ ROWS_OUT = [
     alt("bars", merge({"matrix": 4 * G}, r("several", 4 * G)), -5 * G),                     # the bars that a matrix would otherwise be
     ({}, 0),                                            # alt.stacked = no
     alt("stacked", {"stackable": 2 * G}),               # the bars on top of each other, if the reader knows they add up
+    ({}, 0),                                            # alt.treemap = no
+    alt("treemap", {"treemap": 2 * G}),                 # the values as areas, nested in their parent level
+    ({}, 0),                                            # alt.plain = no
+    alt("plain", {"range": 2 * G, "density": 2 * G, "position": 2 * G}),   # the bars or points that the form replaced
     # A placement is ranked by its probability: a tie of 50% comes before
     # every other alternative, one of 20% near the end.
     ({}, 0),                                            # alt.axis = no
@@ -391,7 +419,7 @@ def decode(p):
 def features(kind, distinct, rows, series=0, keys=None, measures=1,
              facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
              series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False,
-             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0):
+             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False):
     """Inputs for a table described by counts, for the judging harness.
     series, facet1, facet2: distinct values of that column, 0 if there is none.
     keys: distinct (dimension, colour, facets) keys; the dimension's own if not given.
@@ -405,14 +433,14 @@ def features(kind, distinct, rows, series=0, keys=None, measures=1,
         distinct, rows - distinct, rows,
         series > 0, series, rows - keys, measures,
         facet1 > 0, facet1, nested, facet2 > 0, ordered, negative, series_ordered, measures_ordered, cloud,
-        together, groups, square, orders, whole, parts, shares, reciprocal, axis_tie, axis2_tie, axis3_tie, colour_tie, colour2_tie, spread_tie,
+        together, groups, square, orders, whole, parts, shares, reciprocal, axis_tie, axis2_tie, axis3_tie, colour_tie, colour2_tie, spread_tie, span, position,
     ], dtype=float)
 
 
 def reference(kind, distinct, rows, series=0, keys=None, measures=1,
               facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
               series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False,
-             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0):
+             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False):
     """The crisp rule the network was compiled from."""
     keys = distinct if keys is None else keys
     together = measures if together is None else together
@@ -422,7 +450,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
     line = (kind == "temporal" and distinct >= 4) or (kind == "numeric" and distinct >= 12 and not cloud and not counted)
     own_names = (rows - distinct) - (1 - OWN_NAMES) * rows <= 0.5
     scatter_n = kind == "numeric" and distinct >= 12 and cloud and not counted
-    scatter_c = kind == "categorical" and distinct >= 12 and own_names and measures >= 2 and together - 4 * (groups - 1) <= 3
+    scatter_c = kind == "categorical" and distinct >= 12 and own_names and measures >= 2 and together - 4 * (groups - 1) <= 3 and not span
     scatter = scatter_n or scatter_c
     size = (scatter_n and measures == 2) or (scatter_c and measures >= 3)
     if kind == "categorical":
@@ -466,6 +494,8 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
             measure_facet,
             "stacked" if stacked else "grouped",
             "binned" if hist else "none",
+            "map" if position else "range" if kind == "categorical" and span and distinct >= 6 and one_per_mark
+            else "density" if scatter and rows >= 1000 else "plain",
             *("yes" if ok else "no" for ok in (
                 not lone,                                                          # table
                 line and distinct <= 24 and series <= 4 and together <= 4
@@ -480,6 +510,10 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 color != "none" and not scatter and not (facet1 and nested) and not panels and not negative,   # grid
                 matrix and not lone,                                               # bars
                 mark == "bar" and color != "none" and not adds_up and one_per_mark and not negative,   # stacked
+                kind == "categorical" and measures == 1 and one_per_mark and not negative and not series
+                and not facet2 and distinct >= 3,                                  # treemap
+                bool(position) or (kind == "categorical" and span and distinct >= 6 and one_per_mark)
+                or (scatter and rows >= 1000),                                     # plain: the chart without its form
                 axis_tie >= CLOSE, axis2_tie >= CLOSE, axis3_tie >= CLOSE,         # another column on the axis
                 colour_tie >= CLOSE and not lone and not scatter_c,                # colour and panels changed over
                 colour2_tie >= CLOSE and not lone and not scatter_c,
@@ -715,6 +749,22 @@ JUDGED = [
      dict(measures=11, together=7, groups=4), {"size": "measure"}),
     ("32 regions, revenue for 8 years on one axis: bars", "categorical", 32, 32, B, "nominal", "none", "measures",
      dict(measures=8, together=8, groups=1)),
+    ("9 presidents, each with a first and a last year in office: a bar from one to the other", "categorical", 9, 9, B, "nominal", "none", "measures",
+     dict(measures=2, span=True), {"form": "range", "alt.plain": "yes"}),
+    ("53 monarchs with the start and the end of the reign: a range, not a point per monarch", "categorical", 53, 53, B, "nominal", "none", "measures",
+     dict(measures=2, span=True), {"form": "range"}),
+    ("4 regions, this year above last year in each: too few rows to call it a range", "categorical", 4, 4, B, "nominal", "none", "measures",
+     dict(measures=2, span=True), {"form": "plain", "alt.plain": "no"}),
+    ("1,460 houses, price against living area: the points hide each other", "numeric", 860, 1460, P, "quantitative", "none", "none",
+     dict(cloud=True), {"form": "density", "alt.plain": "yes"}),
+    ("600 customers, spend against age: points", "numeric", 53, 600, P, "quantitative", "none", "none",
+     dict(cloud=True), {"form": "plain"}),
+    ("3,376 airports with latitude and longitude: a map", "categorical", 3376, 3376, P, "nominal", "none", "none",
+     dict(measures=2, together=1, position=True), {"form": "map", "alt.plain": "yes"}),
+    ("9 cities within 3 countries, one value each: a treemap is offered", "categorical", 9, 9, B, "nominal", "none", "none",
+     dict(facet1=3, nested=True), {"alt.treemap": "yes"}),
+    ("profit by 8 units, some below zero: no treemap", "categorical", 8, 8, B, "nominal", "none", "none",
+     dict(negative=True), {"alt.treemap": "no"}),
     ("2 groups of 1,000 values, read as means: the spread is the other reading", "categorical", 2, 2000, B, "nominal", "mean", "none",
      dict(spread_tie=0.3), {"alt.spread": "yes"}),
     ("1,000 values in bins, a panel per group: the mean is the other reading", "numeric", 900, 2000, B, "quantitative", "count", "none",
@@ -784,6 +834,9 @@ def main():
                dict(axis_tie=0.5, axis2_tie=0.4, axis3_tie=0.3, series=3), dict(axis_tie=0.5, axis2_tie=0.1),
                dict(colour_tie=0.4, colour2_tie=0.45, facet1=3, facet2=3, series=3),
                dict(colour2_tie=0.45, facet1=40, facet2=3, series=3, colour_tie=0.02),
+               dict(span=True, measures=2), dict(span=True, measures=2, facet1=3, nested=True), dict(span=True, measures=3),
+               dict(position=True, measures=2), dict(position=True, measures=3, series=3), dict(position=True, measures=2, cloud=True),
+               dict(cloud=True, measures=1), dict(negative=True), dict(span=True, measures=2, series=3),
                dict(spread_tie=0.3), dict(spread_tie=0.9), dict(spread_tie=0.1), dict(spread_tie=0.3, measures=0, facet1=3)]
     for f1, nested, f2, ordered in itertools.product((0, 3, 4, 5, 40), (False, True), (0, 3), (False, True)):
         splits.append(dict(facet1=f1, nested=nested and f1 > 0, facet2=f2 if f1 else 0, ordered=ordered,

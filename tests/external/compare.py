@@ -10,8 +10,8 @@ import re
 import sys
 
 # Kinds of chart the networks can draw at all, and those they cannot.
-OUT_OF_REACH = {"map", "bubblemap", "treemap", "circularpacking", "sunburst", "dendrogram", "sankey", "chord", "network", "arc",
-                "venn", "wordcloud", "waffle", "parallel", "spider", "violin", "boxplot", "ridgeline", "density", "density2d",
+OUT_OF_REACH = {"circularpacking", "sunburst", "dendrogram", "sankey", "chord", "network", "arc",
+                "venn", "wordcloud", "waffle", "parallel", "spider", "violin", "boxplot", "ridgeline", "density",
                 "beeswarm", "correlogram", "streamgraph", "circularbarplot", "3d", "slope", "waterfall", "funnel", "candlestick",
                 "donut", "connection", "hexbinmap", "pca"}
 
@@ -19,7 +19,14 @@ OUT_OF_REACH = {"map", "bubblemap", "treemap", "circularpacking", "sunburst", "d
 def kinds(r):
     """Our chart in the words of the galleries: the recommended kinds, and those of the alternatives."""
     mark, colour = r["mark"], r["color"] != "none"
-    if r["bin"] == "binned":
+    form = r.get("form", "plain")
+    if form == "map":
+        first = {"map", "bubblemap"}
+    elif form == "density":
+        first = {"density2d"}
+    elif form == "range":
+        first = {"range", "lollipop"}
+    elif r["bin"] == "binned":
         first = {"histogram"}
     elif mark == "bar":
         first = {"barplot"} | ({"stackedbar" if r["stack"] == "stacked" else "groupedbar"} if colour else set())
@@ -33,8 +40,10 @@ def kinds(r):
         first = {"number"}
     names = {"dots": {"lollipop"}, "columns": {"barplot"}, "pie": {"pie"}, "area": {"stackedarea" if colour else "area", "area"},
              "heatmap": {"heatmap"}, "scatter": {"scatter"}, "bubble": {"bubble"}, "grid": {"heatmap"}, "bars": {"barplot"},
-             "stacked": {"stackedbar"}, "table": {"table"}}
+             "stacked": {"stackedbar"}, "table": {"table"}, "treemap": {"treemap"}}
     other = set().union(*(names.get(a, set()) for a in r["alternatives"]))
+    if "plain" in r["alternatives"]:             # the bars or points under a form
+        other |= {"scatter"} if mark == "point" else {"barplot"}
     if mark == "line" and "area" in other:
         other.add("connectedscatter")           # dots on a line
     if mark == "line" and "dots" in r["alternatives"]:

@@ -36,6 +36,12 @@ then decides the display:
 - **text** for a single value, with nothing to split it by;
 - a **scatter** where the rows are things and not steps of a series: every
   row is a point, two measures are the axes, a further measure is the size;
+- a **range** where two numbers are a start and an end: a bar from one
+  to the other for each name;
+- a **density** where a scatter has so many points that they hide each
+  other: the plane in bins, coloured by the number of rows in each;
+- a **map** where the rows carry a latitude and a longitude: a point per
+  row over the outlines of the countries, cut to the points;
 - **colour** for a second dimension of up to 10 values, such as one line
   per region;
 - **panels** (facets) for further dimensions: up to 60 down the page, which
@@ -45,13 +51,17 @@ then decides the display:
   names with an order, two hues that meet at zero for values on both sides
   of it;
 - which **alternatives** would also work, each with a score: dots, upright
-  columns, stacked bars, a stacked area, a pie, a heatmap, a scatter,
-  bubbles, a plain table.
+  columns, stacked bars, a stacked area, a pie, a treemap, a heatmap, a
+  scatter, bubbles, a plain table, and the bars or points under a range,
+  a density or a map.
 
-No decision rests on what a column is called. Whether values add up,
-whether they are ratios, which measures share an axis: all of it is read
-from the numbers. The names of the columns end up as titles and nowhere
-else.
+With one exception, no decision rests on what a column is called.
+Whether values add up, whether they are ratios, which measures share an
+axis, whether two numbers are a start and an end: all of it is read from
+the numbers. The exception is a position. Nothing in the numbers tells a
+latitude from any other number between -90 and 90, so the header is read
+for it, as a cell is looked up among the places. Everywhere else the
+names of the columns end up as titles and nowhere else.
 
 ![The test cases as rendered](tests/visual/out/contact.png)
 
@@ -550,6 +560,29 @@ show, and 0 if any of them is not above zero. That is the first measure,
 or, where the measure columns themselves are the colours, all the
 measures that share its place.
 
+### Spans and positions
+
+Two more things are read from the measures, each as one input of the
+chart network.
+
+A **span**: there are exactly two measures, and the first is never above
+the second. Two small layers read three counts: the number of measures,
+the share of rows where the first is not above the second, and the share
+where it is strictly below. The first share must reach 99.75%, a ramp
+that one bad row in 200 already stops; the second about 85%, so that two
+columns that are mostly equal are no span. Start and end of a project,
+low and high of a day, birth and death are spans. Height and weight are
+not: nothing keeps one below the other. The order is that of the
+columns, so `end, start` is no span.
+
+A **position**: a latitude and a longitude. Here the numbers do not
+say enough, so the header does. The letters of a header must end in
+`lat` or `latitude` for one column and in `lon`, `long`, `lng` or
+`longitude` for another, weighted by the probability that the table has
+a header at all; both must be numbers, within ±90 and ±180. One unit is
+the AND of the two. The two columns are then no measures of a chart:
+they are where the point goes.
+
 ### Smoothness: curve or cloud
 
 When the dimension is a number, a line claims that the measure is a
@@ -587,8 +620,8 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 33 inputs → 87 ReLU (ramps)
-→ 20 ReLU (decisions) → 15 ReLU (alternatives) → 76 logits. Each layer
+[`python/chart_net.py`](python/chart_net.py): 35 inputs → 93 ReLU (ramps)
+→ 21 ReLU (decisions) → 17 ReLU (alternatives) → 84 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
@@ -623,8 +656,10 @@ reads all the layers before it. All counts are raw counts.
 | `axis_tie`, `axis2_tie`, `axis3_tie` | the probability of the first, second and third runner-up for the dimension: 50% for a column that is as good as the winner |
 | `colour_tie`, `colour2_tie` | the same for the first and the second facet as the colour |
 | `spread_tie` | the probability of the other reading of one measure in groups: the spread where the mean is given, the mean where the spread is |
+| `span` | exactly two measures, and the first is never above the second: a start and an end |
+| `position` | a latitude and a longitude were found: the rows are places |
 
-- **Layer 1** has 38 ramps and 13 flags. Two units `relu(k(v − t) + ½)`
+- **Layer 1** has 41 ramps and 15 flags. Two units `relu(k(v − t) + ½)`
   and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
   are steps between two whole numbers, and neighbouring steps on one count
   share a unit: the upper unit of "at least 2 measures" is the lower unit
@@ -639,7 +674,9 @@ reads all the layers before it. All counts are raw counts.
     numbers are put into bins and counted;
   - *scatter over a number*: numeric, at least 12 values, and a cloud;
   - *scatter over names*: at least 12 names that label the rows, 6 or more
-    for 10 rows, and 2 measures or more, of which at most 3 share an axis;
+    for 10 rows, and 2 measures or more, of which at most 3 share an axis,
+    and which are no span;
+  - *range*: names, a span, at least 6 of them, one row for each;
   - *size*: a scatter with a measure to spare (one gate per form);
   - *wide measures*: 2 to 10 measure columns on one axis;
   - *measures apart*: the measures need several axes, or there are several
@@ -654,11 +691,13 @@ reads all the layers before it. All counts are raw counts.
     split into parts*, and *the numbers show that the values add up*
     (whole numbers, a column that is the sum of others, a constant
     total, or rows that are counted).
-- **Layer 3** holds the alternatives, the ordered colours, and *panels per
+- **Layer 3** holds the alternatives, the ordered colours, *density* (a
+  scatter of either kind, about 1,000 rows or more, and no position),
+  and *panels per
   measure*: the measures are apart, and the chart is neither a single
   value nor a scatter. It reads the
   decisions, so "a line with colour whose parts add up" is one gate.
-- **The output** writes the logits of thirty-one heads, each a softmax over
+- **The output** writes the logits of thirty-four heads, each a softmax over
   the values that one place in the spec may take. It reads all three
   layers, so no unit exists only to carry a value forward.
 
@@ -682,7 +721,8 @@ them when it fills a slot, and the chart network trusts a filled slot.
 | `measure.facet` | `none`, `row`, `column` |
 | `stack` | `stacked`, `grouped` |
 | `bin` | `none`, `binned` |
-| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid`, `alt.bars`, `alt.stacked`, `alt.axis`, `alt.axis2`, `alt.axis3`, `alt.colour`, `alt.colour2` | `no`, `yes` (one head each) |
+| `form` | `plain`, `range`, `density`, `map` |
+| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid`, `alt.bars`, `alt.stacked`, `alt.treemap`, `alt.plain`, `alt.axis`, `alt.axis2`, `alt.axis3`, `alt.colour`, `alt.colour2` | `no`, `yes` (one head each) |
 
 The fragment is the most probable token of each head, written at its place
 in the spec. `none` means the property is left out. `series` adds a nominal
@@ -787,6 +827,36 @@ become the colour of their points.
 Which measure goes on x cannot be seen from the data. It is the first in
 column order.
 
+### Forms: range, density and map
+
+The marks of Vega-Lite do not cover every chart, and some charts are one
+mark drawn in a way of its own. The head `form` says which. `plain` is
+every chart described so far. The other three keep all the other tokens
+as they are: the bars or points underneath are still decided, and are
+offered as the alternative `plain`, so nothing is lost by the form.
+
+| Form | When | Drawing |
+| --- | --- | --- |
+| `range` | names, a span, at least 6 names, one row for each | a bar for each name from the first measure to the second, in the order of the starts; a parent level of the names is the colour |
+| `density` | a scatter with many points: none at 750 rows, certain from 1,250 | the plane of the two numbers in 40 bins each way, each bin coloured by the number of rows in it |
+| `map` | a position | a point for each row at its longitude and latitude, over the outlines of the countries, in a Mercator projection cut to the points with a margin; a measure that is no coordinate is the size, a grouping column of up to 10 values the colour |
+
+The three answer different questions about the same marks. A range says
+that two numbers of a row belong together as one length; side by side as
+two bars they would be compared with each other, which is not the point
+of a start and an end. A density is what a scatter turns into when the
+table grows: 1,500 houses as points are a blot whose inside cannot be
+read, and the count per bin shows where the houses are. The limit is a
+ramp on the number of rows, and it is the first decision here that looks
+at the size of the table as a problem of drawing and not of reading. A
+position wins over everything else, at three times the weight of any
+other form: a table of airports is also a table of names with two
+numbers, and would be a scatter of latitude against longitude, which is
+a map without its outline and with the wrong proportions.
+
+A map of many points stays a map: it is not binned. 3,376 airports are
+drawn as small points, and where they pile up is the information.
+
 ### Panels
 
 The page scrolls down and not sideways, and that decides the direction.
@@ -842,8 +912,8 @@ The palette is Vega's default, `tableau10`.
 
 ### Alternatives
 
-Most tables can be shown in more than one way. Sixteen further heads say
-which other displays would work: eleven change the mark, five change where
+Most tables can be shown in more than one way. Eighteen further heads say
+which other displays would work: thirteen change the mark, five change where
 the columns are placed. Each is a head of its own with the tokens
 `no` and `yes`, since several can hold at once, and the probability of
 `yes` is the score of the alternative. An alternative is offered if its
@@ -863,7 +933,9 @@ degree it is a slow ramp, so the score falls off near the limit:
 | bubbles | bars and lines with exactly 3 measures | at least 5 points; nothing below zero | as scatter |
 | columns (upright bars) | lines | at most 4 colours; no loss where there is colour; few enough points | 100% up to 12 points, 90% at 15, 50% at 24, 0% from 36 |
 | pie | bars | names, not dates or a scale; no colour; one row per slice; no value below zero; few slices | 100% up to 5 slices, 95% at 6, 5% at 7 |
+| treemap | bars over names with one measure | one row per name, at least 3 names, nothing below zero, no colour from a crossed column and no second facet | 100% |
 | bars | a matrix | none | 100% |
+| the bars or points under a form (`plain`) | a range, a density, a map | none | 100% |
 | table | everything but a single value | none | 100%, falling to 95% from 30 to 300 rows |
 | another column on the axis (three heads: first, second, third runner-up) | everything | its axis tie is 20% or more | rises with the tie |
 | colour changed over with the first or the second facet (two heads) | everything but a single value and points over names | its colour tie is 20% or more | rises with the tie |
@@ -879,10 +951,20 @@ the measures are in panels: they would need the channel that the measures
 hold.
 
 The alternatives are ranked by score. Among those that work equally well,
-the one that changes least comes first: dots, stacked bars, columns,
-area, pie, heatmap, grid, bars, scatter, bubbles, table. A matrix offers neither dots nor a heatmap: it is one. Dots keep everything but the mark; a table drops
+the one that changes least comes first: the plain form, dots, stacked
+bars, columns, area, pie, treemap, heatmap, grid, bars, scatter, bubbles,
+table. A matrix offers neither dots nor a heatmap: it is one. Dots keep everything but the mark; a table drops
 the chart. This order is a small bias on each head, so it shows in the
 scores: 99.97% for dots, 99.75% for a table.
+
+A treemap shows the values as areas, and is the one alternative that
+gains from a hierarchy: where the names have a parent level, the parents
+are laid out first and their children inside them, and a parent is a
+colour. 30 countries in 5 regions are then 5 blocks whose sizes can be
+compared as wholes, which bars in panels do not show. It is refused where
+bars are averaged or values fall below zero, as a pie is, since an area
+is a part of a whole. Every other alternative of a range, a density or a
+map is drawn from the plain chart under it.
 
 #### Mean or spread
 
@@ -990,6 +1072,15 @@ After the networks have decided ([`python/pipeline.py`](python/pipeline.py)):
 - **Writing the spec.** It adds data and field names to the fragment,
   respells dates as ISO for Vega in the order the network decided, sizes
   the panels, and shows a title that every panel would repeat only once.
+- **Laying out a form.** For a map, code finds the box around the points
+  and sets the scale and the centre of the projection from it; the
+  outlines of the countries are a file,
+  [`python/world-110m.json`](python/world-110m.json), taken from
+  world-atlas ([licence](python/world-110m.LICENSE.txt)). For a treemap, code
+  places the tiles: Vega-Lite has no such layout, so the squarified
+  layout of Bruls, Huizing and van Wijk is computed here and drawn as
+  rectangles. Both are geometry, as the width of a panel is. Whether
+  there is a map or a treemap at all is decided by the networks.
 
 What used to be code and is now network: finding month and quarter words,
 counting distinct values and distinct keys, removing the header, turning
@@ -999,8 +1090,10 @@ first, ordering the measures of a scatter, ordering alternatives of
 equal score, naming the columns that could be the axis or the colour
 instead and how likely each is, measuring what a column explains of the
 measure, telling whether values add up or are ratios, and telling how
-a file is delimited and spelled. No statistic of the data is computed by code, and no number
-is parsed by it.
+a file is delimited and spelled, and telling whether two numbers are a
+start and an end. No statistic of the data is computed by code, and no number
+is parsed by it. One thing is read from a header and not from a value:
+that two columns are a latitude and a longitude.
 
 Two things are done for speed and change no decision: a text that occurs
 again in a table is encoded once, and a reading of the table whose
@@ -1070,7 +1163,7 @@ columns themselves, so the types a database reports are not needed.
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures, ties
-python3 python/chart_net.py        # 136 judged tables, and fidelity to the rule
+python3 python/chart_net.py        # 144 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
@@ -1078,7 +1171,7 @@ cd web && npm test                 # TypeScript against Python, on every visual 
 python3 tests/external/compare.py usage.json ours.json   # against the charts of outside galleries, see below
 ```
 
-The visual suite has 80 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 83 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
@@ -1170,6 +1263,9 @@ through in the browser, chart by chart and alternative by alternative.
 | `survey_phrases` | 46 answers from 0 to 100 for each of 5 phrases: the answers are whole numbers on an even grid and still the measure; a histogram per phrase |
 | `r_table_spaces` | a table as R writes it: cut by spaces, names in quotes, a header one name short |
 | `laptops` | 26 laptops with 9 numbers on five scales: a point per laptop; ratings and counts of ports are measures, not running numbers |
+| `project_spans` | 12 projects with the year each began and ended: a bar from start to end, in the order of the starts, the programme as the colour |
+| `house_prices` | 1,500 houses, price against living area: too many points to see, so the plane in bins |
+| `baltic_cities` | 18 cities with latitude, longitude and population: a map cut to the cities, the population as the size of the points |
 
 ### Targets from the Vega-Lite gallery
 
@@ -1204,9 +1300,9 @@ targets too, marked "Not right yet".
 | `gallery_population` | people over the census years, a line per sex, a panel per age group | bars by age group, split by sex, a panel per census year | the two scales tie at 47%, so "age on the axis" is the first alternative; as the recommendation it is still open, and over 19 ages it is drawn as lines, not bars |
 | `gallery_barley` | bars by variety, the two years as colours, a panel per site | the same | |
 | `gallery_crimea` | lines over 1854 to 1856, the army in a panel of its own | the same | |
-| `gallery_monarchs` | a point per monarch, start against end of the reign | a bar from start to end (`range`) | two columns where the first never exceeds the second; years before 1900; an index that only repeats the row order |
+| `gallery_monarchs` | a point per monarch, start against end of the reign | a bar from start to end (`range`) | a range is now drawn for two measures; here an index that only repeats the row order is a third |
 | `gallery_obesity` | bars by state, by value | the same | |
-| `gallery_airports` | a point per airport, latitude against longitude, in a panel per state | a dot per airport on a map (`map`) | latitude and longitude as a position: longitude on x, one panel, a map behind it |
+| `gallery_airports` | a dot per airport on a map, small since there are 3,376 | the same | |
 | `gallery_movie_ratings` | a histogram | the same | |
 | `gallery_unemployment` | a row per industry over the date, count and rate side by side | the same | |
 | `gallery_gapminder_health_income` | a bubble per country, income against health, population as the size, region as the colour | the same | |
@@ -1281,18 +1377,19 @@ with its hour in a second column, and the marks that are missing.
 | --- | --- |
 | `src/net/weights.json` | every layer, table and constant of the three networks, written by `python/export.py` |
 | `src/net/inputNet.ts`, `src/net/typeNet.ts`, `src/net/chartNet.ts` | the forward passes: the same operations in the same order as the Python files, with no weight of their own |
-| `src/pipeline.ts` | the plumbing: tokens to a Vega-Lite spec, the specs of the alternatives |
+| `src/pipeline.ts` | the plumbing: tokens to a Vega-Lite spec, the specs of the alternatives, the layouts of the map and the treemap |
+| `src/net/world.json` | the outlines of the countries, copied from `python/world-110m.json` by `python/export.py` |
 | `src/useRecommendation.ts` | the React hooks: text in, a clean table out; a clean table in, charts out |
 | `src/App.tsx`, `src/Chart.tsx` | the page, and the fitting of a spec to its width |
 | `src/samples.json` | every visual case with its trap, for the sample picker of the page, written by `python/export.py` |
-| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 80 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
+| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 83 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 33 inputs and 76 probabilities of the chart network, the tokens,
+slot, the 35 inputs and 84 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
-network. All 96 agree: on a target the two languages must give the same wrong
+network. All 99 agree: on a target the two languages must give the same wrong
 answer. Numbers may differ in the last digits, since the two languages
 add in a different order; nothing else may differ.
 
@@ -1332,10 +1429,13 @@ Input:
 
 Type detection:
 
-- **Geo is recognised and not yet used.** A place column is drawn as an
-  ordinary dimension; there is no map mark. Places are only what the
-  lexicon lists: countries, two-letter codes, US states. Cities, and
-  latitude and longitude, are not recognised.
+- **A map needs coordinates.** A latitude and a longitude are drawn on a
+  map, and they are found by their headers: `lat`, `latitude`, `lon`,
+  `long`, `lng`, `longitude`, in English only, and not `x` and `y` or a
+  header in another language. A column of place names (countries,
+  two-letter codes, US states) is still drawn as an ordinary dimension:
+  there is no map that fills each country with a colour, and cities are
+  not looked up.
 - **A table of text only is taken to have a header.** Nothing in the cells
   can show otherwise.
 - **A turned table keeps its corner name.** In `pivot_regions_by_month`
@@ -1427,15 +1527,27 @@ Charts:
   key (group and sex), with two measures, or with more than about 20
   groups, the mean is drawn and the spread is not offered. The panels
   share Vega-Lite's default bins; there is no boxplot or violin.
-- Many points are drawn as points. There is no reading of overplotting
-  and no density.
+- The density starts at about 1,000 rows, whatever the points look like.
+  It is not read from the points whether they hide each other: 1,000
+  points spread thin would be clearer as points, which are one click
+  away. A colour of the points is lost in the bins. Lines of many series
+  and bars of many names are not thinned or summed up: only the scatter
+  has a form for size.
+- A range needs exactly two measures, in the order start, end. A third
+  number, such as a running index beside the reigns of the monarchs,
+  or columns the other way round, and the bars stand side by side.
+- A map is one projection, Mercator, with outlines at a scale of 1 to
+  110 million: right for a continent, coarse for a town, and stretched
+  near the poles. A table that crosses the date line is drawn the long
+  way round.
+- A treemap has two levels at most, and labels only the tiles that are
+  large enough for their name.
 - A row per named thing with many numbers is a point with two measures
   as its axes and a third as its size. The other measures are not shown;
   there is no heatmap of names by measures.
 - A single series over time offers dots as the other choice, not an area.
-- There is no mark for a map, a range from start to end, a hierarchy
-  (treemap) or a flow (sankey). Of 84 gallery files, 36 are drawn there
-  only with such charts.
+- There is no chart for a flow (sankey, chord), a network, or the shape
+  of a distribution beyond a histogram (violin, boxplot, ridgeline).
 
 Placements:
 

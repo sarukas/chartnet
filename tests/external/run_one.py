@@ -27,7 +27,7 @@ alts = [(a, round(p, 3)) for a, p in pipeline.ranked_alternatives(r) if p > 0.5]
 print(json.dumps(dict(
     rows=len(r["grid"]), columns=r["width"], cut=cut, roles=r["roles"], titles=r["titles"][:r["width"]],
     mark=r["mark"], channel=r["channel"], type=r["type"], aggregate=r["aggregate"], color=r["color"],
-    facet1=r["facet1"], facet2=r["facet2"], size=r["size"], stack=r["stack"], bin=r["bin"], measure_facet=r["measure_facet"],
+    facet1=r["facet1"], facet2=r["facet2"], size=r["size"], stack=r["stack"], bin=r["bin"], form=r["form"], measure_facet=r["measure_facet"],
     dim=title(r["di"]), colour=title(r["si"]), f1=title(r["f1"]), f2=title(r["f2"]),
     measures=[r["titles"][m] for m in r["measures"]], distinct=float(x["distinct"]),
     alternatives=[a for a, _ in alts],

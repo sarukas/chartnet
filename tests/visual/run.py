@@ -64,7 +64,8 @@ def main():
                  r["sort"] if r["mark"] == "bar" else "size" if r["size"] == "measure" else "-") \
                 + (("grouped",) if r["mark"] == "bar" and r["color"] != "none" and r["stack"] == "grouped" else ()) \
                 + (("binned",) if r["bin"] == "binned" else ()) \
-                + ((f"measures in {r['measure_facet']}s",) if r["measure_facet"] != "none" else ())
+                + ((f"measures in {r['measure_facet']}s",) if r["measure_facet"] != "none" else ()) \
+                + ((r["form"],) if r["form"] != "plain" else ())
         alts = ",".join(a for a, p in ranked_alternatives(r) if p > 0.5) or "none"
         got = (r["orientation"], r["header"], ",".join(r["roles"]), "/".join(chart), alts)
         want = (c["orientation"], c["header"], c["roles"], c["chart"], alts if c["alternatives"] == "*" else c["alternatives"])
@@ -74,7 +75,7 @@ def main():
         (out / "alts").mkdir(exist_ok=True)
         save(out / "alts" / f"{c['case']}.png", vlc.vegalite_to_png(alternatives_sheet(r), scale=2))
 
-        ok = got == want and len(spec["data"]["values"]) > 0 and png[:4] == b"\x89PNG"
+        ok = got == want and len((spec.get("data") or spec["layer"][-1]["data"])["values"]) > 0 and png[:4] == b"\x89PNG"
         if c["status"] == "xfail":
             verdict = "XPASS (update cases.tsv)" if ok else "xfail"
             failures += ok
@@ -91,7 +92,9 @@ def main():
             panel["mark"] = {"type": "text", "fontSize": 30}
         tag = "" if verdict == "ok" else f"  [{verdict.split()[0]}]"
         enc = panel.get("encoding", {})
-        if "row" in enc or "column" in enc:        # small panels, so the sheet stays a sheet
+        if "projection" in panel:                  # a map is cut to its points: it keeps its size
+            size = {}
+        elif "row" in enc or "column" in enc:      # small panels, so the sheet stays a sheet
             size = dict(width=60 if "column" in enc else 220,
                         height=28 if panel.get("mark") == "line" else {"step": 10})
         else:

@@ -24,11 +24,11 @@ export function recommendCharts(table: Table | null): Result {
   try {
     const r = recommend(table.grid, table.info);
     const charts: ChartOption[] = [
-      { name: "recommended", label: MARK_NAMES[r.mark] ?? r.mark, score: null, spec: fullSpec(r) },
+      { name: "recommended", label: FORM_NAMES[r.form] ?? MARK_NAMES[r.mark] ?? r.mark, score: null, spec: fullSpec(r) },
       ...alternatives(r).map((a) => lazy({
         name: a.name,
         // another placement of the columns says what it moves: "product on the axis"
-        label: PLACEMENTS.includes(a.name) ? placementLabel(r, a.name) : a.name === "grid" ? "bubble grid" : a.name === "stacked" ? "stacked bars" : a.name,
+        label: PLACEMENTS.includes(a.name) ? placementLabel(r, a.name) : a.name === "grid" ? "bubble grid" : a.name === "stacked" ? "stacked bars" : a.name === "plain" ? (MARK_NAMES[r.mark] ?? r.mark) : a.name,
         // a placement is ranked by its head, and shown with the probability the type network gave it
         score: PLACEMENTS.includes(a.name) ? r.inputs[INPUTS.indexOf(`${a.name}_tie`)] : a.score,
         make: () => ({ ...SCHEMA, ...a.spec }),
@@ -54,6 +54,7 @@ function lazy(option: Omit<ChartOption, "spec"> & { make: () => Spec }): ChartOp
 }
 
 const SCHEMA = { $schema: "https://vega.github.io/schema/vega-lite/v5.json" };
+const FORM_NAMES: Record<string, string> = { range: "ranges", density: "density", map: "map" };
 const MARK_NAMES: Record<string, string> = { bar: "bars", line: "line", text: "number", point: "scatter", rect: "heatmap" };
 
 /** The charts for a table, recomputed as the table changes. The table

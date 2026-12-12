@@ -7,6 +7,9 @@ import type { InputInfo } from "./net/inputNet";
 import { argmax } from "./net/layers";
 import * as typeNet from "./net/typeNet";
 import type { Grid } from "./net/typeNet";
+import WORLD from "./net/world.json";
+import WEIGHTS_JSON from "./net/weights.json";
+const WEIGHTS = WEIGHTS_JSON as unknown as { limits: Record<string, number> };
 
 export type { Grid, InputInfo };
 export { cleanRecords, cleanText } from "./net/inputNet";
@@ -100,6 +103,8 @@ export interface Recommendation {
   type: string;
   aggregate: string;
   bin: string;
+  form: string; // plain, or a drawing of its own: range, density, map
+  place: [number, number] | null; // the columns of latitude and longitude
   width: number; // the columns of the table, without one that was added to count
   color: string;
   facet1: string;
@@ -220,6 +225,8 @@ export function recommend(input: Grid, info: InputInfo | null = null, placement:
     measureFacet: tokens["measure.facet"],
     stack: tokens["stack"],
     bin: tokens["bin"],
+    form: tokens["form"],
+    place: rd.place,
     altScores,
     source: input,
     candidates: rd.candidates,
@@ -361,6 +368,9 @@ function writtenSpec(r: Recommendation): Spec {
   const names = r.titles;
   const first = r.measures[0];
   const sm = r.scatterMeasures;
+  if (r.form === "map") return { ...SCHEMA, ...mapSpec(r) };
+  if (r.form === "range") return { ...SCHEMA, ...rangeSpec(r) };
+  if (r.form === "density") return { ...SCHEMA, ...densitySpec(r) };
   if (r.mark === "rect") {
     // a cross table: the heatmap of its bars, both axes in the order of the table
     const spec = alternativeSpec(r, "heatmap");
@@ -538,6 +548,245 @@ export function scatterSpec(
   };
 }
 
+/** The column that groups the marks by colour where a form has no panels. */
+function parentOf(r: Recommendation): number | null {
+  if (r.color === "series") return r.si;
+  return r.facet1 !== "none" ? r.f1 : null;
+}
+
+function colourOf(r: Recommendation, i: number): Spec {
+  return {
+    field: "series",
+    type: COLOUR_TYPE[r.colorScale],
+    title: r.titles[i],
+    sort: null,
+    scale: { domain: [...new Set(r.grid.map((row) => row[i]).filter((v) => v))] },
+  };
+}
+
+const complete = (v: Spec): boolean => Object.values(v).every((x) => x !== null && x !== "");
+
+/** A bar for each name from the first measure to the second, in the order of the starts. */
+function rangeSpec(r: Recommendation): Spec {
+  const names = r.titles;
+  const di = r.di!;
+  const [a, b] = r.measures;
+  const group = parentOf(r);
+  const values: Spec[] = [];
+  for (const row of r.grid) {
+    const v: Spec = { dim: row[di], start: parseNumber(row[a]), end: parseNumber(row[b]) };
+    if (group !== null) v.series = row[group];
+    if (complete(v)) values.push(v);
+  }
+  const enc: Spec = {
+    y: { field: "dim", type: "nominal", title: names[di], sort: { field: "start", order: "ascending" } },
+    x: { field: "start", type: "quantitative", title: `${names[a]} to ${names[b]}`, scale: { zero: false } },
+    x2: { field: "end" },
+    tooltip: [
+      { field: "dim", title: names[di] },
+      { field: "start", title: names[a] },
+      { field: "end", title: names[b] },
+    ],
+  };
+  if (group !== null) enc.color = colourOf(r, group);
+  return { data: { values }, mark: { type: "bar", cornerRadius: 2 }, encoding: enc, width: 300, height: { step: 14 } };
+}
+
+const DENSITY_BINS = 40;
+
+/** The plane of two numbers in bins, each coloured by the number of rows in it. */
+function densitySpec(r: Recommendation): Spec {
+  const names = r.titles;
+  const [xi, yi] = r.channel === "detail" ? r.scatterMeasures : [r.di!, r.measures[0]];
+  const values = r.grid.map((row) => ({ x: parseNumber(row[xi]), y: parseNumber(row[yi]) })).filter((v) => v.x !== null && v.y !== null);
+  const axis = (field: string, i: number): Spec => ({ field, type: "quantitative", bin: { maxbins: DENSITY_BINS }, title: names[i] });
+  return {
+    data: { values },
+    mark: "rect",
+    encoding: { x: axis("x", xi), y: axis("y", yi), color: { aggregate: "count", type: "quantitative", title: COUNTED } },
+    width: 300,
+    height: 220,
+    config: { view: { stroke: null } },
+  };
+}
+
+const MAP_WIDTH = 420;
+const MAP_MIN_HEIGHT = 180;
+const MAP_MAX_HEIGHT = 340;
+const MAX_LATITUDE = 80;
+const radians = (d: number): number => (d * Math.PI) / 180;
+const mercator = (lat: number): number => Math.log(Math.tan(Math.PI / 4 + radians(Math.max(Math.min(lat, MAX_LATITUDE), -MAX_LATITUDE)) / 2));
+const round = (v: number, digits: number): number => Math.round(v * 10 ** digits) / 10 ** digits;
+
+/** A point for each row at its longitude and latitude, over the outlines of
+ *  the countries, cut to the points. A measure that is no coordinate is the
+ *  size, and a grouping column the colour. */
+function mapSpec(r: Recommendation): Spec {
+  const names = r.titles;
+  const [lat, lon] = r.place!;
+  let group = parentOf(r);
+  if (group !== null && new Set(r.grid.map((row) => row[group!])).size > WEIGHTS.limits.MAX_COLOURS) group = null;
+  const size = r.measures.find((m) => m !== lat && m !== lon && r.names[m] !== COUNTED) ?? null;
+  const label = r.di !== null && r.di !== lat && r.di !== lon && (r.roles[r.di] === "dimension" || r.roles[r.di] === "geo") ? r.di : null;
+  const values: Spec[] = [];
+  for (const row of r.grid) {
+    const v: Spec = { lat: parseNumber(row[lat]), lon: parseNumber(row[lon]) };
+    if (size !== null) v.size = parseNumber(row[size]);
+    if (group !== null) v.series = row[group];
+    if (label !== null) v.label = row[label];
+    if (complete(v)) values.push(v);
+  }
+  const lats = values.length ? values.map((v) => v.lat as number) : [0];
+  const lons = values.length ? values.map((v) => v.lon as number) : [0];
+  const west = lons.reduce((a, b) => Math.min(a, b));
+  const east = lons.reduce((a, b) => Math.max(a, b));
+  const south = mercator(lats.reduce((a, b) => Math.min(a, b)));
+  const north = mercator(lats.reduce((a, b) => Math.max(a, b)));
+  const dLon = Math.max(radians(east - west), radians(1)) * 1.2;
+  const dLat = Math.max(north - south, radians(1)) * 1.2;
+  const height = Math.min(Math.max((MAP_WIDTH * dLat) / dLon, MAP_MIN_HEIGHT), MAP_MAX_HEIGHT);
+  const scale = Math.min(MAP_WIDTH / dLon, height / dLat);
+  const middle = ((2 * Math.atan(Math.exp((south + north) / 2)) - Math.PI / 2) * 180) / Math.PI;
+  const h = Math.round(height);
+  const projection = {
+    type: "mercator",
+    scale: round(scale, 1),
+    center: [round((west + east) / 2, 3), round(middle, 3)],
+    translate: [MAP_WIDTH / 2, h / 2],
+    clipExtent: [
+      [0, 0],
+      [MAP_WIDTH, h],
+    ],
+  };
+  const enc: Spec = { longitude: { field: "lon", type: "quantitative" }, latitude: { field: "lat", type: "quantitative" } };
+  const tooltip: Spec[] = [
+    { field: "lat", title: names[lat] },
+    { field: "lon", title: names[lon] },
+  ];
+  if (size !== null) {
+    enc.size = { field: "size", type: "quantitative", title: names[size], scale: { range: [8, 400] } };
+    tooltip.unshift({ field: "size", title: names[size] });
+  }
+  if (group !== null) {
+    enc.color = colourOf(r, group);
+    tooltip.unshift({ field: "series", title: names[group] });
+  }
+  if (label !== null) tooltip.unshift({ field: "label", title: names[label] });
+  enc.tooltip = tooltip;
+  const small = values.length > 300 && size === null;
+  return {
+    width: MAP_WIDTH,
+    height: h,
+    projection,
+    layer: [
+      {
+        data: { values: WORLD, format: { type: "topojson", feature: "countries" } },
+        mark: { type: "geoshape", fill: "#eceff1", stroke: "white", strokeWidth: 0.5, tooltip: null },
+      },
+      { data: { values }, mark: { type: "circle", opacity: 0.6, ...(small ? { size: 12 } : {}) }, encoding: enc },
+    ],
+    config: { view: { stroke: null } },
+  };
+}
+
+const TREEMAP_WIDTH = 420;
+const TREEMAP_HEIGHT = 260;
+type Box = [number, number, number, number];
+
+/** The squarified treemap of Bruls, Huizing and van Wijk: items, from large
+ *  to small, are laid in rows along the shorter side, and a row is closed
+ *  when one more item would make its tiles less square. Code: a layout. */
+function squarify<K>(all: [K, number][], x: number, y: number, w: number, h: number): Map<K, Box> {
+  const out = new Map<K, Box>();
+  let items = all.filter(([, v]) => v > 0);
+  let total = items.reduce((s, [, v]) => s + v, 0);
+  const worst = (row: number[], side: number, scale: number): number => {
+    const area = row.reduce((s, v) => s + v, 0) * scale;
+    return Math.max(...row.map((v) => Math.max((side * side * v * scale) / (area * area), (area * area) / (side * side * v * scale))));
+  };
+  while (items.length) {
+    const scale = (w * h) / total; // pixels of area per unit, for what is left
+    const side = Math.min(w, h);
+    const sizes = items.map(([, v]) => v);
+    let n = 1;
+    while (n < items.length && worst(sizes.slice(0, n + 1), side, scale) <= worst(sizes.slice(0, n), side, scale)) n++;
+    const row = items.slice(0, n);
+    const sum = row.reduce((s, [, v]) => s + v, 0);
+    const thick = (sum * scale) / side;
+    let at = 0;
+    for (const [k, v] of row) {
+      const length = (v * scale) / thick;
+      out.set(k, w >= h ? [x, y + at, thick, length] : [x + at, y, length, thick]);
+      at += length;
+    }
+    if (w >= h) {
+      x += thick;
+      w -= thick;
+    } else {
+      y += thick;
+      h -= thick;
+    }
+    total -= sum;
+    items = items.slice(n);
+  }
+  return out;
+}
+
+/** The values as areas. With a parent level, the parents are laid out first
+ *  and their children inside them, and a parent is a colour. */
+function treemapSpec(r: Recommendation): Spec {
+  const names = r.titles;
+  const di = r.di!;
+  const m = r.measures[0];
+  const group = parentOf(r);
+  const leaves: [string, string, number][] = [];
+  for (const row of r.grid) {
+    const v = parseNumber(row[m]);
+    if (v !== null && v > 0 && row[di] !== "" && (group === null || row[group] !== "")) leaves.push([row[di], group !== null ? row[group] : "", v]);
+  }
+  const parents = new Map<string, number>();
+  for (const [, p, v] of leaves) parents.set(p, (parents.get(p) ?? 0) + v);
+  const bySize = <K,>(a: [K, number], b: [K, number]): number => b[1] - a[1];
+  const order = [...parents.entries()].sort(bySize);
+  const boxes = squarify(order, 0, 0, TREEMAP_WIDTH, TREEMAP_HEIGHT);
+  const values: Spec[] = [];
+  for (const [p] of order) {
+    const inside = leaves.map((leaf, i): [number, number] => [i, leaf[2]]).filter(([i]) => leaves[i][1] === p).sort(bySize);
+    const [bx, by, bw, bh] = boxes.get(p)!;
+    for (const [i, [x, y, w, h]] of squarify(inside, bx, by, bw, bh)) {
+      const [name, , v] = leaves[i];
+      const fits = h >= 14 && name.length * 6.5 + 6 <= w;
+      values.push({ dim: name, series: p, value: v, x: round(x, 2), x2: round(x + w, 2), y: round(y, 2), y2: round(y + h, 2), label: fits ? name : "" });
+    }
+  }
+  const colour = group !== null ? colourOf(r, group) : { field: "dim", type: "nominal", legend: null, sort: null };
+  const tooltip: Spec[] = [
+    { field: "dim", title: names[di] },
+    { field: "value", title: names[m] },
+  ];
+  if (group !== null) tooltip.unshift({ field: "series", title: names[group] });
+  return {
+    data: { values },
+    width: TREEMAP_WIDTH,
+    height: TREEMAP_HEIGHT,
+    encoding: {
+      x: { field: "x", type: "quantitative", axis: null, scale: { domain: [0, TREEMAP_WIDTH], nice: false } },
+      x2: { field: "x2" },
+      y: { field: "y", type: "quantitative", axis: null, scale: { domain: [0, TREEMAP_HEIGHT], nice: false, reverse: true } },
+      y2: { field: "y2" },
+    },
+    layer: [
+      { mark: { type: "rect", stroke: "white", strokeWidth: 1 }, encoding: { color: colour, tooltip } },
+      {
+        mark: { type: "text", align: "left", baseline: "top", dx: 3, dy: 3, fontSize: 10, tooltip: null },
+        encoding: { text: { field: "label" } },
+      },
+    ],
+    title: { text: names[m], fontSize: 11, anchor: "start" },
+    config: { view: { stroke: null } },
+  };
+}
+
 const TABLE_ROWS = 15;
 
 /** The table itself, as text marks: the first rows of what the networks read. */
@@ -591,6 +840,12 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
   if (chartNet.PLACEMENTS.includes(name)) {
     // the same table with the columns placed otherwise, decided anew
     const { $schema: _, ...spec } = fullSpec(placed(r, name));
+    return spec;
+  }
+  if (name === "treemap") return treemapSpec(r);
+  if (r.form !== "plain") r = { ...r, form: "plain" }; // every other alternative is drawn from the bars or points under the form
+  if (name === "plain") {
+    const { $schema: _, ...spec } = fullSpec(r);
     return spec;
   }
   if (name === "scatter" || name === "bubble") {
