@@ -277,7 +277,7 @@ L3.unit("groupable_counted", merge(r("coloured"), r("several"), r("some_measures
 L3.unit("free", merge(LINE_HERE, {"scatter_n": 1}, r("high_floor")), -1)
 # dates with nothing measured, a row for each event: counted by the month, not by the day
 L3.unit("by_month", merge({"time": 1}, r("some_measures", -1), r("many_dates")), -1)
-L3.unit("markers", merge(LINE_HERE, r("over24", -1)))               # a line of few points shows each of them
+L3.unit("markers", merge(LINE_HERE, r("over24", -1), r("many_series", -1)))      # a line of few points shows each of them, unless the lines are many
 # an ordered colour column of more values than hues: two hues, a gradient each
 L3.unit("two_hues", merge({"has_series": 1}, r("series_ordered"), r("many_series")), -2)
 L3.unit("rows_taken", {"facet1": 1, "facet1_column": -1})          # the first facet runs down the page
@@ -589,7 +589,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
             "free" if (line or scatter_n) and floor >= 0.5 else "zero",
             "40" if rows >= 400 else "20" if rows >= 100 else "10",
             "month" if kind == "temporal" and counted and distinct >= 60 else "none",
-            "yes" if line and distinct <= 24 else "no",
+            "yes" if line and distinct <= 24 and series <= MAX_COLOURS else "no",
             *("yes" if ok else "no" for ok in (
                 not lone and not records,                                          # table
                 line and distinct <= 24 and series <= 4 and together <= 4

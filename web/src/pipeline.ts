@@ -393,8 +393,14 @@ const saidOf = (r: Recommendation) => (r.aggregate === "mean" ? `${r.aggregate} 
 export function fullSpec(r: Recommendation): Spec {
   const spec = writtenSpec(r);
   // Labels on an axis of names or of dates as steps are left out where they would run into each other.
-  spec.config = { ...spec.config, mark: { tooltip: true }, axisDiscrete: { labelOverlap: "greedy" } };
+  spec.config = {
+    ...spec.config,
+    mark: { tooltip: true },
+    axisDiscrete: { labelOverlap: "greedy" },
+    axisQuantitative: { labelExpr: COMPACT },
+  };
   paint(spec, r.colorScale === "two hues");
+  dress(spec);
   return spec;
 }
 
@@ -487,7 +493,11 @@ function writtenSpec(r: Recommendation): Spec {
   const name = !wide ? names[first] : shared.size === 1 && !shared.has("") ? `value (${[...shared][0]})` : "value";
   Object.assign(m, { field: "value", type: "quantitative", title: saidOf(r) + name });
   if (r.zero === "free") m.scale = { zero: false }; // the values lie far from zero: the axis starts where they are
-  if (r.mark === "line" && r.points === "yes") spec.mark = { type: "line", point: true };
+  if (r.mark === "line") {
+    // a smooth function of a number is drawn as a curve through its points, a time series as it was measured
+    const shape = { ...(r.points === "yes" ? { point: true } : {}), ...(r.type === "quantitative" ? { interpolate: "monotone" } : {}) };
+    if (Object.keys(shape).length) spec.mark = { type: "line", ...shape };
+  }
   if (wide) {
     spec.transform[0].fold = [...safe.values()];
     Object.assign(enc.color, { title: null, sort: null, scale: { domain: [...safe.values()] } });
@@ -630,6 +640,46 @@ function paint(spec: any, two = false): void {
       colour.scale = { ...scale, range: RAMP };
   }
   for (const key of ["layer", "vconcat", "hconcat", "concat", "spec"]) if (key in spec) paint(spec[key], two);
+}
+
+// Large numbers on an axis are written short: 1.2M, not 1,200,000.
+const COMPACT = "abs(datum.value) >= 10000 ? format(datum.value, '~s') : datum.label";
+const MAX_SHAPES = 6; // shapes that can still be told apart
+const LONG_LEGEND = 12; // from here on a legend is set in two columns
+const DRAWN_AS_ONE = ["arc", "rect", "geoshape", "text", "area", "boxplot"]; // marks that a legend does not dim
+
+/** What Vega-Lite can do for any chart with a colour for names, added in one
+ * place: a click on an entry of the legend dims the other series; points of
+ * up to six colours also differ by shape; a long legend is set in two
+ * columns; and the names of panels down the page are written level. */
+function dress(spec: any): void {
+  const enc = spec.encoding;
+  const mark = spec.mark;
+  const kind = mark && typeof mark === "object" ? mark.type : mark;
+  if (!enc || typeof enc !== "object" || kind == null) return;
+  if (enc.row && typeof enc.row === "object" && !("header" in enc.row)) enc.row.header = { labelAngle: 0, labelAlign: "left" };
+  const colour = enc.color;
+  if (!colour || typeof colour !== "object" || !["nominal", "ordinal"].includes(colour.type) || !("field" in colour) || colour.legend === null) return;
+  const domain: unknown[] = colour.scale?.domain ?? [];
+  if (domain.length > LONG_LEGEND) colour.legend = { ...colour.legend, columns: 2, symbolLimit: 0 };
+  if ((kind === "point" || kind === "circle") && domain.length >= 2 && domain.length <= MAX_SHAPES && colour.type === "nominal" && !("shape" in enc)) {
+    enc.shape = Object.fromEntries(Object.entries(colour).filter(([k]) => ["field", "type", "title", "sort", "scale", "legend"].includes(k)));
+    enc.shape.scale = { domain };
+  }
+  // (Vega-Lite cannot bind a selection where panels have scales of their own.)
+  if (!DRAWN_AS_ONE.includes(kind) && !("opacity" in enc) && !("params" in spec) && !("resolve" in spec)) {
+    spec.params = [{ name: "picked", select: { type: "point", fields: [colour.field] }, bind: "legend" }];
+    const shown = mark && typeof mark === "object" && "opacity" in mark ? mark.opacity : 1;
+    enc.opacity = { condition: { param: "picked", value: shown }, value: 0.12 };
+  }
+}
+
+/** Takes off what dress() added, where a spec is made into another chart. */
+function undress(spec: any): void {
+  delete spec.params;
+  const enc = spec.encoding ?? {};
+  if (enc.opacity && "condition" in enc.opacity) delete enc.opacity;
+  delete enc.shape;
 }
 
 function colourOf(r: Recommendation, i: number): Spec {
@@ -1100,6 +1150,7 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
   if (name === "stacked" || name === "grouped") r = { ...r, stack: name }; // the bars on top of each other, or side by side
   if (name !== "dots") r = { ...r, zero: "zero" }; // bars, areas and colours are read from zero
   const { $schema: _, ...spec } = fullSpec(r);
+  undress(spec); // dressed again as what it becomes
   if (name === "bars" || name === "stacked" || name === "grouped") return spec;
   const enc = spec.encoding;
   const faceted = "row" in enc || "column" in enc;
@@ -1226,6 +1277,7 @@ export function alternatives(r: Recommendation, threshold = 0.5): Alternative[] 
           if (!spec) {
             spec = alternativeSpec(r, name);
             paint(spec, r.colorScale === "two hues"); // the same palette as the chart it stands beside
+            dress(spec);
           }
           return spec;
         },

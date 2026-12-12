@@ -304,8 +304,10 @@ def full_spec(r):
     spec = written_spec(r)
     # Labels on an axis of names or of dates as steps are left out where they
     # would run into each other: every mark is drawn, not every label.
-    spec["config"] = {**spec.get("config", {}), "mark": {"tooltip": True}, "axisDiscrete": {"labelOverlap": "greedy"}}
+    spec["config"] = {**spec.get("config", {}), "mark": {"tooltip": True}, "axisDiscrete": {"labelOverlap": "greedy"},
+                      "axisQuantitative": {"labelExpr": COMPACT}}
     paint(spec, r["color_scale"] == "two hues")
+    dress(spec)
     return spec
 
 
@@ -407,8 +409,11 @@ def written_spec(r):
              title=said(r) + name)
     if r["zero"] == "free":                          # the values lie far from zero: the axis starts where they are
         m["scale"] = {"zero": False}
-    if r["mark"] == "line" and r["points"] == "yes":
-        spec["mark"] = {"type": "line", "point": True}
+    if r["mark"] == "line":
+        # a smooth function of a number is drawn as a curve through its points, a time series as it was measured
+        shape = {**({"point": True} if r["points"] == "yes" else {}), **({"interpolate": "monotone"} if r["type"] == "quantitative" else {})}
+        if shape:
+            spec["mark"] = {"type": "line", **shape}
     if wide:
         spec["transform"][0]["fold"] = list(safe.values())
         enc["color"].update(title=None, sort=None, scale={"domain": list(safe.values())})
@@ -553,6 +558,55 @@ def paint(spec, two=False):
         for key in ("layer", "vconcat", "hconcat", "concat", "spec"):
             if key in spec:
                 paint(spec[key], two)
+
+
+# Large numbers on an axis are written short: 1.2M, not 1,200,000.
+COMPACT = "abs(datum.value) >= 10000 ? format(datum.value, '~s') : datum.label"
+MAX_SHAPES = 6           # shapes that can still be told apart
+LONG_LEGEND = 12         # from here on a legend is set in two columns
+DRAWN_AS_ONE = ("arc", "rect", "geoshape", "text", "area", "boxplot")    # marks that a legend does not dim
+
+
+def dress(spec):
+    """What Vega-Lite can do for any chart with a colour for names, added in
+    one place. A click on an entry of the legend dims the other series, so
+    that one line among many can be followed. Points of up to six colours
+    also differ by shape, for a reader who cannot tell the hues apart. A
+    long legend is set in two columns, with every entry. And the names of
+    panels down the page are written level, not turned on their side.
+    Code: presentation, with no decision about the data in it."""
+    enc, mark = spec.get("encoding"), spec.get("mark")
+    kind = mark.get("type") if isinstance(mark, dict) else mark
+    if not isinstance(enc, dict) or kind is None:
+        return
+    row = enc.get("row")
+    if isinstance(row, dict) and "header" not in row:
+        row["header"] = {"labelAngle": 0, "labelAlign": "left"}
+    colour = enc.get("color")
+    if not isinstance(colour, dict) or colour.get("type") not in ("nominal", "ordinal") or "field" not in colour \
+            or colour.get("legend", {}) is None:
+        return
+    domain = colour.get("scale", {}).get("domain") or []
+    if len(domain) > LONG_LEGEND:
+        colour["legend"] = {**colour.get("legend", {}), "columns": 2, "symbolLimit": 0}
+    if kind in ("point", "circle") and 2 <= len(domain) <= MAX_SHAPES and colour["type"] == "nominal" and "shape" not in enc:
+        enc["shape"] = {k: v for k, v in colour.items() if k in ("field", "type", "title", "sort", "scale", "legend")}
+        enc["shape"]["scale"] = {"domain": domain}
+    # (Vega-Lite cannot bind a selection where panels have scales of their own.)
+    if kind not in DRAWN_AS_ONE and "opacity" not in enc and "params" not in spec and "resolve" not in spec:
+        spec["params"] = [{"name": "picked", "select": {"type": "point", "fields": [colour["field"]]}, "bind": "legend"}]
+        shown = mark.get("opacity", 1) if isinstance(mark, dict) else 1
+        enc["opacity"] = {"condition": {"param": "picked", "value": shown}, "value": 0.12}
+
+
+def undress(spec):
+    """Takes off what dress() added, where a spec is made into another chart."""
+    spec.pop("params", None)
+    enc = spec.get("encoding", {})
+    if "condition" in enc.get("opacity", {}):
+        del enc["opacity"]
+    enc.pop("shape", None)
+    return spec
 
 
 def range_spec(r):
@@ -935,7 +989,7 @@ def alternative_spec(r, name):
         r = {**r, "stack": name}
     if name != "dots":                           # bars, areas and colours are read from zero
         r = {**r, "zero": "zero"}
-    spec = {k: v for k, v in full_spec(r).items() if k != "$schema"}
+    spec = undress({k: v for k, v in full_spec(r).items() if k != "$schema"})    # dressed again as what it becomes
     if name in ("bars", "stacked", "grouped"):
         return spec
     enc = spec["encoding"]
@@ -1032,6 +1086,7 @@ def alternatives(r, threshold=0.5):
         if p > threshold:
             spec = alternative_spec(r, a)
             paint(spec, r["color_scale"] == "two hues")      # the same palette as the chart it stands beside
+            dress(spec)
             out.append((a, p, spec))
     return out
 
@@ -1039,7 +1094,9 @@ def alternatives(r, threshold=0.5):
 def alternatives_sheet(r):
     """One strip: the recommended chart, then each workable alternative with its score."""
     def panel(spec, label, colour):
-        spec = {k: v for k, v in spec.items() if k not in ("$schema", "config")}
+        spec = {k: v for k, v in spec.items() if k not in ("$schema", "config", "params")}   # one sheet, no clicks
+        spec = {**spec, "encoding": {k: v for k, v in spec["encoding"].items() if k != "opacity" or "condition" not in v}} \
+            if "encoding" in spec else spec
         if spec.get("mark") == "text":
             spec["mark"] = {"type": "text", "fontSize": 30}
         return {"vconcat": [spec], "title": {"text": label, "anchor": "start", "color": colour, "fontSize": 13}}
