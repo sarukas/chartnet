@@ -1328,38 +1328,45 @@ further out: every data file of the Python, R and D3 Graph Galleries and
 of From Data to Viz, all by Yan Holtz, is run through the networks, and
 the chart is set beside what those sites draw from the same file.
 Nothing is judged in advance and the files are not kept here. The test
-was run on the networks as they stood, and again after the repairs that
-the first run led to.
+was run on the networks as they stood, again after the repairs that the
+first run led to, and a third time after the charts it showed to be
+missing were added.
 
-| | First run | Now |
-| --- | --- | --- |
-| Files run, none failed | 124 | 124 |
-| Drawn by a gallery page | 84 | 84 |
-| Our recommendation is a kind of chart drawn there | 23 | 26 |
-| Their kind is one of our alternatives | 8 | 7 |
-| We could draw their kind and do not offer it | 16 | 15 |
-| Their charts need a mark we do not have (map, treemap, violin, sankey) | 32 | 36 |
-| The reader left the file as one column | 5 | 0 |
+| | First run | Second run | Now |
+| --- | --- | --- | --- |
+| Files run, none failed | 124 | 124 | 124 |
+| Drawn by a gallery page | 84 | 84 | 84 |
+| Our recommendation is a kind of chart drawn there | 23 | 26 | 28 |
+| Their kind is one of our alternatives | 8 | 7 | 13 |
+| We could draw their kind and do not offer it | 16 | 15 | 26 |
+| Their charts need a chart we do not have (violin, sankey, and until the third run map and treemap) | 32 | 36 | 17 |
+| The reader left the file as one column | 5 | 0 | 0 |
 
-Where a comparison is possible, on 48 files, the first choice matches on
-26 and the first choice or an alternative on 33. A gallery page teaches
-one kind of chart and picks a file for it, so this measures overlap, not
-correctness. Of the first 16 differences, 7 were faults of ours on a
-second look; the rest were another fair reading or the same chart under
-another name.
+Where a comparison is possible, now on 67 files where it was 48, the
+first choice matches on 28 and the first choice or an alternative on 41.
+A gallery page teaches one kind of chart and picks a file for it, so
+this measures overlap, not correctness. Of the first 16 differences, 7
+were faults of ours on a second look; the rest were another fair reading
+or the same chart under another name. The range, the density, the map
+and the treemap brought 19 files into reach. Eight of them now agree.
+Eleven differ, nine of those because the gallery fills countries or
+states with a colour, from their names, and the map here only places
+points by their coordinates.
 
 From Data to Viz is a decision tree, and the comparison with it is of
 the decisions themselves. Its questions have counterparts here, read
 from the numbers and not asked of the reader: "is it ordered" is the
 date or scale role with smoothness, "one value per group or several" is
 the rows per mark, "subgroups or nested" is the relation head. On 24
-leaves with an example file the answer is the same on 13 and theirs is
+leaves with an example file the answer is the same on 16 and theirs is
 our alternative on 4. On the first run the largest difference was that
 the tree shows the spread of several values per group where the
 networks drew a mean; the spread reading closes it for one measure in
-groups. Three differences remain: the tree switches to a density when
-points are many; it compares the variables of a wide numeric table where
-the networks compare the rows; and it names a set of charts without a
+groups. The tree also switches to a density when points are many, and
+has a branch for maps; both are now forms here, and the three leaves of
+the map branch agree. Two differences remain: it compares the variables
+of a wide numeric table where the networks compare the rows; and it
+names a set of charts without a
 first choice and without saying which column goes where, which is what
 the slots and the placements decide here.
 
@@ -1367,7 +1374,7 @@ Four of the faults that the first run turned up are repaired, in the
 networks: files cut by spaces, the mean where a spread is meant, bars
 for named rows with many numbers, and ratings taken for running numbers.
 The ones that are left are under the limits: a square matrix, a date
-with its hour in a second column, and the marks that are missing.
+with its hour in a second column, and a map of areas by name.
 
 ## The TypeScript version
 

@@ -53,7 +53,8 @@ def kinds(r):
 
 def said(r):
     place = lambda key, name: f", {name} {r[key]}" if r[key] else ""
-    what = "histogram" if r["bin"] == "binned" else {"bar": "bars", "line": "line", "point": "points", "rect": "heatmap", "text": "number"}[r["mark"]]
+    form = {"map": "map", "density": "density", "range": "ranges"}.get(r.get("form"))
+    what = form or ("histogram" if r["bin"] == "binned" else {"bar": "bars", "line": "line", "point": "points", "rect": "heatmap", "text": "number"}[r["mark"]])
     by = f" by {r['dim']}" if r["dim"] else ""
     agg = {"mean": "mean ", "count": "count ", "none": ""}[r["aggregate"]]
     of = ", ".join(r["measures"][:3]) + ("…" if len(r["measures"]) > 3 else "")
