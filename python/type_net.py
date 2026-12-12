@@ -669,6 +669,23 @@ UNIQUE.freeze()
 IDENT = Layer(["scale", "jumps", "named", "unique"])
 IDENT.unit("identifier", {"scale": 1, "jumps": 1, "named": 1, "unique": 1}, -3)
 IDENT.freeze()
+# A key: whole numbers, one of its own in every row, rising down the table,
+# beside names, and the first other number jumps along it instead of
+# following it. A row number, an id from a database and a code such as a
+# postcode are like that. A quantity that the table is sorted by is not: the
+# end of a reign follows its start. It is set aside as an identifier is,
+# also where its steps are uneven.
+KEYED = Layer(["number", "whole", "unique", "rising", "named", "jumps"])
+KEYED.ramp("whole", {"whole": 1}, 0.95, 20.0)
+KEYED.ramp("rising", {"rising": 1}, 0.97, 50.0)                      # 96% of the steps go up: no; 98%: yes
+KEYED.unit("number", {"number": 1})
+KEYED.unit("unique", {"unique": 1})
+KEYED.unit("named", {"named": 1})
+KEYED.unit("jumps", {"jumps": 1})
+KEYED.freeze()
+KEY_NUMBER = Layer(KEYED.names)
+KEY_NUMBER.unit("key", merge(r("whole"), r("rising"), {"number": 1, "unique": 1, "named": 1, "jumps": 1}), -5)
+KEY_NUMBER.freeze()
 NAMES_GAIN = 2.5        # lifts the names of the rows (2.5) above a scale (3.4) and a date (4.5)
 
 # How another text or place column lies to the dimension, from three counts:
@@ -1059,11 +1076,18 @@ def read(grid, cells, fp, placement=None):
     identifier = np.zeros(n)
     for c in range(n):
         other = next((b for b in range(n) if b != c and acts[b]["number"] > 0.5), None)
-        if other is None or acts[c]["scale"] * named < 0.5:
-            continue                                    # for speed: the gate below would be shut
-        both = weights * is_number[:, c] * is_number[:, other]
+        if other is None or acts[c]["number"] * named < 0.5:
+            continue                                    # for speed: the gates below would be shut
         u = UNIQUE(np.array([distinct[c], rows[c]]))
-        identifier[c] = IDENT(np.array([acts[c]["scale"], jumps(roughness(values[:, c], values[:, other], both)), named, u[0] - u[1]]))[0]
+        w = weights * is_number[:, c]
+        steps = w[1:] * w[:-1]
+        rising = (steps * (values[1:, c] > values[:-1, c])).sum() / max(steps.sum(), 1.0)
+        if acts[c]["scale"] < 0.5 and (u[0] - u[1]) * rising < 0.5:
+            continue                                    # for speed again: the roughness is the costly part
+        both = weights * is_number[:, c] * is_number[:, other]
+        jump = jumps(roughness(values[:, c], values[:, other], both))
+        identifier[c] = max(KEY_NUMBER(KEYED(np.array([acts[c]["number"], whole_share[c], u[0] - u[1], rising, named, jump])))[0],
+                            IDENT(np.array([acts[c]["scale"], jump, named, u[0] - u[1]]))[0])
     att, measure_w, rel = slots(acts, relate, identifier, names, placement)
     same = np.zeros(n)
     for c in range(n):
@@ -1211,6 +1235,7 @@ def read(grid, cells, fp, placement=None):
         spread_tie,                                        # how likely the other of mean and spread is
         span,                                              # two measures, the first never above the second
         position,                                          # a latitude and a longitude
+        dim[:n] @ get("geo"),                              # the dimension is a place by its name
     ])
     return dict(candidates=candidates, place=place, spread=as_spread, measured=measured, aside=rel["aside"], p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, total=total, inputs=x, rows=rows_total, rough=rough,
                 date_order=date_order, measure_slots=[first, second, third],
@@ -1473,8 +1498,8 @@ def main():
         x = rd["inputs"]
         got = dict(groups=[[c for c in range(len(head)) if g[c] > 0.5] for g in rd["groups"]],
                    total=[c for c in range(len(head)) if rd["total"][c] > 0.5],
-                   ordered=x[14] > 0.5, square=x[-14] > 0.5, wide=x[-13] >= 2, whole=x[-12] > 0.95, parts=x[-11] > 0.5,
-                   shares=x[-10] > 0.5, reciprocal=x[-9] > 0.8)
+                   ordered=x[14] > 0.5, square=x[-15] > 0.5, wide=x[-14] >= 2, whole=x[-13] > 0.95, parts=x[-12] > 0.5,
+                   shares=x[-11] > 0.5, reciprocal=x[-10] > 0.8)
         bad = {k: got[k] for k in want if got[k] != want[k]}
         wrong += bool(bad)
         print(f"{desc:36s} " + ", ".join(f"{k} = {got[k]}" for k in want) + (f"  <-- MISMATCH, judged {want}" if bad else ""))
@@ -1532,11 +1557,11 @@ def main():
         p_orientation, readings = forward(grid)
         reading = readings[int(p_orientation.argmax())]
         x = reading["inputs"]
-        got = dict(axis=x[-8] >= 0.2, colour=x[-5] >= 0.2, strong=x[-8] >= 0.4, third=x[-7] >= 0.2,
-                   spread=reading["spread"], other=x[-3] >= 0.2)
+        got = dict(axis=x[-9] >= 0.2, colour=x[-6] >= 0.2, strong=x[-9] >= 0.4, third=x[-8] >= 0.2,
+                   spread=reading["spread"], other=x[-4] >= 0.2)
         bad = {k: got[k] for k in want if got[k] != want[k]}
         wrong += bool(bad)
-        print(f"{desc:60s} axis {x[-8]:.2f} {x[-7]:.2f} {x[-6]:.2f}, colour {x[-5]:.2f} {x[-4]:.2f}, {'spread' if got['spread'] else 'mean'}, the other {x[-3]:.2f}" + (f"  <-- MISMATCH, judged {want}" if bad else ""))
+        print(f"{desc:60s} axis {x[-9]:.2f} {x[-8]:.2f} {x[-7]:.2f}, colour {x[-6]:.2f} {x[-5]:.2f}, {'spread' if got['spread'] else 'mean'}, the other {x[-4]:.2f}" + (f"  <-- MISMATCH, judged {want}" if bad else ""))
     print(f"ties: {len(ties) - wrong}/{len(ties)} agree")
 
 

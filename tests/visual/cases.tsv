@@ -15,7 +15,7 @@ invoices_by_month_region	tall	header	date,dimension,measure	line/x/temporal/mean
 revenue_by_region_product	tall	header	dimension,dimension,measure	bar/y/nominal/none/series/none/none/-measure	axis,dots,heatmap,grid,table	pass	a snapshot with a second dimension: bars split by product
 orders_log	tall	header	date,dimension,measure	line/x/temporal/mean/none/none/none/-	dots,table	pass	the text column is an identifier with one value per row, not a series
 monthly_with_quarter_label	tall	header	date,dimension,measure	line/x/temporal/none/none/none/none/-	dots,columns,table	pass	a label column on unique dates: colouring by it would cut the line into pieces
-revenue_by_month_12_countries	tall	header	date,geo,measure	line/x/temporal/none/none/row/none/-	axis,dots,columns,table	pass	12 series are too many colours, so each country gets its own panel down the page
+revenue_by_month_12_countries	tall	header	date,geo,measure	line/x/temporal/none/none/row/none/-	dots,axis,columns,table	pass	12 series are too many colours, so each country gets its own panel down the page
 single_number_bare	tall	no header	measure	text/none	none	pass	one cell: it is data, not a header, and there is nothing to split it by
 single_number_header	tall	header	measure	text/none	none	pass	a name over one number
 label_and_number	tall	header	dimension,measure	text/none	none	pass	a dimension with a single value does not make a bar chart
@@ -26,9 +26,9 @@ years_in_header	wide	header	date,measure,measure,measure,measure,measure	bar/y/o
 headerless_monthly	tall	no header	date,measure	line/x/temporal/none/none/none/none/-	dots,columns,table	pass	no header: the first row is a date over dates and a number over numbers
 measure_first	tall	header	measure,date	line/x/temporal/none/none/none/none/-	dots,columns,table	pass	the dimension is the second column: roles must come from the values, not the position
 response_then_dose	tall	header	measure,dimension	line/x/quantitative/none/none/none/none/-	dots,table,columns	pass	two numeric columns, the dimension second and shuffled: only the even spacing of the doses tells them apart
-population_by_country	tall	header	geo,measure	bar/y/nominal/none/none/none/none/-measure	dots,treemap,table	pass	country names: the geo role, drawn as a dimension
+population_by_country	tall	header	geo,measure	bar/y/nominal/none/none/none/none/-measure	dots,treemap,areas,table	pass	country names: the geo role, drawn as a dimension
 monthly_with_missing	tall	header	date,measure	line/x/temporal/none/none/none/none/-	dots,columns,table	pass	one n/a among the numbers must not turn the measure into text
-countries_in_regions	tall	header	dimension,geo,measure	bar/y/nominal/none/none/nested row/none/-measure	colour,dots,axis,treemap,table	pass	two nested levels: each country has one region, so regions are rows with their own axis, largest first
+countries_in_regions	tall	header	dimension,geo,measure	bar/y/nominal/none/none/nested row/none/-measure	colour,dots,axis,treemap,areas,table	pass	two nested levels: each country has one region, so regions are rows with their own axis, largest first
 month_region_product	tall	header	date,dimension,dimension,measure	line/x/temporal/none/series/row/none/-	colour,dots,columns,area,heatmap,grid,table,axis2,axis	pass	a time series crossed with two dimensions: one colours the lines, the other stacks panels down the page
 cities_in_countries_in_regions	tall	header	dimension,geo,dimension,measure	bar/y/nominal/none/series/nested row/none/-measure	dots,colour,axis,table,axis2	pass	three nested levels: cities as bars, countries as rows, the region as colour
 year_channel_region_product	tall	header	date,dimension,dimension,dimension,measure	bar/y/ordinal/none/series/row/column/none	axis2,axis3,axis,colour,dots,colour2,heatmap,grid,table	pass	four crossed levels: two years as bars, colour, rows and columns all in use
@@ -82,3 +82,7 @@ laptops	tall	header	dimension,measure,measure,measure,measure,measure,measure,me
 project_spans	tall	header	dimension,measure,measure,dimension	bar/y/nominal/none/measures/nested row/none/-measure/grouped/range	*	pass	12 projects with the year each began and ended. The start is never above the end: a bar from one to the other, in the order of the starts, coloured by programme
 house_prices	tall	header	measure,measure	point/x/quantitative/none/none/none/none/-/density	*	pass	1,500 houses, price against living area. So many points hide each other: the plane in bins, coloured by the number of houses in each
 baltic_cities	tall	header	dimension,measure,measure,measure	point/detail/nominal/none/none/none/none/size/map	*	pass	18 cities with latitude, longitude and population: a point per city on a map cut to the cities, the population as its size
+broadband_by_country	tall	header	geo,measure	bar/y/nominal/none/none/none/none/-measure/areas	*	pass	46 countries with one value each: too long a list for bars, so the countries on a map cut to them, coloured by the value; the bars are one click away
+population_us_states	tall	header	geo,measure	bar/y/nominal/none/none/none/none/-measure/areas	*	pass	the 50 US states: the names are found among the states and not among the countries (Georgia is both), so the map is the United States
+staff_list	tall	header	dimension,dimension,dimension,dimension	bar/y/nominal/count/series/nested row/none/-measure/table	*	pass	14 people with role, office and team, and no number: nothing to draw and nothing worth counting, so the table itself
+county_codes	tall	header	dimension,dimension,measure	bar/y/nominal/none/none/none/none/-measure	*	pass	34 counties with a code that rises down the table and a rate: the code is a key, not a measure, so bars of the rate and no scatter of code against rate

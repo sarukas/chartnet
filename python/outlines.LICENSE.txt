@@ -1,5 +1,7 @@
-world-110m.json holds the country outlines of world-atlas (countries-110m), with the names and ids taken out.
-They derive from Natural Earth, which is in the public domain. world-atlas is under this licence:
+outlines.json holds the country outlines of world-atlas (countries-110m) and the
+state outlines of us-atlas (states-10m), with the names taken out; tools/outlines.py
+makes it. The outlines derive from Natural Earth and from the US Census Bureau,
+which are in the public domain. world-atlas and us-atlas are under this licence:
 
 Copyright 2013-2019 Michael Bostock
 

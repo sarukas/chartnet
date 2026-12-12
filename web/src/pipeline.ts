@@ -7,9 +7,17 @@ import type { InputInfo } from "./net/inputNet";
 import { argmax } from "./net/layers";
 import * as typeNet from "./net/typeNet";
 import type { Grid } from "./net/typeNet";
-import WORLD from "./net/world.json";
+import OUTLINES_JSON from "./net/outlines.json";
 import WEIGHTS_JSON from "./net/weights.json";
 const WEIGHTS = WEIGHTS_JSON as unknown as { limits: Record<string, number> };
+/** The outlines of the countries and of the US states, the box around each, and the id that each name stands for. */
+interface Atlas {
+  outlines: Spec;
+  feature: string;
+  boxes: Record<string, number[]>;
+  names: Record<string, string | number>;
+}
+const OUTLINES = OUTLINES_JSON as unknown as Record<"world" | "us", Atlas>;
 
 export type { Grid, InputInfo };
 export { cleanRecords, cleanText } from "./net/inputNet";
@@ -359,7 +367,8 @@ const saidOf = (r: Recommendation) => (r.aggregate === "mean" ? `${r.aggregate} 
 /** The spec that renders, with a hover: every mark says its values. */
 export function fullSpec(r: Recommendation): Spec {
   const spec = writtenSpec(r);
-  spec.config = { ...spec.config, mark: { tooltip: true } };
+  // Labels on an axis of names or of dates as steps are left out where they would run into each other.
+  spec.config = { ...spec.config, mark: { tooltip: true }, axisDiscrete: { labelOverlap: "greedy" } };
   return spec;
 }
 
@@ -368,7 +377,9 @@ function writtenSpec(r: Recommendation): Spec {
   const names = r.titles;
   const first = r.measures[0];
   const sm = r.scatterMeasures;
+  if (r.form === "table") return { ...SCHEMA, ...tableSpec(r) };
   if (r.form === "map") return { ...SCHEMA, ...mapSpec(r) };
+  if (r.form === "areas") return { ...SCHEMA, ...areasSpec(r) };
   if (r.form === "range") return { ...SCHEMA, ...rangeSpec(r) };
   if (r.form === "density") return { ...SCHEMA, ...densitySpec(r) };
   if (r.mark === "rect") {
@@ -618,6 +629,89 @@ const radians = (d: number): number => (d * Math.PI) / 180;
 const mercator = (lat: number): number => Math.log(Math.tan(Math.PI / 4 + radians(Math.max(Math.min(lat, MAX_LATITUDE), -MAX_LATITUDE)) / 2));
 const round = (v: number, digits: number): number => Math.round(v * 10 ** digits) / 10 ** digits;
 
+const LAND = { type: "geoshape", fill: "#eceff1", stroke: "white", strokeWidth: 0.5, tooltip: null };
+
+/** A Mercator projection cut to a box in degrees, with a tenth of its extent
+ *  as a margin on each side. Returns the projection and the height. */
+function cutTo(west: number, east: number, southDeg: number, northDeg: number): [Spec, number] {
+  const south = mercator(southDeg);
+  const north = mercator(northDeg);
+  const dLon = Math.max(radians(east - west), radians(1)) * 1.2;
+  const dLat = Math.max(north - south, radians(1)) * 1.2;
+  const height = Math.min(Math.max((MAP_WIDTH * dLat) / dLon, MAP_MIN_HEIGHT), MAP_MAX_HEIGHT);
+  const scale = Math.min(MAP_WIDTH / dLon, height / dLat);
+  const middle = ((2 * Math.atan(Math.exp((south + north) / 2)) - Math.PI / 2) * 180) / Math.PI;
+  const h = Math.round(height);
+  return [
+    {
+      type: "mercator",
+      scale: round(scale, 1),
+      center: [round((west + east) / 2, 3), round(middle, 3)],
+      translate: [MAP_WIDTH / 2, h / 2],
+      clipExtent: [
+        [0, 0],
+        [MAP_WIDTH, h],
+      ],
+    },
+    h,
+  ];
+}
+
+/** A name as the outlines know it: its letters, in lower case. */
+const fold = (text: string): string => [...text.toLowerCase()].filter((ch) => /\p{L}/u.test(ch)).join("");
+
+/** The places by name as areas on a map, each coloured by its value. The
+ *  names are looked up among the countries and among the US states, and the
+ *  map is the one that knows more of them. A place that the outlines do not
+ *  hold is not drawn, and the map says how many are. */
+function areasSpec(r: Recommendation): Spec {
+  const names = r.titles;
+  const di = r.di!;
+  const m = r.measures[0];
+  const rows = r.grid
+    .map((row): [string, number | null] => [row[di], parseNumber(row[m])])
+    .filter((x): x is [string, number] => x[0] !== "" && x[1] !== null);
+  const found = (which: "world" | "us") => rows.filter(([name]) => fold(name) in OUTLINES[which].names).length;
+  const which = found("us") > found("world") ? "us" : "world";
+  const atlas = OUTLINES[which];
+  const values = rows.filter(([name]) => fold(name) in atlas.names).map(([name, v]) => ({ id: atlas.names[fold(name)], dim: name, value: v }));
+  let projection: Spec = { type: "albersUsa" };
+  let height = 260;
+  if (which === "world") {
+    const box = values.length ? values.map((v) => atlas.boxes[String(v.id)]) : [[-180, -60, 180, 80]];
+    const south = Math.max(Math.min(...box.map((b) => b[1])), -60);
+    const north = Math.min(Math.max(...box.map((b) => b[3])), MAX_LATITUDE);
+    [projection, height] = cutTo(Math.min(...box.map((b) => b[0])), Math.max(...box.map((b) => b[2])), south, north);
+  }
+  const colour: Spec = { field: "value", type: "quantitative", title: names[m] };
+  if (r.measureScale === "diverging") colour.scale = { scheme: "redblue", domainMid: 0 };
+  else if (r.measureScale === "log" && values.every((v) => v.value > 0)) colour.scale = { type: "log" };
+  const spec: Spec = {
+    width: MAP_WIDTH,
+    height,
+    projection,
+    data: { values: atlas.outlines, format: { type: "topojson", feature: atlas.feature } },
+    layer: [
+      { mark: LAND },
+      {
+        transform: [{ lookup: "id", from: { data: { values }, key: "id", fields: ["dim", "value"] } }, { filter: "isValid(datum.value)" }],
+        mark: { type: "geoshape", stroke: "white", strokeWidth: 0.5 },
+        encoding: {
+          color: colour,
+          tooltip: [
+            { field: "dim", title: names[di] },
+            { field: "value", title: names[m] },
+          ],
+        },
+      },
+    ],
+    config: { view: { stroke: null } },
+  };
+  if (values.length < rows.length)
+    spec.title = { text: `${values.length} of ${rows.length} places are on this map`, orient: "bottom", fontSize: 10, fontWeight: "normal", color: "gray" };
+  return spec;
+}
+
 /** A point for each row at its longitude and latitude, over the outlines of
  *  the countries, cut to the points. A measure that is no coordinate is the
  *  size, and a grouping column the colour. */
@@ -638,26 +732,7 @@ function mapSpec(r: Recommendation): Spec {
   }
   const lats = values.length ? values.map((v) => v.lat as number) : [0];
   const lons = values.length ? values.map((v) => v.lon as number) : [0];
-  const west = lons.reduce((a, b) => Math.min(a, b));
-  const east = lons.reduce((a, b) => Math.max(a, b));
-  const south = mercator(lats.reduce((a, b) => Math.min(a, b)));
-  const north = mercator(lats.reduce((a, b) => Math.max(a, b)));
-  const dLon = Math.max(radians(east - west), radians(1)) * 1.2;
-  const dLat = Math.max(north - south, radians(1)) * 1.2;
-  const height = Math.min(Math.max((MAP_WIDTH * dLat) / dLon, MAP_MIN_HEIGHT), MAP_MAX_HEIGHT);
-  const scale = Math.min(MAP_WIDTH / dLon, height / dLat);
-  const middle = ((2 * Math.atan(Math.exp((south + north) / 2)) - Math.PI / 2) * 180) / Math.PI;
-  const h = Math.round(height);
-  const projection = {
-    type: "mercator",
-    scale: round(scale, 1),
-    center: [round((west + east) / 2, 3), round(middle, 3)],
-    translate: [MAP_WIDTH / 2, h / 2],
-    clipExtent: [
-      [0, 0],
-      [MAP_WIDTH, h],
-    ],
-  };
+  const [projection, h] = cutTo(Math.min(...lons), Math.max(...lons), Math.min(...lats), Math.max(...lats));
   const enc: Spec = { longitude: { field: "lon", type: "quantitative" }, latitude: { field: "lat", type: "quantitative" } };
   const tooltip: Spec[] = [
     { field: "lat", title: names[lat] },
@@ -680,8 +755,8 @@ function mapSpec(r: Recommendation): Spec {
     projection,
     layer: [
       {
-        data: { values: WORLD, format: { type: "topojson", feature: "countries" } },
-        mark: { type: "geoshape", fill: "#eceff1", stroke: "white", strokeWidth: 0.5, tooltip: null },
+        data: { values: OUTLINES.world.outlines, format: { type: "topojson", feature: OUTLINES.world.feature } },
+        mark: LAND,
       },
       { data: { values }, mark: { type: "circle", opacity: 0.6, ...(small ? { size: 12 } : {}) }, encoding: enc },
     ],
@@ -843,6 +918,7 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
     return spec;
   }
   if (name === "treemap") return treemapSpec(r);
+  if (name === "areas") return areasSpec(r);
   if (r.form !== "plain") r = { ...r, form: "plain" }; // every other alternative is drawn from the bars or points under the form
   if (name === "plain") {
     const { $schema: _, ...spec } = fullSpec(r);

@@ -287,7 +287,9 @@ def fragment(r):
 def full_spec(r):
     """The spec that renders, with a hover: every mark says its values."""
     spec = written_spec(r)
-    spec["config"] = {**spec.get("config", {}), "mark": {"tooltip": True}}
+    # Labels on an axis of names or of dates as steps are left out where they
+    # would run into each other: every mark is drawn, not every label.
+    spec["config"] = {**spec.get("config", {}), "mark": {"tooltip": True}, "axisDiscrete": {"labelOverlap": "greedy"}}
     return spec
 
 
@@ -302,8 +304,12 @@ def written_spec(r):
         raise SystemExit("the network found no measure column, so there is nothing to draw")
     names, di = r["titles"], r["di"]
     schema = {"$schema": "https://vega.github.io/schema/vega-lite/v5.json"}
+    if r["form"] == "table":
+        return {**schema, **table_spec(r)}
     if r["form"] == "map":
         return {**schema, **map_spec(r)}
+    if r["form"] == "areas":
+        return {**schema, **areas_spec(r)}
     if r["form"] == "range":
         return {**schema, **range_spec(r)}
     if r["form"] == "density":
@@ -522,12 +528,35 @@ def density_spec(r):
             "config": {"view": {"stroke": None}}}
 
 
-WORLD = None
+OUTLINES = None
 MAP_WIDTH, MAP_MIN_HEIGHT, MAP_MAX_HEIGHT, MAX_LATITUDE = 420, 180, 340, 80.0
+LAND = {"type": "geoshape", "fill": "#eceff1", "stroke": "white", "strokeWidth": 0.5, "tooltip": None}
+
+
+def outlines(which):
+    """The outlines of the countries ("world") or of the US states ("us"),
+    with the box around each and the id that each name stands for."""
+    global OUTLINES
+    if OUTLINES is None:
+        OUTLINES = json.loads((pathlib.Path(__file__).parent / "outlines.json").read_text())
+    return OUTLINES[which]
 
 
 def mercator(lat):
     return math.log(math.tan(math.pi / 4 + math.radians(max(min(lat, MAX_LATITUDE), -MAX_LATITUDE)) / 2))
+
+
+def cut_to(west, east, south, north):
+    """A Mercator projection cut to a box in degrees, with a tenth of its
+    extent as a margin on each side. Returns the projection and the height."""
+    south, north = mercator(south), mercator(north)
+    d_lon = max(math.radians(east - west), math.radians(1.0)) * 1.2
+    d_lat = max(north - south, math.radians(1.0)) * 1.2
+    height = min(max(MAP_WIDTH * d_lat / d_lon, MAP_MIN_HEIGHT), MAP_MAX_HEIGHT)
+    scale = min(MAP_WIDTH / d_lon, height / d_lat)
+    middle = math.degrees(2 * math.atan(math.exp((south + north) / 2)) - math.pi / 2)
+    return {"type": "mercator", "scale": round(scale, 1), "center": [round((west + east) / 2, 3), round(middle, 3)],
+            "translate": [MAP_WIDTH / 2, round(height) / 2], "clipExtent": [[0, 0], [MAP_WIDTH, round(height)]]}, round(height)
 
 
 def map_spec(r):
@@ -535,9 +564,7 @@ def map_spec(r):
     of the countries. The map is cut to the points, with a tenth of their
     extent as a margin. A measure that is no coordinate is the size, and a
     grouping column the colour."""
-    global WORLD
-    if WORLD is None:
-        WORLD = json.loads((pathlib.Path(__file__).parent / "world-110m.json").read_text())
+    world = outlines("world")
     names, (lat, lon) = r["titles"], r["place"]
     group = parent_of(r)
     if group is not None and len(set(row[group] for row in r["grid"])) > chart_net.MAX_COLOURS:
@@ -553,15 +580,7 @@ def map_spec(r):
         if all(x is not None and x != "" for x in v.values()):
             values.append(v)
     lats, lons = [v["lat"] for v in values] or [0.0], [v["lon"] for v in values] or [0.0]
-    west, east = min(lons), max(lons)
-    south, north = mercator(min(lats)), mercator(max(lats))
-    d_lon = max(math.radians(east - west), math.radians(1.0)) * 1.2
-    d_lat = max(north - south, math.radians(1.0)) * 1.2
-    height = min(max(MAP_WIDTH * d_lat / d_lon, MAP_MIN_HEIGHT), MAP_MAX_HEIGHT)
-    scale = min(MAP_WIDTH / d_lon, height / d_lat)
-    middle = math.degrees(2 * math.atan(math.exp((south + north) / 2)) - math.pi / 2)
-    projection = {"type": "mercator", "scale": round(scale, 1), "center": [round((west + east) / 2, 3), round(middle, 3)],
-                  "translate": [MAP_WIDTH / 2, round(height) / 2], "clipExtent": [[0, 0], [MAP_WIDTH, round(height)]]}
+    projection, height = cut_to(min(lons), max(lons), min(lats), max(lats))
     enc = {"longitude": {"field": "lon", "type": "quantitative"}, "latitude": {"field": "lat", "type": "quantitative"}}
     tooltip = [{"field": "lat", "title": names[lat]}, {"field": "lon", "title": names[lon]}]
     if size is not None:
@@ -574,12 +593,56 @@ def map_spec(r):
         tooltip.insert(0, {"field": "label", "title": names[label]})
     enc["tooltip"] = tooltip
     small = len(values) > 300 and size is None
-    return {"width": MAP_WIDTH, "height": round(height), "projection": projection,
-            "layer": [{"data": {"values": WORLD, "format": {"type": "topojson", "feature": "countries"}},
-                       "mark": {"type": "geoshape", "fill": "#eceff1", "stroke": "white", "strokeWidth": 0.5, "tooltip": None}},
+    return {"width": MAP_WIDTH, "height": height, "projection": projection,
+            "layer": [{"data": {"values": world["outlines"], "format": {"type": "topojson", "feature": world["feature"]}}, "mark": LAND},
                       {"data": {"values": values},
                        "mark": {"type": "circle", "opacity": 0.6, **({"size": 12} if small else {})}, "encoding": enc}],
             "config": {"view": {"stroke": None}}}
+
+
+def fold(text):
+    """A name as the outlines know it: its letters, in lower case."""
+    return "".join(ch for ch in text.lower() if ch.isalpha())
+
+
+def areas_spec(r):
+    """The places by name as areas on a map, each coloured by its value.
+    The names are looked up among the countries and among the US states, and
+    the map is the one that knows more of them: the world cut to the
+    countries of the table, or the United States. A place that the outlines
+    do not hold (a small island state) is not drawn, and the map says how
+    many are."""
+    names, di, m = r["titles"], r["di"], r["measures"][0]
+    rows = [(row[di], parse_number(row[m])) for row in r["grid"]]
+    rows = [(name, v) for name, v in rows if name != "" and v is not None]
+    found = {which: sum(fold(name) in outlines(which)["names"] for name, _ in rows) for which in ("world", "us")}
+    which = "us" if found["us"] > found["world"] else "world"
+    atlas = outlines(which)
+    values = [{"id": atlas["names"][fold(name)], "dim": name, "value": v} for name, v in rows if fold(name) in atlas["names"]]
+    if which == "us":
+        projection, height = {"type": "albersUsa"}, 260
+    else:
+        box = [atlas["boxes"][str(v["id"])] for v in values] or [[-180, -60, 180, 80]]
+        west, east = min(b[0] for b in box), max(b[2] for b in box)
+        projection, height = cut_to(west, east, max(min(b[1] for b in box), -60.0), min(max(b[3] for b in box), MAX_LATITUDE))
+    colour = {"field": "value", "type": "quantitative", "title": names[m]}
+    if r["measure_scale"] == "diverging":                    # two hues that meet at zero
+        colour["scale"] = {"scheme": "redblue", "domainMid": 0}
+    elif r["measure_scale"] == "log" and all(v["value"] > 0 for v in values):
+        colour["scale"] = {"type": "log"}
+    spec = {"width": MAP_WIDTH, "height": height, "projection": projection,
+            "data": {"values": atlas["outlines"], "format": {"type": "topojson", "feature": atlas["feature"]}},
+            "layer": [{"mark": LAND},
+                      {"transform": [{"lookup": "id", "from": {"data": {"values": values}, "key": "id", "fields": ["dim", "value"]}},
+                                     {"filter": "isValid(datum.value)"}],
+                       "mark": {"type": "geoshape", "stroke": "white", "strokeWidth": 0.5},
+                       "encoding": {"color": colour,
+                                    "tooltip": [{"field": "dim", "title": names[di]}, {"field": "value", "title": names[m]}]}}],
+            "config": {"view": {"stroke": None}}}
+    if len(values) < len(rows):
+        spec["title"] = {"text": f"{len(values)} of {len(rows)} places are on this map", "orient": "bottom",
+                         "fontSize": 10, "fontWeight": "normal", "color": "gray"}
+    return spec
 
 
 TREEMAP_WIDTH, TREEMAP_HEIGHT = 420, 260
@@ -706,6 +769,8 @@ def alternative_spec(r, name):
         return {k: v for k, v in full_spec(placed(r, name)).items() if k != "$schema"}
     if name == "treemap":
         return treemap_spec(r)
+    if name == "areas":
+        return areas_spec(r)
     if r["form"] != "plain":                     # every other alternative is drawn from the bars or points under the form
         r = {**r, "form": "plain"}
     if name == "plain":
