@@ -1736,7 +1736,7 @@ recommendation. While the networks run, the layer code notes for every
 unit in how many of the layer's runs it was above zero and the highest
 value it reached: a layer of the chart network runs once, a layer of the
 cell encoder once for each different cell. The view lists the three
-networks layer by layer with a square for each unit, 635 in all, filled
+networks layer by layer with a square for each unit, 636 in all, filled
 where the unit was active and darker the more often or the more
 strongly; for the chart network it also lists the 38 inputs with their
 values and the token of each head with its probability. Pointing at a
