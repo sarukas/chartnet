@@ -45,7 +45,8 @@ def kinds(r):
     names = {"dots": {"lollipop"}, "columns": {"barplot"}, "pie": {"pie"}, "area": {"stackedarea" if colour else "area", "area"},
              "heatmap": {"heatmap"}, "scatter": {"scatter"}, "bubble": {"bubble"}, "grid": {"heatmap"}, "bars": {"barplot"},
              "stacked": {"stackedbar"}, "table": {"table"}, "treemap": {"treemap"}, "areas": {"map"},
-             "strip": {"beeswarm"}, "boxplot": {"boxplot"}, "parallel": {"parallel"}}
+             "strip": {"beeswarm"}, "boxplot": {"boxplot"}, "parallel": {"parallel"},
+             "line": {"line"}, "grouped": {"groupedbar"}}
     other = set().union(*(names.get(a, set()) for a in r["alternatives"]))
     if "plain" in r["alternatives"]:             # the bars or points under a form
         other |= {"scatter"} if mark == "point" else {"barplot"}

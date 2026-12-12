@@ -4,7 +4,7 @@
 | Numeric: two, not ordered, many points | scatter, density2d, density, violin | `2_TwoNum.csv` | density of SalePrice by GrLivArea | plain | same |
 | Numeric: two, ordered | line, area, connectedscatter | `3_TwoNumOrdered_comma.csv` | line of value by date | dots, area | same |
 | Numeric: two, ordered (cut by spaces) | line, area, connectedscatter | `3_TwoNumOrdered.csv` | line of value by date | dots, area | same |
-| Numeric: three, not ordered | bubble, boxplot, violin, 3d | `4_ThreeNum.csv` | points of lifeExp, pop, gdpPercap by country, panels continent | parallel | same |
+| Numeric: three, not ordered | bubble, boxplot, violin, 3d | `4_ThreeNum.csv` | points of lifeExp, pop, gdpPercap by country, panels continent | areas, parallel | same |
 | Numeric: several, ordered | line, area, stackedarea, streamgraph | `5_OneCatSevNumOrdered_wide.csv` | line of Amanda, Ashley, Betty… by year | dots, area, heatmap, grid | same |
 | Numeric: several, not ordered | heatmap, correlogram, dendrogram, boxplot, violin, ridgeline, pca | `6_SeveralNum.csv` | points of mpg, cyl, disp… by column 1 | parallel | differs |
 | Categoric: independent lists | venn | `14_SeveralIndepLists.csv` | bars of count number of rows by song | dots, artist on the axis, word on the axis | no such chart here |
@@ -14,7 +14,7 @@
 | One categoric, several numeric: one is ordered | line, area, stackedarea, streamgraph, connectedscatter | `5_OneCatSevNumOrdered.csv` | line of n, prop by year, colour name | dots, area, scatter | same |
 | One categoric, several numeric: one value per group | groupedbar, stackedbar, lollipop, heatmap, scatter, parallel, spider, sankey | `weather.csv` | bars of JAN, FEB, MAR… by Country | dots, parallel | theirs is our alternative |
 | Several categoric, one numeric: subgroups, one value each | groupedbar, stackedbar, lollipop, heatmap, scatter, parallel, spider, sankey | `9_OneNumSevCatSubgroupOneObs.csv` | line of Value by TIME, panels Country | Country on the axis, dots, columns, area, heatmap | theirs is our alternative |
-| Several categoric, one numeric: subgroups, several values each | boxplot, violin | `10_OneNumSevCatSubgroupsSevObs.csv` | bars of mean total_bill, tip by size, colour sex, panels day, and smoker | smoker as the colour, day as the colour, dots, sex on the axis, smoker on the axis, time on the axis, scatter | differs |
+| Several categoric, one numeric: subgroups, several values each | boxplot, violin | `10_OneNumSevCatSubgroupsSevObs.csv` | bars of mean total_bill, tip by size, colour sex, panels day, and smoker | smoker as the colour, day as the colour, dots, line, sex on the axis, smoker on the axis, time on the axis, scatter | differs |
 | Several categoric, one numeric: nested, one value each | barplot, treemap, sunburst, circularpacking, dendrogram | `11_SevCatOneNumNestedOneObsPerGroup.csv` | bars of mean value by subregion, panels region | region as the colour, key on the axis, region on the axis, dots, strip, boxplot | same |
 | Adjacency: one row for each pair | heatmap, network, chord, arc, sankey | `13_AdjacencyDirectedWeighted_long.csv` | bars of value by from, colour to | to on the axis, dots, stacked, heatmap, grid | theirs is our alternative |
 | Adjacency: square matrix | heatmap, network, chord, arc, sankey | `13_AdjacencyUndirecterWeighted.csv` | bars of Berlin, Buenos Aires, Cairo… by Cities | dots, parallel | differs |

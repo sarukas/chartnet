@@ -332,18 +332,16 @@ def count_distinct(fp, weights):
     kind = kind.reshape(-1)
     sq = (kinds * kinds).sum(axis=1)
     match = np.maximum(1 - (sq[:, None] + sq[None, :] - 2 * kinds @ kinds.T), 0)
-    order = np.argsort(kind, kind="stable")               # the cells of one fingerprint side by side, in file order
-    members = np.split(order, np.flatnonzero(np.diff(kind[order])) + 1)
-    before = [np.cumsum(weights[m]) for m in members]     # the weight of a fingerprint's cells up to each of them
-    seen_before = np.zeros(len(fp))
-    own = np.diagonal(match).copy()
-    if match.sum() - own.sum() < 1e-9:                    # nearly always: a fingerprint matches only itself
-        pairs = [(a, a) for a in range(len(kinds))]
-    else:
-        pairs = zip(*np.nonzero(match))
-    for a, b in pairs:
-        earlier = np.searchsorted(members[b], members[a])                 # how many cells of b stand before each cell of a
-        seen_before[members[a]] += match[a, b] * np.where(earlier > 0, before[b][earlier - 1], 0.0)
+    own = np.diagonal(match)
+    if match.sum() - own.sum() > 1e-9:                    # two different texts match in part: every pair of cells counts
+        seen_before = np.tril(match[kind][:, kind], -1) @ weights
+    else:                                                 # nearly always: a fingerprint matches only itself
+        order = np.argsort(kind, kind="stable")           # the cells of one fingerprint side by side, in file order
+        earlier = np.cumsum(weights[order]) - weights[order]
+        first = np.concatenate([[0], np.flatnonzero(np.diff(kind[order])) + 1])     # where each fingerprint starts
+        earlier -= np.repeat(earlier[first], np.diff(np.concatenate([first, [len(order)]])))
+        seen_before = np.zeros(len(fp))
+        seen_before[order] = own[kind[order]] * earlier
     return float(weights @ np.maximum(1 - seen_before, 0))
 
 

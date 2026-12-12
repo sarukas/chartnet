@@ -43,19 +43,21 @@ plot) and gives each file a verdict. The mapping is by keyword, so each
 ## The galleries
 
 124 files, none failed, all read. 84 of them are read by at least one
-gallery page. The test was run four times: on the networks as they
+gallery page. The test was run five times: on the networks as they
 stood, after the repairs it led to, after the first charts it showed to
 be missing were added (a range, a density, a map of points, a treemap),
-and after the second set (a map of areas by name, a table, every row as
-a point, a box per group, parallel lines, an area under one line).
+after the second set (a map of areas by name, a table, every row as
+a point, a box per group, parallel lines, an area under one line), and
+after a pass over the networks and the code around them that was not
+aimed at these files (see "What the fifth run changed").
 
-| Verdict | First run | Second run | Third run | Now | Meaning |
-| --- | --- | --- | --- | --- | --- |
-| same | 23 | 26 | 28 | 29 | our recommendation is a kind of chart that a gallery draws from the file |
-| theirs is our alternative | 8 | 7 | 13 | 13 | the gallery's kind is among the alternatives we offer |
-| differs | 16 | 15 | 26 | 26 | we can draw their kind, and neither recommend nor offer it |
-| no such chart here | 32 | 36 | 17 | 16 | every chart drawn there is of a kind the networks have no token for |
-| file not read | 5 | 0 | 0 | 0 | the reader left the file as one column |
+| Verdict | First run | Second run | Third run | Fourth run | Now | Meaning |
+| --- | --- | --- | --- | --- | --- | --- |
+| same | 23 | 26 | 28 | 29 | 29 | our recommendation is a kind of chart that a gallery draws from the file |
+| theirs is our alternative | 8 | 7 | 13 | 13 | 13 | the gallery's kind is among the alternatives we offer |
+| differs | 16 | 15 | 26 | 26 | 26 | we can draw their kind, and neither recommend nor offer it |
+| no such chart here | 32 | 36 | 17 | 16 | 16 | every chart drawn there is of a kind the networks have no token for |
+| file not read | 5 | 0 | 0 | 0 | 0 | the reader left the file as one column |
 
 Where a comparison is possible, now 68 files where it was 48, the
 recommendation matches on 29 and the gallery's chart is the
@@ -64,7 +66,9 @@ came into reach did not all turn into agreement: in the third run 19
 left "no such chart here", 7 of them for "same" or "alternative" and 12
 for "differs", for the reasons under "What the new charts changed". The
 fourth run changed the chart on 44 of the 124 files and the verdict on
-two, for the reasons under "What the fourth run changed". That is a lower bound on agreement of a loose kind: a gallery page
+two, for the reasons under "What the fourth run changed". The fifth
+run changed the chart or its alternatives on 25 files and the verdict on
+two, one each way, so the totals stand. That is a lower bound on agreement of a loose kind: a gallery page
 shows how to draw one kind of chart and picks a file for it, and often
 uses two columns of a file that has ten. It was not asked what suits the
 table.
@@ -86,8 +90,8 @@ Not repaired:
 
 | File | Theirs | Ours | What goes wrong |
 | --- | --- | --- | --- |
-| `trentino_temperature.csv` | heatmap of day by hour, boxplot | a line over the date in 24 panels, one per hour | date and hour are two parts of one moment, and are read as a date and a dimension |
-| `data_connectedscatter.csv` | lines | bars by `time` | `time` runs 1 to 10; ten evenly spaced values are read as labels, not as an order |
+| `trentino_temperature.csv` | heatmap of day by hour, boxplot | a line over the date for each hour: 24 panels until the fifth run, since then one chart with 24 lines in two hues | date and hour are two parts of one moment, and are read as a date and a dimension |
+| `data_connectedscatter.csv` | lines | bars by `time`; since the fifth run the line is offered beside them | `time` runs 1 to 10; ten evenly spaced values are read as labels, not as an order, so the bars stay the first choice |
 | `japan-population.csv` | area | line | a single series over time offers dots as the alternative and not the area |
 | `13_AdjacencyUndirecterWeighted.csv` | (the tree: heatmap) | bars of 28 measures | a square matrix of distances between 28 cities; nothing reads that the column titles repeat the row names |
 
@@ -168,6 +172,28 @@ have several numbers for each place and stay points or bars;
 `unemployment-x` and `data_on_french_states` are counties and communes,
 for which there are no outlines here.
 
+### What the fifth run changed
+
+The fifth run followed a pass that was not about these files: more of
+the spec is decided by the chart network (whether the axis starts at
+zero, how many bins, a count by month, markers on a line), colours with
+an order take up to 60 values as steps of two hues, a line and bars
+side by side became alternatives, a map of areas takes several numbers,
+years before 1900 are read by their column, and country and state codes
+are places. On these files:
+
+| What | Files | Now |
+| --- | --- | --- |
+| A line beside bars over values with an order | `data_connectedscatter` and 9 more | offered; `data_connectedscatter` moved from "differs" to "theirs is our alternative" |
+| Bars side by side beside stacked bars | 10 files | offered |
+| A map of areas beside points or bars, for a place with several numbers | `resume`, `simple-scatterplot`, `4_ThreeNum` | offered, a map for each number |
+| A column with an order as the colour | `trentino_temperature`, `heatmap_data_long`, `movies-review` | the 24 hours are 24 lines in one chart where they were 24 panels; the verdicts stand |
+| Years before 1900 | `artist_data` | the years of birth run from the 15th century on, are read as dates and took the axis: a line of the mean id by year of birth, where it was bars by name with the treemap beside them. Neither chart says anything, since the only number is an id, but the verdict moved from "theirs is our alternative" to "differs" |
+
+Nothing else moved, which is the point of the run: 25 changes to the
+networks and the code, and the charts of 99 of the 124 files are the
+same as before, alternatives included.
+
 ### What still cannot be drawn here
 
 16 files are only drawn as charts for which there is no token:
@@ -193,20 +219,20 @@ which is the same question answered with the marks we have.
 | `4_ThreeNum.csv` | bubble | points of lifeExp, pop, gdpPercap by country, panels continent | same |
 | `5_OneCatSevNumOrdered.csv` | area, connectedscatter, line, stackedarea | line of n, prop by year, colour name | same |
 | `5_OneCatSevNumOrdered_wide.csv` | stackedarea, streamgraph | line of Amanda, Ashley, Betty… by year | theirs is our alternative |
-| `7_OneCatOneNum.csv` | beeswarm, circularbarplot | bars of Value by Country | no such chart here |
+| `7_OneCatOneNum.csv` | beeswarm, circularbarplot | map of areas of Value by Country | differs |
 | `7_OneCatOneNum_header.csv` | barplot, lollipop | bars of Value by Country | same |
 | `State_mariage_rate.csv` | density2d | bars of y_2015, y_2014, y_2013… by state | differs |
 | `TweetSurfData.csv` | map | map of homelon, homelat by n, colour homecontinent | same |
 | `US-presidents.csv` | line | ranges of Start_Year, End_Year by president, panels prez_party | differs |
 | `WHRreport2024.csv` | map | points of Ladder score, upperwhisker, lowerwhisker… by Country name | differs |
 | `america-vote.csv` | stackedarea | line of pct by year, colour party, panels state | theirs is our alternative |
-| `artist_data.csv` | treemap | bars of id by name, panels gender | theirs is our alternative |
-| `artwork.csv` | treemap | density of id, artistId, year… by accession_number, colour artistRole, panels creditLine | differs |
+| `artist_data.csv` | treemap | line of mean id by yearOfBirth, colour gender | differs |
+| `artwork.csv` | treemap | density of id, artistId, acquisitionYear… by accession_number, colour artistRole, panels creditLine | differs |
 | `asia.csv` | map | points of Total Population, Surface Area (sq. km) by Country | differs |
 | `barplot_change_data.csv` | barplot, lollipop | bars of var1, var2 by group | same |
 | `belgium-unemployment.csv` | barplot | bars of Werkloosheidsgraad by Gemeente | same |
 | `bike.csv` | line | line of season, holiday, workingday… by datetime | same |
-| `cancer_rate.csv` | map | bars of Cancer by Country | differs |
+| `cancer_rate.csv` | map | map of areas of Cancer by Country | same |
 | `co2PerCapita.csv` | map | line of Total, Coal, Oil… by Year, panels Country | differs |
 | `connectedscatter.csv` | connectedscatter | line of value by date | theirs is our alternative |
 | `connections.csv` | arc | points of from, weights, position by to | no such chart here |
@@ -215,14 +241,14 @@ which is the same question answered with the marks we have.
 | `dataConsumerConfidence.csv` | line | line of France, Germany, Italy… by Time | same |
 | `data_IC.csv` | line | line of y, CI_left, CI_right by x | same |
 | `data_cleveland.csv` | lollipop | points of value1, value2 by group | differs |
-| `data_connectedscatter.csv` | connectedscatter, line | bars of valueA, valueB, valueC by time | differs |
+| `data_connectedscatter.csv` | connectedscatter, line | bars of valueA, valueB, valueC by time | theirs is our alternative |
 | `data_connectionmap.csv` | map | map of mean long2, lat1, lat2 by long1 | same |
 | `data_correlogram.csv` | correlogram | bars of mpg, cyl, disp… by column 1 | no such chart here |
 | `data_doubleHist.csv` | density, histogram | histogram of count number of rows by value, panels type | same |
 | `data_for_density2d.csv` | density2d, histogram | density of y by x | same |
 | `data_gpsLocSurfer.csv` | bubblemap | map of homelon, n by homelat, colour homecontinent | same |
 | `data_hierarchy_1level.csv` | treemap | bars of value by name | theirs is our alternative |
-| `data_on_french_states.csv` | map | density of column 1, reg, dep… by dciris | differs |
+| `data_on_french_states.csv` | map | density of reg, dep, depcom… by dciris | differs |
 | `data_stacked.csv` | barplot | bars of Nitrogen, normal, stress by group | same |
 | `data_stackedXL.csv` | barplot | bars of A, B, C… by group | same |
 | `democrats-and-republicans.csv` | line | line of advantage by year | same |
@@ -245,7 +271,7 @@ which is the same question answered with the marks we have.
 | `madeUp.csv` | map | density of Y.Axis, randVals by X.Axis | differs |
 | `mtcars.csv` | dendrogram, heatmap | points of mpg, cyl, disp… by model | differs |
 | `mutant_moneyball.csv` | streamgraph | points of column 2, column 3, column 4… by column 1 | no such chart here |
-| `pop_US.csv` | density2d | bars of pop by state | differs |
+| `pop_US.csv` | density2d | map of areas of pop by state | differs |
 | `rent.csv` | ridgeline | map of price, beds, baths… by descr, colour nhood, panels room_in_apt, and county | no such chart here |
 | `rent_title_words.csv` | ridgeline | line of mean price, beds by year | no such chart here |
 | `resume.csv` | barplot | points of mean_rec, receiving_all, mean_send by country_name | differs |
@@ -261,9 +287,9 @@ which is the same question answered with the marks we have.
 | `summer_movies.csv` | sankey | points of runtime_minutes, average_rating, num_votes by tconst, panels title_type | no such chart here |
 | `temperature-variation.csv` | lollipop | line of Change, Lowess(5) by Year | theirs is our alternative |
 | `tennis-best-players.csv` | table | bars of rank, australian_open, french_open… by player, panels region | theirs is our alternative |
-| `trentino_temperature.csv` | boxplot, heatmap | line of temp, flag by date, panels hour | differs |
-| `unemployment-x.csv` | map | density of id, rate by county, panels state | differs |
-| `usa-salary.csv` | histogram | bars of salary by state | differs |
+| `trentino_temperature.csv` | boxplot, heatmap | line of temp, flag by date, colour hour | differs |
+| `unemployment-x.csv` | map | bars of rate by county, panels state | differs |
+| `usa-salary.csv` | histogram | map of areas of salary by state | differs |
 | `volcano.csv` | 3d | line of mean V2, V3, V4… by V1 | no such chart here |
 | `world_population.csv` | map | points of pop, column 4 by name | differs |
 
@@ -283,27 +309,27 @@ gallery.
 | --- | --- | --- | --- | --- | --- |
 | Numeric: one variable | histogram, density | `1_OneNum.csv` | histogram of count number of rows by price | dots | same |
 | Numeric: two, not ordered, many points | scatter, density2d, density, violin | `2_TwoNum.csv` | density of SalePrice by GrLivArea | plain | same |
-| Numeric: two, ordered | line, area, connectedscatter | `3_TwoNumOrdered_comma.csv` | line of value by date | dots | same |
-| Numeric: two, ordered (cut by spaces) | line, area, connectedscatter | `3_TwoNumOrdered.csv` | line of value by date | dots | same |
-| Numeric: three, not ordered | bubble, boxplot, violin, 3d | `4_ThreeNum.csv` | points of lifeExp, pop, gdpPercap by country, panels continent | - | same |
+| Numeric: two, ordered | line, area, connectedscatter | `3_TwoNumOrdered_comma.csv` | line of value by date | dots, area | same |
+| Numeric: two, ordered (cut by spaces) | line, area, connectedscatter | `3_TwoNumOrdered.csv` | line of value by date | dots, area | same |
+| Numeric: three, not ordered | bubble, boxplot, violin, 3d | `4_ThreeNum.csv` | points of lifeExp, pop, gdpPercap by country, panels continent | areas, parallel | same |
 | Numeric: several, ordered | line, area, stackedarea, streamgraph | `5_OneCatSevNumOrdered_wide.csv` | line of Amanda, Ashley, Betty… by year | dots, area, heatmap, grid | same |
-| Numeric: several, not ordered | heatmap, correlogram, dendrogram, boxplot, violin, ridgeline, pca | `6_SeveralNum.csv` | points of mpg, cyl, disp… by column 1 | - | differs |
+| Numeric: several, not ordered | heatmap, correlogram, dendrogram, boxplot, violin, ridgeline, pca | `6_SeveralNum.csv` | points of mpg, cyl, disp… by column 1 | parallel | differs |
 | Categoric: independent lists | venn | `14_SeveralIndepLists.csv` | bars of count number of rows by song | dots, artist on the axis, word on the axis | no such chart here |
-| One numeric, one categoric: one value per group | barplot, lollipop, pie, donut, treemap, circularpacking, wordcloud, waffle | `7_OneCatOneNum_header.csv` | bars of Value by Country | dots, treemap | same |
+| One numeric, one categoric: one value per group | barplot, lollipop, pie, donut, treemap, circularpacking, wordcloud, waffle | `7_OneCatOneNum_header.csv` | bars of Value by Country | dots, treemap, areas | same |
 | One numeric, one categoric: several values per group | boxplot, violin, ridgeline, density, histogram | `probly_long.csv` | histogram of count number of rows by value, panels text | dots, the mean of value | same |
 | One categoric, several numeric: no order | scatter, density2d, boxplot, violin, correlogram, pca | `iris.csv` | points of Sepal_Width, Petal_Length, Petal_Width by Sepal_Length, colour Species | bubble | same |
 | One categoric, several numeric: one is ordered | line, area, stackedarea, streamgraph, connectedscatter | `5_OneCatSevNumOrdered.csv` | line of n, prop by year, colour name | dots, area, scatter | same |
-| One categoric, several numeric: one value per group | groupedbar, stackedbar, lollipop, heatmap, scatter, parallel, spider, sankey | `weather.csv` | bars of JAN, FEB, MAR… by Country | dots | theirs is our alternative |
-| Several categoric, one numeric: subgroups, one value each | groupedbar, stackedbar, lollipop, heatmap, scatter, parallel, spider, sankey | `9_OneNumSevCatSubgroupOneObs.csv` | line of Value by TIME, panels Country | Country on the axis, dots, columns | theirs is our alternative |
-| Several categoric, one numeric: subgroups, several values each | boxplot, violin | `10_OneNumSevCatSubgroupsSevObs.csv` | bars of mean total_bill, tip by size, colour sex, panels day, and smoker | smoker as the colour, day as the colour, dots, sex on the axis, smoker on the axis, time on the axis, scatter | no such chart here |
-| Several categoric, one numeric: nested, one value each | barplot, treemap, sunburst, circularpacking, dendrogram | `11_SevCatOneNumNestedOneObsPerGroup.csv` | bars of mean value by subregion, panels region | region as the colour, key on the axis, region on the axis, dots | same |
+| One categoric, several numeric: one value per group | groupedbar, stackedbar, lollipop, heatmap, scatter, parallel, spider, sankey | `weather.csv` | bars of JAN, FEB, MAR… by Country | dots, parallel | theirs is our alternative |
+| Several categoric, one numeric: subgroups, one value each | groupedbar, stackedbar, lollipop, heatmap, scatter, parallel, spider, sankey | `9_OneNumSevCatSubgroupOneObs.csv` | line of Value by TIME, panels Country | Country on the axis, dots, columns, area, heatmap | theirs is our alternative |
+| Several categoric, one numeric: subgroups, several values each | boxplot, violin | `10_OneNumSevCatSubgroupsSevObs.csv` | bars of mean total_bill, tip by size, colour sex, panels day, and smoker | smoker as the colour, day as the colour, dots, line, sex on the axis, smoker on the axis, time on the axis, scatter | differs |
+| Several categoric, one numeric: nested, one value each | barplot, treemap, sunburst, circularpacking, dendrogram | `11_SevCatOneNumNestedOneObsPerGroup.csv` | bars of mean value by subregion, panels region | region as the colour, key on the axis, region on the axis, dots, strip, boxplot | same |
 | Adjacency: one row for each pair | heatmap, network, chord, arc, sankey | `13_AdjacencyDirectedWeighted_long.csv` | bars of value by from, colour to | to on the axis, dots, stacked, heatmap, grid | theirs is our alternative |
-| Adjacency: square matrix | heatmap, network, chord, arc, sankey | `13_AdjacencyUndirecterWeighted.csv` | bars of Berlin, Buenos Aires, Cairo… by Cities | dots | differs |
-| Adjacency: square matrix (cut by spaces) | heatmap, network, chord, arc, sankey | `13_AdjacencyDirectedWeighted.csv` | bars of Africa, East Asia, Europe… by column 1 | dots, stacked, heatmap, grid | theirs is our alternative |
-| Time: one series | line, area, barplot, lollipop, boxplot, violin, ridgeline | `3_TwoNumOrdered_comma.csv` | line of value by date | dots | same |
+| Adjacency: square matrix | heatmap, network, chord, arc, sankey | `13_AdjacencyUndirecterWeighted.csv` | bars of Berlin, Buenos Aires, Cairo… by Cities | dots, parallel | differs |
+| Adjacency: square matrix (cut by spaces) | heatmap, network, chord, arc, sankey | `13_AdjacencyDirectedWeighted.csv` | bars of Africa, East Asia, Europe… by column 1 | dots, stacked, parallel, heatmap, grid | theirs is our alternative |
+| Time: one series | line, area, barplot, lollipop, boxplot, violin, ridgeline | `3_TwoNumOrdered_comma.csv` | line of value by date | dots, area | same |
 | Time: several series | line, stackedarea, streamgraph, heatmap, boxplot, violin, ridgeline | `5_OneCatSevNumOrdered.csv` | line of n, prop by year, colour name | dots, area, scatter | same |
 | Map: places | hexbinmap, map | `17_ListGPSCoordinates.csv` | map of homelat, homelon by column 1 | plain, dots, homecontinent on the axis, heatmap, scatter | same |
-| Map: places with a value | bubblemap | `18_ListGPSCoordinatesWithValue.csv` | map of lat, long, pop by name | plain | same |
+| Map: places with a value | bubblemap | `18_ListGPSCoordinatesWithValue.csv` | map of lat, long, pop by name | plain, parallel | same |
 | Map: connections | connection, map | `19_MapConnection.csv` | map of mean homelat, homelon, travellat… by homecontinent, colour travelcontinent | homename on the axis, homecountry on the axis, plain, dots | same |
 
 24 rows. First run: 11 the same, 3 where their chart is our alternative,
@@ -316,7 +342,8 @@ alternative, 3 that differ, 1 that needs a chart we do not have. The
 leaf that moved is the tips table with subgroups and several values
 each: the tree asks for a boxplot, which is now a chart we have, and it
 is not offered there because the table has two measures and the box per
-group is for one.
+group is for one. Fifth run: the same four numbers, and three leaves
+gained an alternative.
 
 ### Where the two agree
 
@@ -378,7 +405,8 @@ bars for a value per country, a map for coordinates.
 
 ## What is left
 
-1. A map of areas for a table with several numbers for each place, or a
+1. A map of areas as the first choice for a table with several numbers
+   for each place (it is an alternative since the fifth run), or for a
    row for each place and year; and outlines below countries and US
    states.
 2. A square matrix, and a date with its hour as one moment.
