@@ -331,6 +331,8 @@ export interface Reading {
   pHeader: number[];
   pRoles: number[][];
   measureW: number[];
+  measured: number[]; // the measures before a spread reading took them off: for the roles
+  spread: boolean; // the measure is on the axis, in bins, a panel per group
   groups: number[][]; // the measures in groups that share an axis each
   total: number[]; // 1 for a measure that is the sum of others
   aside: number[]; // 1 for a code: a number that is a key or an attribute, not a measure
@@ -469,9 +471,22 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
 
   // The dimension, and its runner-up: the same attention, pushed off the
   // column that won. Another placement puts the runner-up on the axis.
+  const any = relu(L.ANY, [acts.reduce((s, a) => s + a.text + a.geo, 0)]);
+  const labelled = any[0] - any[1];
   const dimScore = acts.map(
     (a, c) =>
-      relu(L.SLOT1, [a.date, a.geo, a.text, a.number, a.scale, a.detail, multi, a.date_label, a.long_date]).reduce((x, y) => x + y, 0) -
+      relu(L.SLOT1, [
+        a.date,
+        a.geo,
+        a.text,
+        a.number,
+        a.scale,
+        a.detail,
+        multi,
+        a.date_label,
+        a.long_date,
+        relu(L.LONE, [a.scale, a.wide, labelled, multi])[0], // a scale of many values, alone among names: it is measured
+      ]).reduce((x, y) => x + y, 0) -
       position[c] +
       K.NAMES_GAIN * names[c],
   );
@@ -486,7 +501,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     runners.push(runner);
     cols.forEach((c) => (taken[c] += runner[c]));
   }
-  const dim = placement !== null && AXIS_PLACEMENTS.includes(placement) ? runners[AXIS_PLACEMENTS.indexOf(placement)] : best;
+  let dim = placement !== null && AXIS_PLACEMENTS.includes(placement) ? runners[AXIS_PLACEMENTS.indexOf(placement)] : best;
 
   // How every column lies to the dimension: distinct pairs by equality
   // attention on the joined fingerprints, then the relation layers.
@@ -575,8 +590,50 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
   });
   const measureRaw = cols.map((c) => Math.max(acts[c].number - dim[c] - identifier[c] - aside[c], 0));
   const onShow = cols.map((c) => Math.min(measureRaw[c] + same[c], 1)); // a measure, or a column that repeats one
-  const measureW = cols.map((c) => relu(L.OWN, relu(L.COPY, [same[c], measureRaw[c]]))[0]);
-  const measureTotal = measureW.reduce((a, b) => a + b, 0);
+  let measureW = cols.map((c) => relu(L.OWN, relu(L.COPY, [same[c], measureRaw[c]]))[0]);
+  let measureTotal = measureW.reduce((a, b) => a + b, 0);
+  const measured = measureW;
+
+  // Mean or spread? One measure, a few groups and many rows in each: the
+  // spread within each group is the other reading, and from 16 rows a group
+  // it is the one the network gives. The placement "spread" asks for the other.
+  let spreadTie = 0;
+  let asSpread = false;
+  let spreadColumn: number | null = null;
+  let nested = cols.map((c) => relations[c].parent);
+  if (placement === null || placement === "spread") {
+    const firstMeasure = attend(
+      cols.map((c) => measureW[c] - position[c]),
+      0.5,
+    );
+    const groupsN = over(dim, distinct);
+    const pSpread = relu(
+      L.SPREAD2,
+      relu(L.SPREAD1, [
+        measureTotal,
+        over(dim, label),
+        groupsN,
+        over(dim, rows) / Math.max(groupsN, 1),
+        over(firstMeasure, distinct),
+        3 - colour[n] - facet1[n] - facet2[n],
+      ]),
+    )[0];
+    asSpread = pSpread > 0.5 !== (placement === "spread");
+    spreadTie = pSpread > 0.5 ? Math.max(1 - pSpread, K.SECOND) : pSpread;
+    spreadColumn = spreadTie >= 0.01 && argmax(firstMeasure) < n ? argmax(firstMeasure) : null;
+    if (asSpread) {
+      // The measure takes the axis, the groups become the panels, and the rows are counted.
+      const none = [...cols.map(() => 0), 1];
+      dim = firstMeasure;
+      colour = none;
+      facet1 = best;
+      facet2 = none;
+      measureW = cols.map(() => 0);
+      measureTotal = 0;
+      nested = cols.map(() => 0);
+      for (const c of [...axisCandidates, ...colourCandidates]) c.open = 0;
+    }
+  }
 
   // Rows per mark: the slots gather the fingerprints of their columns for
   // each row, and the equality attention counts the distinct keys.
@@ -614,6 +671,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     const t = [...axisTies, ...colourTies][k];
     candidates[name] = t >= 0.01 && argmax(c.column) < n ? argmax(c.column) : null;
   });
+  candidates.spread = spreadColumn;
   const both = rowsI.map((i) => weights[i] * over(dim, isNumber[i]) * over(first, isNumber[i]));
   const rough = roughness(
     values.map((row) => over(dim, row)),
@@ -793,7 +851,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     measureTotal,
     1 - facet1[n],
     over(facet1, distinct),
-    over(facet1, rel("parent")),
+    over(facet1, nested),
     1 - facet2[n],
     over(dim, ordered),
     over(measureW, col.map((x) => x.negative)), // share of negative cells, over the measures
@@ -810,6 +868,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     reciprocal, // a cross table of ratios: there times back is 1
     ...axisTies, // how likely each runner-up for the dimension is
     ...colourTies, // how likely the first and the second facet are as the colour
+    spreadTie, // how likely the other of mean and spread is
   ];
 
   // The measures for the axes and the size of a scatter: each attention is
@@ -830,6 +889,8 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     pHeader,
     pRoles: col.map((x) => x.p),
     measureW,
+    measured,
+    spread: asSpread,
     candidates,
     groups,
     total,

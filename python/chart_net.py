@@ -78,8 +78,9 @@ INPUTS = [
     "axis3_tie",        # and for the third
     "colour_tie",       # the probability of the first facet as the colour
     "colour2_tie",      # and of the second facet
+    "spread_tie",       # the probability of the other reading of one measure in groups: the spread, or the mean
 ]
-PLACEMENTS = ["axis", "axis2", "axis3", "colour", "colour2"]
+PLACEMENTS = ["axis", "axis2", "axis3", "colour", "colour2", "spread"]
 CLOSE = 0.2         # a runner-up with 1 chance in 5 is worth showing
 TOLERANCE = 0.005   # 1 repeat per 200 rows is not yet "values repeat"
 
@@ -353,6 +354,8 @@ ROWS_OUT = [
     ({"recolour": 2 * G, "colour_tie": RANK}, -G),
     ({}, 0),                                            # alt.colour2 = no
     ({"recolour2": 2 * G, "colour2_tie": RANK}, -G),
+    ({}, 0),                                            # alt.spread = no
+    (merge(r("spread_close", 2 * G), {"spread_tie": RANK}), -G),
 ]
 W_OUT = read_out(join(L1, L2, L3), [w for w, _ in ROWS_OUT])
 B_OUT = np.array([b for _, b in ROWS_OUT])
@@ -385,7 +388,7 @@ def decode(p):
 def features(kind, distinct, rows, series=0, keys=None, measures=1,
              facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
              series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False,
-             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0):
+             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0):
     """Inputs for a table described by counts, for the judging harness.
     series, facet1, facet2: distinct values of that column, 0 if there is none.
     keys: distinct (dimension, colour, facets) keys; the dimension's own if not given.
@@ -399,14 +402,14 @@ def features(kind, distinct, rows, series=0, keys=None, measures=1,
         distinct, rows - distinct, rows,
         series > 0, series, rows - keys, measures,
         facet1 > 0, facet1, nested, facet2 > 0, ordered, negative, series_ordered, measures_ordered, cloud,
-        together, groups, square, orders, whole, parts, shares, reciprocal, axis_tie, axis2_tie, axis3_tie, colour_tie, colour2_tie,
+        together, groups, square, orders, whole, parts, shares, reciprocal, axis_tie, axis2_tie, axis3_tie, colour_tie, colour2_tie, spread_tie,
     ], dtype=float)
 
 
 def reference(kind, distinct, rows, series=0, keys=None, measures=1,
               facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
               series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False,
-             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0):
+             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0):
     """The crisp rule the network was compiled from."""
     keys = distinct if keys is None else keys
     together = measures if together is None else together
@@ -476,7 +479,8 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 mark == "bar" and color != "none" and not adds_up and one_per_mark and not negative,   # stacked
                 axis_tie >= CLOSE, axis2_tie >= CLOSE, axis3_tie >= CLOSE,         # another column on the axis
                 colour_tie >= CLOSE and not lone and not scatter_c,                # colour and panels changed over
-                colour2_tie >= CLOSE and not lone and not scatter_c)))
+                colour2_tie >= CLOSE and not lone and not scatter_c,
+                spread_tie >= CLOSE)))                                             # the spread in each group, or the mean
 
 
 # Cases labelled by judgement, not by the rule:
@@ -704,6 +708,12 @@ JUDGED = [
      {"alt.axis": "yes", "alt.axis2": "yes", "alt.axis3": "no", "alt.colour": "yes", "alt.colour2": "no"}),
     ("2 years x 3 regions x 3 products x 2 channels: either facet could be the colour", "temporal", 2, 36, B, "ordinal", "none", "series",
      dict(series=2, facet1=3, facet2=3, keys=36, colour_tie=0.47, colour2_tie=0.47), {"alt.colour": "yes", "alt.colour2": "yes"}),
+    ("2 groups of 1,000 values, read as means: the spread is the other reading", "categorical", 2, 2000, B, "nominal", "mean", "none",
+     dict(spread_tie=0.3), {"alt.spread": "yes"}),
+    ("1,000 values in bins, a panel per group: the mean is the other reading", "numeric", 900, 2000, B, "quantitative", "count", "none",
+     dict(measures=0, whole=False, facet1=2, keys=1000, spread_tie=0.3), {"dimension.channel": "x", "bin": "binned", "facet1": "row", "alt.spread": "yes"}),
+    ("30 countries, 5,000 orders: too many groups for the spread", "categorical", 30, 5000, B, "nominal", "mean", "none",
+     dict(spread_tie=0.0), {"alt.spread": "no"}),
     ("one number",                        "categorical", 1,   1, T, "nominal", "none", "none", dict(),
      {"alt.table": "no", "alt.dots": "no", "alt.pie": "no", "alt.columns": "no"}),
 ]
@@ -766,7 +776,8 @@ def main():
                dict(axis_tie=0.5, colour_tie=0.5, facet1=4, series=3), dict(axis_tie=0.26, cloud=True, measures=2),
                dict(axis_tie=0.5, axis2_tie=0.4, axis3_tie=0.3, series=3), dict(axis_tie=0.5, axis2_tie=0.1),
                dict(colour_tie=0.4, colour2_tie=0.45, facet1=3, facet2=3, series=3),
-               dict(colour2_tie=0.45, facet1=40, facet2=3, series=3, colour_tie=0.02)]
+               dict(colour2_tie=0.45, facet1=40, facet2=3, series=3, colour_tie=0.02),
+               dict(spread_tie=0.3), dict(spread_tie=0.9), dict(spread_tie=0.1), dict(spread_tie=0.3, measures=0, facet1=3)]
     for f1, nested, f2, ordered in itertools.product((0, 3, 4, 5, 40), (False, True), (0, 3), (False, True)):
         splits.append(dict(facet1=f1, nested=nested and f1 > 0, facet2=f2 if f1 else 0, ordered=ordered,
                            series=3 if f2 else 0))

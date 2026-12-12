@@ -117,7 +117,7 @@ function delimiter(text: string): number[] {
   const z = N.delimiters.map((_, d) => {
     const mean = [0, 0];
     for (const line of counts) {
-      const h = relu(L.SAME2, relu(L.SAME1, [line[d], counts[0][d]]));
+      const h = relu(L.SAME2, relu(L.SAME1, [line[d], counts[Math.min(1, counts.length - 1)][d]]));
       mean[0] += h[0] / counts.length;
       mean[1] += h[1] / counts.length;
     }
@@ -302,7 +302,8 @@ export function cleanGrid(rows: string[][], pSemicolon = 0): Table {
 }
 
 /** Cuts text into cells at the delimiter, with "..." around a cell that
- *  holds one. Code: the head has decided what the delimiter is. */
+ *  holds one. Code: the head has decided what the delimiter is. A header
+ *  that is one name short gets an empty name in front. */
 function split(s: string, delimiterChar: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -332,6 +333,10 @@ function split(s: string, delimiterChar: string): string[][] {
     row.push(cell);
     rows.push(row);
   }
+  // A first line that is one cell short of every other line names the columns
+  // after the first, as R writes a table with row names.
+  const full = rows.filter((r) => r.length > 1 || r[0] !== "");
+  if (full.length > 1 && full.slice(1).every((r) => r.length === full[0].length + 1)) full[0].unshift("");
   return rows;
 }
 

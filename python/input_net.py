@@ -67,11 +67,12 @@ def char_index(c):
 
 
 # ---- delimiter head -------------------------------------------------------
-DELIMITERS = [",", ";", "\t", "|"]
-DELIMITER_NAMES = ["comma", "semicolon", "tab", "pipe"]
+DELIMITERS = [",", ";", "\t", "|", " "]
+DELIMITER_NAMES = ["comma", "semicolon", "tab", "pipe", "space"]
 # When two candidates fit equally well: a tab or a semicolon is rare inside
-# a value, a comma is common (1,5;2,3 is two cells, not three).
-DELIMITER_BIAS = np.array([0.0, 0.1, 0.15, 0.05])
+# a value, a comma is common (1,5;2,3 is two cells, not three). A space is
+# in most values, so it is the delimiter only where nothing else fits.
+DELIMITER_BIAS = np.array([0.0, 0.1, 0.15, 0.05, -0.3])
 MAX_LINES = 200
 
 SAME1 = Layer(["count", "first"])
@@ -80,7 +81,7 @@ SAME1.unit("fewer", {"count": -1, "first": 1})
 SAME1.at_least("present", {"count": 1}, 1)
 SAME1.freeze()
 SAME2 = Layer(SAME1.names)
-SAME2.unit("same", {"more": -1, "fewer": -1}, 1)           # as many as the first line
+SAME2.unit("same", {"more": -1, "fewer": -1}, 1)           # as many as the reference line
 SAME2.unit("present", r("present"))
 SAME2.freeze()
 FITS = Layer(["same", "present"])
@@ -117,13 +118,14 @@ def count_delimiters(text):
 
 
 def delimiter(text):
-    """Probabilities over DELIMITERS."""
+    """Probabilities over DELIMITERS. The reference line is the second, the
+    first line of values: a header may be one name short (see split)."""
     counts = count_delimiters(text)
     if len(counts) == 0:
         return softmax(G * DELIMITER_BIAS)
     z = []
     for d in range(len(DELIMITERS)):
-        per_line = SAME2(SAME1(np.stack([counts[:, d], np.full(len(counts), counts[0, d])], axis=1)))
+        per_line = SAME2(SAME1(np.stack([counts[:, d], np.full(len(counts), counts[min(1, len(counts) - 1), d])], axis=1)))
         z.append(FITS(per_line.mean(axis=0))[0])           # mean pooling over the lines
     return softmax(G * (np.array(z) + DELIMITER_BIAS))
 
@@ -450,8 +452,14 @@ def tidy(grid, info):
 
 def split(text, delimiter_char):
     """Cuts text into cells at the delimiter, with "..." around a cell that
-    holds one. Code: the head has decided what the delimiter is."""
-    return [row for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter_char)]
+    holds one. Code: the head has decided what the delimiter is. A first
+    line that is one cell short of every other line names the columns after
+    the first, as R writes a table with row names: it gets an empty name in
+    front."""
+    rows = [row for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter_char) if row]
+    if len(rows) > 1 and all(len(row) == len(rows[0]) + 1 for row in rows[1:]):
+        rows[0] = [""] + rows[0]
+    return rows
 
 
 def clean(text):
@@ -482,6 +490,10 @@ JUDGED_DELIMITERS = [
     ("month;north;south\r\n2025-01;1.204,50;980,00\r\n2025-02;1.310,00;1.002,25", "semicolon"),
     ("just one column\nof text\nhere", "tab"),                     # nothing to cut: any answer is harmless
     ('a,b\n"line one\nline two",2\nx,3', "comma"),                 # a line break inside quotes
+    ('date value\n2013-04-28 135.98\n2013-04-29 147.49', "space"),  # cut by spaces
+    ('"East Asia" "Europe"\n"East Asia" 1.6 0.6\n"Europe" 0 2.1', "space"),   # spaces inside quotes, a header one short
+    ('"lat","lon"\n"1",18.2,-70.3\n"2",39.1,-84.5\n"3",1.5,2.5', "comma"),      # a header one short
+    ("first name, last name, age\nAnn Lee, Smith Jones, 41\nBo Ek, Li Wu, 7", "comma"),  # as many spaces as commas
 ]
 P, C = 0, 1
 JUDGED_NUMBERS = [    # text, decimal sign, what the cleanup writes (None: not a bare number)

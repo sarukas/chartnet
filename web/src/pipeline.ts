@@ -113,6 +113,7 @@ export interface Recommendation {
   altScores: Record<string, number>;
   source: Grid; // the table as it came, for another placement of its columns
   candidates: Record<string, number | null>; // the column each other placement would move
+  spread: boolean; // one measure drawn as its spread in each group
   rough: number;
   input: InputInfo | null;
 }
@@ -183,7 +184,7 @@ export function recommend(input: Grid, info: InputInfo | null = null, placement:
     // is a measure, and a code that was set aside is a dimension.
     roles: rd.pRoles.map((p, c) => {
       const role = typeNet.ROLES[argmax(p)];
-      if (role === "dimension" && rd.measureW[c] > 0.5) return "measure";
+      if (role === "dimension" && rd.measured[c] > 0.5) return "measure";
       if (role === "measure" && rd.aside[c] > 0.5) return "dimension";
       return role;
     }),
@@ -222,6 +223,7 @@ export function recommend(input: Grid, info: InputInfo | null = null, placement:
     altScores,
     source: input,
     candidates: rd.candidates,
+    spread: rd.spread,
     rough: rd.rough,
     input: info,
   };
@@ -578,6 +580,7 @@ export function placed(r: Recommendation, name: string): Recommendation {
  *  is the candidate that the type network named for it. */
 export function placementLabel(r: Recommendation, name: string): string {
   const title = r.titles[r.candidates[name]!];
+  if (name === "spread") return r.spread ? `the mean of ${title}` : `the spread of ${title}`;
   return name.startsWith("axis") ? `${title} on the axis` : `${title} as the colour`;
 }
 

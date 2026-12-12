@@ -558,6 +558,7 @@ R2.unit("long_date", merge(r("dates"), r("growing")), -1)
 # detail: text or a place with many values, peaking at 20. The finest level
 # of a hierarchy has the most values; an identifier has too many.
 R2.unit("detail", merge(r("growing"), r("too_many", -1), r("numbers", -1), r("dates", -2)))
+R2.unit("wide", merge(r("numbers"), r("many"), r("dates", -1)), -1)    # numbers of 11 values or more: enough to be measured
 R2.freeze()
 ROLES = ["measure", "dimension", "date", "geo"]
 ROLE_W = read_out(R2, [{"number": G, "scale": -G}, {"text": G, "scale": G}, {"date": G}, {"geo": G}])
@@ -602,9 +603,20 @@ NONE_DIMENSION, NONE_OTHER = 0.75, 1.0
 MULTI = Layer(["numbers"])
 MULTI.at_least("multi", {"numbers": 1}, 2)
 MULTI.freeze()
-SLOT1 = Layer(["date", "geo", "text", "number", "scale", "detail", "multi", "date_label", "long_date"])
+# A scale is the dimension because something is measured along it. A scale
+# of many values that is the only number of a table with names in it has
+# nothing measured along it: the names are the dimension and the scale is
+# what is measured, as 46 answers from 0 to 100 for each of 5 phrases. A
+# scale of a few values stays: answers from 1 to 5 are counted per answer.
+ANY = Layer(["labels"])
+ANY.at_least("labelled", {"labels": 1}, 1)
+ANY.freeze()
+LONE = Layer(["scale", "wide", "labelled", "multi"])
+LONE.unit("lone_scale", {"scale": 1, "wide": 1, "labelled": 1, "multi": -1}, -2)
+LONE.freeze()
+SLOT1 = Layer(["date", "geo", "text", "number", "scale", "detail", "multi", "date_label", "long_date", "lone_scale"])
 SLOT1.unit("pass", {"date": 4, "geo": 2.5, "text": 2.5, "number": 0.5, "scale": 2.4, "detail": 0.5,
-                    "date_label": -1.5, "long_date": 0.5})
+                    "date_label": -1.5, "long_date": 0.5, "lone_scale": -2.4})
 SLOT1.unit("number_with_company", {"number": 0.5, "multi": 0.5}, -0.5)
 SLOT1.freeze()
 
@@ -755,8 +767,12 @@ def slots(roles, relate, identifier, named, placement=None):
     m = MULTI(np.array([sum(c["number"] for c in roles)]))
     multi = m[0] - m[1]
     position = POSITION * np.arange(n) / max(n, 1)
+    a = ANY(np.array([sum(c["text"] + c["geo"] for c in roles)]))
+    labelled = a[0] - a[1]
     s = np.array([SLOT1(np.array([c["date"], c["geo"], c["text"], c["number"], c["scale"], c["detail"],
-                                  multi, c["date_label"], c["long_date"]])).sum() for c in roles]) - position + NAMES_GAIN * named
+                                  multi, c["date_label"], c["long_date"],
+                                  LONE(np.array([c["scale"], c["wide"], labelled, multi]))[0]])).sum() for c in roles]) \
+        - position + NAMES_GAIN * named
     best = attend(s, NONE_DIMENSION)
     # The runners-up: the same attention, pushed off the columns that came before.
     runners, taken = [], best[:n].copy()
@@ -919,6 +935,32 @@ def sums(values, counted, measure_w):
 
 
 # ---- one reading of the table --------------------------------------------
+# The spread. One measure, a few groups, and many rows in each: the mean of
+# a group is one way to read such a table, and how the values lie within
+# each group is the other. Where a group has 16 rows or more, the spread is
+# the reading that loses least: the measure goes on the axis, in bins, and
+# each group gets a panel. From 8 rows a group the spread is offered.
+#   one        exactly one measure
+#   text       the dimension is text or a place
+#   groups     2 to about 20 of them
+#   deep       rows per group: 0 at 8, 1 at 16
+#   varied     the measure takes 12 values or more, enough for bins
+#   split      a colour or a panel is in use: the table has more keys
+SPREAD1 = Layer(["measures", "text", "groups", "per_group", "values", "split"])
+SPREAD1.at_least("some", {"measures": 1}, 1)
+SPREAD1.at_least("several", {"measures": 1}, 2)
+SPREAD1.at_least("two", {"groups": 1}, 2)
+SPREAD1.ramp("few", {"groups": -1}, -20.5, 0.25)
+SPREAD1.ramp("deep", {"per_group": 1}, 12.0, 1 / 8)
+SPREAD1.at_least("varied", {"values": 1}, 12)
+SPREAD1.unit("text", {"text": 1})
+SPREAD1.unit("split", {"split": 1})
+SPREAD1.freeze()
+SPREAD2 = Layer(SPREAD1.names)
+SPREAD2.unit("spread", merge(r("some"), r("several", -1), r("two"), r("few"), r("deep"), r("varied"), {"text": 1, "split": -1}), -5)
+SPREAD2.freeze()
+SECOND = 0.3       # the mean per group stays a fair second reading, however clear the spread
+
 KEY = Layer(["dimension", "colour", "facet1", "facet2"])
 KEY.unit("all", {"dimension": 1, "colour": 1, "facet1": 1, "facet2": 1}, -3)   # a row counts if no key cell is missing
 KEY.freeze()
@@ -997,6 +1039,28 @@ def read(grid, cells, fp, placement=None):
     measure_w = OWN(COPY(np.stack([same, measure_w], axis=1)))[:, 0]
     dim, colour, facet1, facet2 = att["dim"], att["colour"], att["facet1"], att["facet2"]
 
+    # Mean or spread? Read from the slots as they came out. The reading that
+    # wins is the one the network gives; the placement "spread" asks for the other.
+    first = attend(measure_w - POSITION * np.arange(n) / max(n, 1), 0.5)
+    spread_tie, as_spread, measured = 0.0, False, measure_w
+    if placement in (None, "spread"):
+        groups_n = dim[:n] @ distinct
+        p_spread = float(SPREAD2(SPREAD1(np.array([
+            measure_w.sum(), dim[:n] @ label, groups_n, (dim[:n] @ rows) / max(groups_n, 1.0), first[:n] @ distinct,
+            3 - colour[n] - facet1[n] - facet2[n]])))[0])
+        as_spread = (p_spread > 0.5) != (placement == "spread")
+        spread_tie = max(1 - p_spread, SECOND) if p_spread > 0.5 else p_spread
+        candidates_spread = pointed(first, n) if spread_tie >= 0.01 else None
+    if as_spread:
+        # The measure takes the axis, the groups become the panels, and nothing is left to measure: the rows are counted.
+        none = np.append(np.zeros(n), 1.0)
+        dim, colour, facet1, facet2 = first, none, att["best"], none
+        att = dict(att, dim=dim, colour=colour, facet1=facet1, facet2=facet2)
+        measure_w = np.zeros(n)
+        rel = dict(rel, parent=np.zeros(n))
+        for c in att["axis"] + att["colours"]:
+            c["open"] = 0.0
+
     # Rows per mark: the attention heads gather the fingerprints of their
     # columns for each row, and the equality attention counts distinct keys.
     key_fp = np.concatenate([gather(a) for a in (dim, colour, facet1, facet2)], axis=1)
@@ -1022,6 +1086,7 @@ def read(grid, cells, fp, placement=None):
     colour_ties = [c["open"] * tie(c["margin"]) for c in att["colours"]]
     candidates = {name: (pointed(c["column"], n) if t >= 0.01 else None)
                   for name, c, t in zip(AXIS_PLACEMENTS + COLOUR_PLACEMENTS, att["axis"] + att["colours"], axis_ties + colour_ties)}
+    candidates["spread"] = candidates_spread if placement in (None, "spread") else None
     both = weights * (is_number @ dim[:n]) * (is_number @ first[:n])
     rough = roughness(values @ dim[:n], values @ first[:n], both)
     cloud = jumps(rough)
@@ -1086,6 +1151,7 @@ def read(grid, cells, fp, placement=None):
         reciprocal,                                        # a cross table of ratios: there times back is 1
         *axis_ties,                                        # how likely each runner-up for the dimension is
         *colour_ties,                                      # how likely the first and the second facet are as the colour
+        spread_tie,                                        # how likely the other of mean and spread is
     ])
     # The measures for the axes and the size of a scatter: each attention is
     # pushed off the columns the ones before it took, and leans away from
@@ -1094,7 +1160,7 @@ def read(grid, cells, fp, placement=None):
     second = attend(measure_w - 5 * first[:n] - BESIDE * beside(first) - POSITION * np.arange(n) / max(n, 1), 0.5)
     third = attend(measure_w - 5 * first[:n] - 5 * second[:n] - BESIDE * (beside(first) + beside(second))
                    - POSITION * np.arange(n) / max(n, 1), 0.5)
-    return dict(candidates=candidates, aside=rel["aside"], p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, total=total, inputs=x, rows=rows_total, rough=rough,
+    return dict(candidates=candidates, spread=as_spread, measured=measured, aside=rel["aside"], p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, total=total, inputs=x, rows=rows_total, rough=rough,
                 date_order=date_order, measure_slots=[first, second, third],
                 acts=acts, **att)
 
@@ -1355,14 +1421,14 @@ def main():
         x = rd["inputs"]
         got = dict(groups=[[c for c in range(len(head)) if g[c] > 0.5] for g in rd["groups"]],
                    total=[c for c in range(len(head)) if rd["total"][c] > 0.5],
-                   ordered=x[14] > 0.5, square=x[-11] > 0.5, wide=x[-10] >= 2, whole=x[-9] > 0.95, parts=x[-8] > 0.5,
-                   shares=x[-7] > 0.5, reciprocal=x[-6] > 0.8)
+                   ordered=x[14] > 0.5, square=x[-12] > 0.5, wide=x[-11] >= 2, whole=x[-10] > 0.95, parts=x[-9] > 0.5,
+                   shares=x[-8] > 0.5, reciprocal=x[-7] > 0.8)
         bad = {k: got[k] for k in want if got[k] != want[k]}
         wrong += bool(bad)
         print(f"{desc:36s} " + ", ".join(f"{k} = {got[k]}" for k in want) + (f"  <-- MISMATCH, judged {want}" if bad else ""))
     print(f"measures: {len(tables) - wrong}/{len(tables)} agree")
 
-    print("\n== ties: could another column be the axis, or the colour? ==")
+    print("\n== ties: could another column be the axis, or the colour? the mean or the spread? ==")
     prods, chans = ["Pens", "Ink", "Paper", "Glue", "Tape"], ["web", "shop", "phone", "post"]
     val = lambda *k: round(20 + 300 * jig[sum(7 * i + 3 * i * i for i in k) % 9] + sum(k), 1)
     cross = lambda *lists: [list(t) for t in itertools.product(*lists)]
@@ -1390,16 +1456,35 @@ def main():
          [[a, b, c, val(i)] for i, (a, b, c) in enumerate(cross(names[:4], prods, chans))], dict(axis=True, third=True)),
         ("months and nothing else", ["month", "revenue"], [[m, val(i)] for i, m in enumerate(months)],
          dict(axis=False, colour=False)),
+        # mean or spread
+        ("2 groups of 40 measurements: the spread", ["group", "value"],
+         [[g, round(50 + 20 * k + 37 * ((i * 7919) % 97) / 97, 2)] for k, g in enumerate(["treated", "control"]) for i in range(40)],
+         dict(spread=True, other=True)),
+        ("3 groups of 10: between mean and spread", ["group", "value"],
+         [[g, round(50 + 20 * k + 37 * ((i * 7919) % 97) / 97, 2)] for k, g in enumerate(["a", "b", "c"]) for i in range(10)],
+         dict(spread=False, other=True)),
+        ("4 regions, 5 rows each: the mean", ["region", "revenue"], [[names[i % 4], val(i)] for i in range(20)],
+         dict(spread=False, other=False)),
+        ("30 groups of 40 measurements: too many panels", ["group", "value"],
+         [[f"site {k}", round(50 + k + 37 * ((i * 7919) % 97) / 97, 2)] for k in range(30) for i in range(40)],
+         dict(spread=False, other=False)),
+        ("2 groups of 40 answers on a scale of 1 to 5: nothing to bin", ["group", "answer"],
+         [[g, 1 + (i * 7 + k) % 5] for k, g in enumerate(["treated", "control"]) for i in range(40)], dict(spread=False, other=False)),
+        ("2 groups x 2 sexes, 40 measurements each: more keys than one", ["group", "sex", "value"],
+         [[g, s_, round(50 + 37 * ((i * 7919) % 97) / 97, 2)] for g in ["treated", "control"] for s_ in ["f", "m"] for i in range(40)],
+         dict(spread=False, other=False)),
     ]
     wrong = 0
     for desc, head, rows, want in ties:
         grid = [head] + [[str(v) for v in row] for row in rows]
         p_orientation, readings = forward(grid)
-        x = readings[int(p_orientation.argmax())]["inputs"]
-        got = dict(axis=x[-5] >= 0.2, colour=x[-2] >= 0.2, strong=x[-5] >= 0.4, third=x[-4] >= 0.2)
+        reading = readings[int(p_orientation.argmax())]
+        x = reading["inputs"]
+        got = dict(axis=x[-6] >= 0.2, colour=x[-3] >= 0.2, strong=x[-6] >= 0.4, third=x[-5] >= 0.2,
+                   spread=reading["spread"], other=x[-1] >= 0.2)
         bad = {k: got[k] for k in want if got[k] != want[k]}
         wrong += bool(bad)
-        print(f"{desc:60s} axis {x[-5]:.2f} {x[-4]:.2f} {x[-3]:.2f}, colour {x[-2]:.2f} {x[-1]:.2f}" + (f"  <-- MISMATCH, judged {want}" if bad else ""))
+        print(f"{desc:60s} axis {x[-6]:.2f} {x[-5]:.2f} {x[-4]:.2f}, colour {x[-3]:.2f} {x[-2]:.2f}, {'spread' if got['spread'] else 'mean'}, the other {x[-1]:.2f}" + (f"  <-- MISMATCH, judged {want}" if bad else ""))
     print(f"ties: {len(ties) - wrong}/{len(ties)} agree")
 
 

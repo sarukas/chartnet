@@ -98,7 +98,7 @@ def role_of(rd, c):
     measure is a measure, and a code that was set aside is a dimension,
     whatever the column looked like on its own."""
     role = type_net.ROLES[int(rd["p_roles"][c].argmax())]
-    if role == "dimension" and rd["measure_w"][c] > 0.5:
+    if role == "dimension" and rd["measured"][c] > 0.5:      # also where its spread is drawn and the rows are counted
         return "measure"
     if role == "measure" and rd["aside"][c] > 0.5:
         return "dimension"
@@ -157,6 +157,7 @@ def recommend(grid, info=None, placement=None):
                 orientation=type_net.ORIENTATION[k], p_orientation=p_orientation,
                 header="header" if has_header else "no header", p_header=rd["p_header"],
                 candidates=rd["candidates"],                 # the columns that other placements would move
+                spread=rd["spread"],                         # the measure is on the axis, in bins, a panel per group
                 di=pointed(rd["dim"]), si=pointed(rd["colour"]),
                 f1=pointed(rd["facet1"]), f2=pointed(rd["facet2"]),
                 measures=measures,
@@ -493,6 +494,8 @@ def placement_label(r, name):
     """What a placement changes, in words: "product on the axis". The
     column is the candidate that the type network named for it."""
     title = r["titles"][r["candidates"][name]]
+    if name == "spread":                         # the other of the two readings of one measure in groups
+        return f"the mean of {title}" if r["spread"] else f"the spread of {title}"
     return f"{title} on the axis" if name.startswith("axis") else f"{title} as the colour"
 
 
