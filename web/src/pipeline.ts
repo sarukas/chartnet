@@ -111,6 +111,7 @@ export interface Recommendation {
   measureFacet: string;
   stack: string;
   altScores: Record<string, number>;
+  source: Grid; // the table as it came, for another placement of its columns
   rough: number;
   input: InputInfo | null;
 }
@@ -118,12 +119,12 @@ export interface Recommendation {
 /** Runs both networks on a clean rectangle of text. `info` is what the
  *  input network decided, if it cleaned the table: the units it took off
  *  the numbers go into the names of their columns. */
-export function recommend(input: Grid, info: InputInfo | null = null): Recommendation {
+export function recommend(input: Grid, info: InputInfo | null = null, placement: typeNet.Placement = null): Recommendation {
   if (!input.length || !input[0].length) throw new NoChart("the input has no cells");
   // One forward pass. The type network reads the table both as it lies and
   // turned; the chart network runs on each reading, and the two answers
   // are mixed by the orientation probabilities.
-  const { pOrientation, readings } = typeNet.forward(input);
+  const { pOrientation, readings } = typeNet.forward(input, placement);
   let probs: number[] = [];
   let weight = 0;
   readings.forEach((reading, k) => {
@@ -218,6 +219,7 @@ export function recommend(input: Grid, info: InputInfo | null = null): Recommend
     stack: tokens["stack"],
     bin: tokens["bin"],
     altScores,
+    source: input,
     rough: rd.rough,
     input: info,
   };
@@ -565,10 +567,27 @@ export function tableSpec(r: Recommendation): Spec {
   return spec;
 }
 
+/** The recommendation for another placement of the columns. */
+export function placed(r: Recommendation, name: string): Recommendation {
+  return recommend(r.source, r.input, name as typeNet.Placement);
+}
+
+/** What a placement changes, in words: "product on the axis". */
+export function placementLabel(r: Recommendation, name: string): string {
+  const other = placed(r, name);
+  if (name === "axis") return other.di !== null ? `${other.titles[other.di]} on the axis` : "no axis";
+  return other.si !== null ? `${other.titles[other.si]} as the colour` : "no colour";
+}
+
 /** The spec of one alternative. Each is the recommended spec with one thing
  *  changed, so that it shows the same columns in the same slots. */
 export function alternativeSpec(r: Recommendation, name: string): Spec {
   if (name === "table") return tableSpec(r);
+  if (chartNet.PLACEMENTS.includes(name)) {
+    // the same table with the columns placed otherwise, decided anew
+    const { $schema: _, ...spec } = fullSpec(placed(r, name));
+    return spec;
+  }
   if (name === "scatter" || name === "bubble") {
     // the measures against each other; the dimension labels the points
     const sm = r.scatterMeasures;

@@ -1,7 +1,8 @@
 // The reactive entry point: a table in, the charts out. The networks are
 // pure functions, so the result is simply recomputed when the table changes.
 import { useDeferredValue, useMemo } from "react";
-import { NoChart, Recommendation, Spec, Table, alternatives, cleanText, fullSpec, recommend } from "./pipeline";
+import { INPUTS, PLACEMENTS } from "./net/chartNet";
+import { NoChart, Recommendation, Spec, Table, alternatives, cleanText, fullSpec, placementLabel, recommend } from "./pipeline";
 
 export interface ChartOption {
   name: string; // "recommended", or the name of the alternative
@@ -24,7 +25,14 @@ export function recommendCharts(table: Table | null): Result {
     const r = recommend(table.grid, table.info);
     const charts: ChartOption[] = [
       { name: "recommended", label: MARK_NAMES[r.mark] ?? r.mark, score: null, spec: fullSpec(r) },
-      ...alternatives(r).map((a) => ({ name: a.name, label: a.name === "grid" ? "bubble grid" : a.name === "stacked" ? "stacked bars" : a.name, score: a.score, spec: { ...SCHEMA, ...a.spec } })),
+      ...alternatives(r).map((a) => ({
+        name: a.name,
+        // another placement of the columns says what it moves: "product on the axis"
+        label: PLACEMENTS.includes(a.name) ? placementLabel(r, a.name) : a.name === "grid" ? "bubble grid" : a.name === "stacked" ? "stacked bars" : a.name,
+        // a placement is ranked by its head, and shown with the probability the type network gave it
+        score: PLACEMENTS.includes(a.name) ? r.inputs[INPUTS.indexOf(`${a.name}_tie`)] : a.score,
+        spec: { ...SCHEMA, ...a.spec },
+      })),
     ];
     return { status: "ok", recommendation: r, charts, ms: performance.now() - start };
   } catch (e) {

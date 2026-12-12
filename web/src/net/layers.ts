@@ -37,6 +37,7 @@ export interface Weights {
     bOut: number[];
     heads: [string, string[]][];
     alternatives: string[];
+    placements: string[];
     inputs: string[];
   };
   limits: Record<string, number>;

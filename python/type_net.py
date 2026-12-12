@@ -29,6 +29,8 @@ Run this file to judge the cell encoder, the column roles, the distinct
 count, the number reader, spacing, smoothness, the place memory and the
 date order.
 """
+import itertools
+
 import numpy as np
 
 import vocab
@@ -695,15 +697,29 @@ def attend(scores, none):
     return softmax(SHARP * np.append(scores, none))
 
 
-def slots(roles, relate, identifier, named):
+TIE = 1.0          # how sharply the two best candidates of a slot are compared: equal scores are 50%
+
+
+def tie(best, other):
+    """The probability of the runner-up of a slot, from the two scores: a
+    softmax over the pair, read at a low sharpness. It is at most 50%."""
+    return float(1 / (1 + np.exp(TIE * max(best - other, 0.0))))
+
+
+def slots(roles, relate, identifier, named, placement=None):
     """roles: one dict of layer-2 role activations per column.
     identifier: per column, how much it is a running number and not a scale.
     named: per column, how much it names the rows: one name for most of them.
     relate: a function from the dimension attention to the REL3 activations
     of every column, as a dict of arrays.
 
+    placement: None for the reading the network prefers; "axis" puts the
+    runner-up of the dimension on the axis, "colour" lets the colour and
+    the first facet change places.
+
     Returns the attention of each slot over columns + none, the measure
-    weight of each column, and the relation activations."""
+    weight of each column, the relation activations, and how close the
+    runner-up of the dimension and of the colour came."""
     n = len(roles)
     m = MULTI(np.array([sum(c["number"] for c in roles)]))
     multi = m[0] - m[1]
@@ -711,6 +727,11 @@ def slots(roles, relate, identifier, named):
     s = np.array([SLOT1(np.array([c["date"], c["geo"], c["text"], c["number"], c["scale"], c["detail"],
                                   multi, c["date_label"], c["long_date"]])).sum() for c in roles]) - position + NAMES_GAIN * named
     dim = attend(s, NONE_DIMENSION)
+    # The runner-up: the same attention, pushed off the column that won.
+    runner = attend(s - 5 * dim[:n], NONE_DIMENSION)
+    axis_tie = tie(dim[:n] @ s, runner[:n] @ s) * (1 - dim[n]) * (1 - runner[n])
+    if placement == "axis":
+        dim = runner
     rel = relate(dim)
 
     # Colour: the crossed column with the fewest values, 2 to 10.
@@ -725,9 +746,15 @@ def slots(roles, relate, identifier, named):
     colour2 = attend(3 * rel["colour_parent"] - 5 * facet1[:n] - 5 * (1 - colour1[n]) - position, NONE_OTHER)
     colour = colour1 + colour2
     colour[n] = colour1[n] + colour2[n] - 1
+    # How good a colour would the first facet be? As good as the column
+    # that has the colour, or as leaving the colour empty, is a tie.
+    as_colour = np.append(3 * np.maximum(rel["colour_crossed"], rel["colour_parent"]) - 9 * rel["size"] - position, NONE_OTHER)
+    colour_tie = tie(colour @ as_colour, facet1[:n] @ as_colour[:n]) * (1 - facet1[n])
+    if placement == "colour":
+        colour, facet1 = facet1, colour
 
     measures = np.maximum(np.array([c["number"] for c in roles]) - dim[:n] - identifier - rel["aside"], 0)
-    return dict(dim=dim, colour=colour, facet1=facet1, facet2=facet2), measures, rel
+    return dict(dim=dim, colour=colour, facet1=facet1, facet2=facet2, axis_tie=axis_tie, colour_tie=colour_tie), measures, rel
 
 
 # Measures that can share an axis. The first measure sets an axis. Another
@@ -859,7 +886,7 @@ KEY.unit("all", {"dimension": 1, "colour": 1, "facet1": 1, "facet2": 1}, -3)   #
 KEY.freeze()
 
 
-def read(grid, cells, fp):
+def read(grid, cells, fp, placement=None):
     """Reads the table as it lies: header, roles, relations, slots, and the
     inputs of the chart network. Nothing is cut: the header is a soft mask
     on row 0."""
@@ -917,7 +944,7 @@ def read(grid, cells, fp):
             continue                                    # for speed: the gate below would be shut
         both = weights * is_number[:, c] * is_number[:, other]
         identifier[c] = IDENT(np.array([acts[c]["scale"], jumps(roughness(values[:, c], values[:, other], both)), named]))[0]
-    att, measure_w, rel = slots(acts, relate, identifier, names)
+    att, measure_w, rel = slots(acts, relate, identifier, names, placement)
     same = np.zeros(n)
     for c in range(n):
         for b in range(c):
@@ -996,6 +1023,8 @@ def read(grid, cells, fp):
         total.max(initial=0.0),                            # a measure is the sum of others
         shares,                                            # the values add up to the same total everywhere
         reciprocal,                                        # a cross table of ratios: there times back is 1
+        att["axis_tie"],                                   # how close another column came to being the dimension
+        att["colour_tie"],                                 # how close the first facet came to being the colour
     ])
     # The measures for the axes and the size of a scatter: each attention is
     # pushed off the columns the ones before it took, and leans away from
@@ -1009,15 +1038,16 @@ def read(grid, cells, fp):
                 acts=acts, **att)
 
 
-def forward(grid):
+def forward(grid, placement=None):
     """The whole type network. Returns the orientation probabilities and the
-    two readings of the table: as it lies (tall) and turned (wide)."""
+    two readings of the table: as it lies (tall) and turned (wide).
+    `placement` asks for another placement of the columns: see slots()."""
     cells, fp = encode(grid)
     p = orientation(cells)
     turned = [list(row) for row in zip(*grid)]
     # A reading that would weigh less than 1% in the mixture is not made.
-    return p, [read(grid, cells, fp) if p[0] >= 0.01 else None,
-               read(turned, cells.transpose(1, 0, 2), fp.transpose(1, 0, 2)) if p[1] >= 0.01 else None]
+    return p, [read(grid, cells, fp, placement) if p[0] >= 0.01 else None,
+               read(turned, cells.transpose(1, 0, 2), fp.transpose(1, 0, 2), placement) if p[1] >= 0.01 else None]
 
 
 # ---- judging ------------------------------------------------------------
@@ -1264,12 +1294,42 @@ def main():
         x = rd["inputs"]
         got = dict(groups=[[c for c in range(len(head)) if g[c] > 0.5] for g in rd["groups"]],
                    total=[c for c in range(len(head)) if rd["total"][c] > 0.5],
-                   ordered=x[14] > 0.5, square=x[-6] > 0.5, wide=x[-5] >= 2, whole=x[-4] > 0.95, parts=x[-3] > 0.5,
-                   shares=x[-2] > 0.5, reciprocal=x[-1] > 0.8)
+                   ordered=x[14] > 0.5, square=x[-8] > 0.5, wide=x[-7] >= 2, whole=x[-6] > 0.95, parts=x[-5] > 0.5,
+                   shares=x[-4] > 0.5, reciprocal=x[-3] > 0.8)
         bad = {k: got[k] for k in want if got[k] != want[k]}
         wrong += bool(bad)
         print(f"{desc:36s} " + ", ".join(f"{k} = {got[k]}" for k in want) + (f"  <-- MISMATCH, judged {want}" if bad else ""))
     print(f"measures: {len(tables) - wrong}/{len(tables)} agree")
+
+    print("\n== ties: could another column be the axis, or the colour? ==")
+    prods, chans = ["Pens", "Ink", "Paper", "Glue", "Tape"], ["web", "shop", "phone", "post"]
+    val = lambda *k: round(20 + 300 * jig[sum(7 * i + 3 * i * i for i in k) % 9] + sum(k), 1)
+    cross = lambda *lists: [list(t) for t in itertools.product(*lists)]
+    ties = [
+        ("4 regions x 5 products: either is the axis", ["region", "product", "revenue"],
+         [[a, b, val(i)] for i, (a, b) in enumerate(cross(names[:4], prods))], dict(axis=True, colour=False)),
+        ("8 months x 4 regions: the date is the axis", ["month", "region", "revenue"],
+         [[a, b, val(i)] for i, (a, b) in enumerate(cross(months, names[:4]))], dict(axis=False, colour=False)),
+        ("8 months x 3 regions x 4 channels: either is the colour", ["month", "region", "channel", "revenue"],
+         [[a, b, c, val(i)] for i, (a, b, c) in enumerate(cross(months, names[:3], chans))], dict(axis=False, colour=True)),
+        ("8 months x 3 regions x 12 stores: 12 are no colours", ["month", "region", "store", "revenue"],
+         [[a, b, c, val(i)] for i, (a, b, c) in enumerate(cross(months, names[:3], [f"Store {chr(65 + k)}x" for k in range(12)]))],
+         dict(axis=False, colour=False)),
+        ("8 areas within 3 countries: the country could be the colour", ["country", "area", "staff"],
+         [[["Aland", "Borland", "Corland"][i % 3], n, val(i)] for i, n in enumerate(names)], dict(colour=True)),
+        ("months and nothing else", ["month", "revenue"], [[m, val(i)] for i, m in enumerate(months)],
+         dict(axis=False, colour=False)),
+    ]
+    wrong = 0
+    for desc, head, rows, want in ties:
+        grid = [head] + [[str(v) for v in row] for row in rows]
+        p_orientation, readings = forward(grid)
+        x = readings[int(p_orientation.argmax())]["inputs"]
+        got = dict(axis=x[-2] >= 0.2, colour=x[-1] >= 0.2)
+        bad = {k: got[k] for k in want if got[k] != want[k]}
+        wrong += bool(bad)
+        print(f"{desc:60s} axis {x[-2]:.2f}, colour {x[-1]:.2f}" + (f"  <-- MISMATCH, judged {want}" if bad else ""))
+    print(f"ties: {len(ties) - wrong}/{len(ties)} agree")
 
 
 if __name__ == "__main__":

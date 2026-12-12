@@ -6,6 +6,7 @@ import { WEIGHTS, argmax, linear, relu, softmax } from "./layers";
 const { layers, wOut, bOut } = WEIGHTS.chart;
 export const HEADS = WEIGHTS.chart.heads;
 export const ALTERNATIVES = WEIGHTS.chart.alternatives;
+export const PLACEMENTS: string[] = WEIGHTS.chart.placements;
 export const INPUTS = WEIGHTS.chart.inputs;
 
 /** The probabilities: a softmax within each head. */

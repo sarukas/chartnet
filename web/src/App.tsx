@@ -89,7 +89,7 @@ export function App() {
               <div className="which" aria-live="polite">
                 <strong>{chart.label}</strong>
                 <span className="quiet">
-                  {chart.score === null ? "recommended" : `alternative, scores ${percent(chart.score)}`}
+                  {chart.score === null ? "recommended" : chart.name === "axis" || chart.name === "colour" ? `another placement, probability ${percent(chart.score)}` : `alternative, scores ${percent(chart.score)}`}
                   {" · "}
                   {index + 1} of {charts.length}
                 </span>

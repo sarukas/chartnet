@@ -347,7 +347,13 @@ export interface Reading {
 /** Reads the table as it lies: header, roles, relations, slots, and the
  *  inputs of the chart network. Nothing is cut: the header is a soft mask
  *  on row 0. */
-function read(grid: Grid, cells: Cells, fp: Prints): Reading {
+/** The probability of the runner-up of a slot, from the two scores: a
+ *  softmax over the pair at a low sharpness. It is at most 50%. */
+const tie = (best: number, other: number): number => 1 / (1 + Math.exp(K.TIE * Math.max(best - other, 0)));
+
+export type Placement = "axis" | "colour" | null;
+
+function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null): Reading {
   const nRows = cells.length;
   const n = cells[0].length;
   const cols = [...Array(n).keys()];
@@ -424,16 +430,21 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     return relu(L.IDENT, [acts[c].scale, jumps, rowsNamed])[0];
   });
 
-  // The dimension.
-  const dim = attend(
-    acts.map(
-      (a, c) =>
-        relu(L.SLOT1, [a.date, a.geo, a.text, a.number, a.scale, a.detail, multi, a.date_label, a.long_date]).reduce((x, y) => x + y, 0) -
-        position[c] +
-        K.NAMES_GAIN * names[c],
-    ),
+  // The dimension, and its runner-up: the same attention, pushed off the
+  // column that won. Another placement puts the runner-up on the axis.
+  const dimScore = acts.map(
+    (a, c) =>
+      relu(L.SLOT1, [a.date, a.geo, a.text, a.number, a.scale, a.detail, multi, a.date_label, a.long_date]).reduce((x, y) => x + y, 0) -
+      position[c] +
+      K.NAMES_GAIN * names[c],
+  );
+  let dim = attend(dimScore, K.NONE_DIMENSION);
+  const runner = attend(
+    dimScore.map((v, c) => v - 5 * dim[c]),
     K.NONE_DIMENSION,
   );
+  const axisTie = tie(over(dim, dimScore), over(runner, dimScore)) * (1 - dim[n]) * (1 - runner[n]);
+  if (placement === "axis") dim = runner;
 
   // How every column lies to the dimension: distinct pairs by equality
   // attention on the joined fingerprints, then the relation layers.
@@ -463,7 +474,7 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     K.NONE_OTHER,
   );
   // First facet: the nearest parent level, else the crossed column with the most values.
-  const facet1 = attend(
+  let facet1 = attend(
     cols.map(
       (c) =>
         5 * relations[c].facet_parent +
@@ -484,8 +495,21 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     cols.map((c) => 3 * relations[c].colour_parent - 5 * facet1[c] - 5 * (1 - colour1[n]) - position[c]),
     K.NONE_OTHER,
   );
-  const colour = colour1.map((v, i) => v + colour2[i]);
+  let colour = colour1.map((v, i) => v + colour2[i]);
   colour[n] = colour1[n] + colour2[n] - 1;
+  // How good a colour would the first facet be? As good as the column that
+  // has the colour, or as leaving the colour empty, is a tie.
+  const asColour = [
+    ...cols.map((c) => 3 * Math.max(relations[c].colour_crossed, relations[c].colour_parent) - 9 * relations[c].size - position[c]),
+    K.NONE_OTHER,
+  ];
+  const colourTie =
+    tie(
+      colour.reduce((s, v, i) => s + v * asColour[i], 0),
+      over(facet1, asColour),
+    ) *
+    (1 - facet1[n]);
+  if (placement === "colour") [colour, facet1] = [facet1, colour];
 
   // A measure that repeats an earlier column cell for cell is not a second
   // measure: equality attention compares the two cells of every row.
@@ -714,6 +738,8 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
     Math.max(0, ...total), // a measure is the sum of others
     shares, // the values add up to the same total everywhere
     reciprocal, // a cross table of ratios: there times back is 1
+    axisTie, // how close another column came to being the dimension
+    colourTie, // how close the first facet came to being the colour
   ];
 
   // The measures for the axes and the size of a scatter: each attention is
@@ -751,7 +777,7 @@ function read(grid: Grid, cells: Cells, fp: Prints): Reading {
 /** The whole type network. Returns the orientation probabilities and the
  *  two readings of the table: as it lies (tall) and turned (wide). A
  *  reading that would weigh less than 1% in the mixture is not made. */
-export function forward(grid: Grid): { pOrientation: number[]; readings: (Reading | null)[] } {
+export function forward(grid: Grid, placement: Placement = null): { pOrientation: number[]; readings: (Reading | null)[] } {
   const encoded = grid.map((row) => row.map(encodeCell));
   const cells = encoded.map((row) => row.map((c) => c.out));
   const fp = encoded.map((row) => row.map((c) => c.fp));
@@ -760,8 +786,8 @@ export function forward(grid: Grid): { pOrientation: number[]; readings: (Readin
   return {
     pOrientation: p,
     readings: [
-      p[0] >= 0.01 ? read(grid, cells, fp) : null,
-      p[1] >= 0.01 ? read(turn(grid), turnedCells, turn(fp)) : null,
+      p[0] >= 0.01 ? read(grid, cells, fp, placement) : null,
+      p[1] >= 0.01 ? read(turn(grid), turnedCells, turn(fp), placement) : null,
     ],
   };
 }

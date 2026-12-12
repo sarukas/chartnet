@@ -395,7 +395,27 @@ of panels (up to 60) and columns of panels (up to 4).
 
 Five attention heads point at columns, each with a "none" option. The
 attention is sharp, so that two candidates that are nearly as good do not
-share a slot.
+share a slot. What a sharp attention throws away is how near the second
+candidate came, and that matters: with regions and products, which one
+is the axis decides what the chart is about. So two slots also report
+their **tie**, the probability of the runner-up, read from the same
+scores at a low sharpness:
+
+- **the axis tie**: the dimension attention is run once more, pushed off
+  the column that won. A softmax over the scores of the winner and of
+  this runner-up gives the probability of the runner-up: 50% for two
+  columns that are as good, 16% for a column of names beside a date;
+- **the colour tie**: how good a colour the first facet would be, set
+  against the column that has the colour, or against leaving the colour
+  empty. Three regions against four channels is 45%; a parent level of
+  few values with no colour beside it is 50%; twelve stores are 1%.
+
+The ties are two inputs of the chart network, which decides whether the
+other placement is offered and where it ranks (see
+[Alternatives](#alternatives)). Asked for such a placement, the type
+network reads the table again with the runner-up on the axis, or with
+the colour and the first facet changed over. Every other slot, the
+measures and all the evidence are then worked out anew for that reading.
 
 - **Dimension.** First the table is asked whether its rows are things. A
   column of text or places **names the rows** if it has 6 names or more
@@ -538,8 +558,8 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 27 inputs → 68 ReLU (ramps)
-→ 20 ReLU (decisions) → 13 ReLU (alternatives) → 64 logits. Each layer
+[`python/chart_net.py`](python/chart_net.py): 29 inputs → 74 ReLU (ramps)
+→ 20 ReLU (decisions) → 14 ReLU (alternatives) → 68 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
@@ -571,8 +591,10 @@ reads all the layers before it. All counts are raw counts.
 | `parts` | a measure column is the sum of others, in every row |
 | `shares` | the values add up to the same total for every dimension value, or in every row |
 | `reciprocal` | in a cross table, the value from A to B times the value from B to A is 1 |
+| `axis_tie` | the probability of the runner-up for the dimension: 50% if two columns are as good |
+| `colour_tie` | the same for the first facet as the colour |
 
-- **Layer 1** has 33 ramps and 8 flags. Two units `relu(k(v − t) + ½)`
+- **Layer 1** has 35 ramps and 10 flags. Two units `relu(k(v − t) + ½)`
   and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
   are steps between two whole numbers, and neighbouring steps on one count
   share a unit: the upper unit of "at least 2 measures" is the lower unit
@@ -606,7 +628,7 @@ reads all the layers before it. All counts are raw counts.
   measure*: the measures are apart, and the chart is neither a single
   value nor a scatter. It reads the
   decisions, so "a line with colour whose parts add up" is one gate.
-- **The output** writes the logits of twenty-five heads, each a softmax over
+- **The output** writes the logits of twenty-seven heads, each a softmax over
   the values that one place in the spec may take. It reads all three
   layers, so no unit exists only to carry a value forward.
 
@@ -630,7 +652,7 @@ them when it fills a slot, and the chart network trusts a filled slot.
 | `measure.facet` | `none`, `row`, `column` |
 | `stack` | `stacked`, `grouped` |
 | `bin` | `none`, `binned` |
-| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid`, `alt.bars`, `alt.stacked` | `no`, `yes` (one head each) |
+| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid`, `alt.bars`, `alt.stacked`, `alt.axis`, `alt.colour` | `no`, `yes` (one head each) |
 
 The fragment is the most probable token of each head, written at its place
 in the spec. `none` means the property is left out. `series` adds a nominal
@@ -787,8 +809,9 @@ The palette is Vega's default, `tableau10`.
 
 ### Alternatives
 
-Most tables can be shown in more than one way. Eleven further heads say
-which other displays would work. Each is a head of its own with the tokens
+Most tables can be shown in more than one way. Thirteen further heads say
+which other displays would work: eleven change the mark, two change where
+the columns are placed. Each is a head of its own with the tokens
 `no` and `yes`, since several can hold at once, and the probability of
 `yes` is the score of the alternative. An alternative is offered if its
 score is above 50%.
@@ -809,6 +832,8 @@ degree it is a slow ramp, so the score falls off near the limit:
 | pie | bars | names, not dates or a scale; no colour; one row per slice; no value below zero; few slices | 100% up to 5 slices, 95% at 6, 5% at 7 |
 | bars | a matrix | none | 100% |
 | table | everything but a single value | none | 100%, falling to 95% from 30 to 300 rows |
+| another column on the axis | everything | the axis tie is 20% or more | rises with the tie |
+| colour and panels changed over | everything but a single value and points over names | the colour tie is 20% or more | rises with the tie |
 
 Stacked bars, a stacked area and a pie are refused for averaged values
 and for values below zero, which cannot be parts of a whole. They are
@@ -825,6 +850,35 @@ the one that changes least comes first: dots, stacked bars, columns,
 area, pie, heatmap, grid, bars, scatter, bubbles, table. A matrix offers neither dots nor a heatmap: it is one. Dots keep everything but the mark; a table drops
 the chart. This order is a small bias on each head, so it shows in the
 scores: 99.97% for dots, 99.75% for a table.
+
+#### Other placements
+
+A placement is a different kind of alternative. It does not redraw the
+same decision; it shows the table with another emphasis: products on the
+axis and regions as the colours, in place of the reverse. It is offered
+where the type network reports a tie of 20% or more, and the tie is its
+rank. Its logit takes the tie times 5, which at 50% is more than the
+largest bias of the other alternatives: a placement that was as good as
+the recommendation comes first in the list, before dots, and one that
+was a distant second comes near the end.
+
+| Table | Recommended | Offered placement |
+| --- | --- | --- |
+| regions × products | bars by region, products as colours | product on the axis |
+| months × regions | a line per region | none: the date is the axis |
+| months × 3 regions × 4 channels | a line per region, a panel per channel | channel as the colour |
+| cities within 3 countries | bars by city, grouped by country | country as the colour; country on the axis |
+| one row per car | a point per car | the model year on the axis: lines of means |
+| census years × age groups × sex | lines over the years | age on the axis |
+
+The chart of a placement is not derived from the recommended chart.
+Months as colours and regions on the axis are bars, not lines, with a
+sort and a stacking of their own. So the two networks run once more on
+the table with the columns placed as asked: the same weights, applied to
+another reading. Nothing is added for this but the two heads and the two
+inputs. Placements are alternatives of the recommendation only: a
+placement is not offered again as dots or as a heatmap, which keeps the
+list near 15 at most.
 
 Columns stand as the `stack` head says: on top of each other where the
 numbers show parts of a whole, such as shares that sum to 100 in every
@@ -864,13 +918,16 @@ counting distinct values and distinct keys, removing the header, turning
 the table, reading the value of a number, judging how evenly a column is
 spaced, looking a cell up among the places, choosing day first or month
 first, ordering the measures of a scatter, ordering alternatives of
-equal score, telling whether values add up or are ratios, and telling how
+equal score, saying whether another column could be the axis or the colour
+and how likely that is, telling whether values add up or are ratios, and telling how
 a file is delimited and spelled. No statistic of the data is computed by code, and no number
 is parsed by it.
 
 Two things are done for speed and change no decision: a text that occurs
 again in a table is encoded once, and a reading of the table whose
-orientation has a probability under 1% is not made.
+orientation has a probability under 1% is not made. Code also asks for
+the second run of the networks when a placement is offered, and words its
+label ("product on the axis") from the column that the run put there.
 
 ## Use
 
@@ -924,8 +981,8 @@ columns themselves, so the types a database reports are not needed.
 
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
-python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures
-python3 python/chart_net.py        # 123 judged tables, and fidelity to the rule
+python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures, ties
+python3 python/chart_net.py        # 129 judged tables, and fidelity to the rule
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
@@ -1051,7 +1108,7 @@ targets too, marked "Not right yet".
 | `gallery_weather_types` | a line of the number of rows per day, which is 1 | stacked bars of the number of days per month, by type of weather | dates grouped by month (`by month`), and then the type as colour |
 | `gallery_cars` | a point per car, consumption against displacement, weight as the size, origin as the colour | the same | |
 | `gallery_penguins` | a point per penguin, beak length against beak depth, coloured by species, in panels by island and sex | the same | |
-| `gallery_population` | people over the census years, a line per sex, a panel per age group | bars by age group, split by sex, a panel per census year | all four columns are now read rightly; what is open is which of two scales is the axis |
+| `gallery_population` | people over the census years, a line per sex, a panel per age group | bars by age group, split by sex, a panel per census year | the two scales tie at 49%, so "age on the axis" is now the first alternative; as the recommendation it is still open, and over 19 ages it is drawn as lines, not bars |
 | `gallery_barley` | bars by variety, the two years as colours, a panel per site | the same | |
 | `gallery_crimea` | lines over 1854 to 1856, the army in a panel of its own | the same | |
 | `gallery_monarchs` | a point per monarch, start against end of the reign | a bar from start to end (`range`) | two columns where the first never exceeds the second; years before 1900; an index that only repeats the row order |
@@ -1090,7 +1147,7 @@ not be written; and a table without a measure stopped the whole run.
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 27 inputs and 64 probabilities of the chart network, the tokens,
+slot, the 29 inputs and 68 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
 network. All 92 agree: on a target the two languages must give the same wrong
@@ -1212,6 +1269,21 @@ Charts:
   measure is then not aggregated.
 - Where rows share a mark, the aggregate is the mean; whether a sum is
   meant cannot be seen from the shape.
+
+Placements:
+
+- A placement is offered for the closest runner-up only. A third column
+  that could be the axis is never shown.
+- A tie is read from the slot scores, which know kinds of columns and
+  their order, not what a reader cares about. Two columns of names
+  always tie near 50%.
+- A column that only repeats the dimension at another level ties with
+  it: a year beside a date, a second date column. It is then offered as
+  the axis, high in the list, though it adds little.
+- With two columns of numbers, the placement swaps the axes of a curve as
+  well as of a scatter.
+- A placement runs the networks a second time when the table is read:
+  on a table of 3,000 rows this doubles the wait.
 
 Scatter:
 

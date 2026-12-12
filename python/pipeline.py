@@ -105,15 +105,18 @@ def role_of(rd, c):
     return role
 
 
-def recommend(grid, info=None):
+def recommend(grid, info=None, placement=None):
     """Runs both networks on a clean rectangle of text. Returns a dict with
     every decision and what the spec writer needs. `info` is what the input
     network decided, if it cleaned the table: the units it took off the
-    numbers go into the names of their columns."""
+    numbers go into the names of their columns. `placement` asks for
+    another placement of the columns, one that the chart network offered
+    as an alternative: the same weights then decide that chart."""
+    source = grid
     # One forward pass. The type network reads the table both as it lies
     # and turned; the chart network runs on each reading, and the two
     # answers are mixed by the orientation probabilities.
-    p_orientation, readings = type_net.forward(grid)
+    p_orientation, readings = type_net.forward(grid, placement)
     made = [k for k in (0, 1) if readings[k] is not None]
     probs = sum(p_orientation[k] * chart_net.forward(readings[k]["inputs"]) for k in made) \
         / sum(p_orientation[k] for k in made)
@@ -149,7 +152,7 @@ def recommend(grid, info=None):
         grid = [row + ["1"] for row in grid]
         names, titles, units = names + [COUNTED], titles + [COUNTED], units[:n] + [""]
         measures, groups = [n], [[n]]
-    return dict(width=n, grid=grid, names=names, titles=titles, units=units[:len(names)], columns=[[row[c] for row in grid] for c in range(len(names))],
+    return dict(source=source, width=n, grid=grid, names=names, titles=titles, units=units[:len(names)], columns=[[row[c] for row in grid] for c in range(len(names))],
                 roles=[role_of(rd, c) for c in range(n)], p_roles=rd["p_roles"],
                 orientation=type_net.ORIENTATION[k], p_orientation=p_orientation,
                 header="header" if has_header else "no header", p_header=rd["p_header"],
@@ -480,11 +483,26 @@ def table_spec(r):
     return spec
 
 
+def placed(r, name):
+    """The recommendation for another placement of the columns."""
+    return recommend(r["source"], r["input"], placement=name)
+
+
+def placement_label(r, name):
+    """What a placement changes, in words: "product on the axis"."""
+    other = placed(r, name)
+    if name == "axis":
+        return f"{other['titles'][other['di']]} on the axis" if other["di"] is not None else "no axis"
+    return f"{other['titles'][other['si']]} as the colour" if other["si"] is not None else "no colour"
+
+
 def alternative_spec(r, name):
     """The spec of one alternative. Each is the recommended spec with one
     thing changed, so that it shows the same columns in the same slots."""
     if name == "table":
         return table_spec(r)
+    if name in chart_net.PLACEMENTS:             # the same table with the columns placed otherwise, decided anew
+        return {k: v for k, v in full_spec(placed(r, name)).items() if k != "$schema"}
     if name in ("scatter", "bubble"):            # the measures against each other; the dimension labels the points
         return scatter_spec(r, *r["scatter_measures"][:3 if name == "bubble" else 2], label=r["di"])
     if r["mark"] == "rect":                      # a matrix is drawn from its bars, and so are its alternatives
@@ -573,7 +591,8 @@ def alternatives_sheet(r):
             spec["mark"] = {"type": "text", "fontSize": 30}
         return {"vconcat": [spec], "title": {"text": label, "anchor": "start", "color": colour, "fontSize": 13}}
     panels = [panel(full_spec(r), f"recommended: {r['mark']}", "black")]
-    panels += [panel(spec, f"{name}  {p:.0%}", "#555") for name, p, spec in alternatives(r)]
+    panels += [panel(spec, f"{placement_label(r, name) if name in chart_net.PLACEMENTS else name}  {p:.0%}", "#555")
+               for name, p, spec in alternatives(r)]
     return {"$schema": "https://vega.github.io/schema/vega-lite/v5.json", "hconcat": panels, "spacing": 40,
             "resolve": {"scale": {"color": "independent", "size": "independent"}}}
 
