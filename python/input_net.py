@@ -75,16 +75,16 @@ DELIMITER_NAMES = ["comma", "semicolon", "tab", "pipe", "space"]
 DELIMITER_BIAS = np.array([0.0, 0.1, 0.15, 0.05, -0.3])
 MAX_LINES = 200
 
-SAME1 = Layer(["count", "first"])
+SAME1 = Layer(["count", "first"])   # does a line have a delimiter as often as the first line: more, fewer, at all
 SAME1.unit("more", {"count": 1, "first": -1})
 SAME1.unit("fewer", {"count": -1, "first": 1})
 SAME1.at_least("present", {"count": 1}, 1)
 SAME1.freeze()
-SAME2 = Layer(SAME1.names)
+SAME2 = Layer(SAME1.names)   # as many as the first line, and at least one
 SAME2.unit("same", {"more": -1, "fewer": -1}, 1)           # as many as the reference line
 SAME2.unit("present", r("present"))
 SAME2.freeze()
-FITS = Layer(["same", "present"])
+FITS = Layer(["same", "present"])   # a delimiter fits if the lines agree on its count
 FITS.unit("fits", {"same": 1, "present": 1}, -1)           # every line has it, and equally often
 FITS.freeze()
 
@@ -133,7 +133,7 @@ def delimiter(text):
 # ---- format head --------------------------------------------------------------
 # JSON, one object per line or one array of objects, against delimited text.
 FORMAT = ["delimited", "json"]
-FORMAT1 = Layer(["objects", "array"])
+FORMAT1 = Layer(["objects", "array"])   # JSON or delimited text
 FORMAT1.ramp("objects", {"objects": 1}, 0.85, 20.0)       # nearly every line is {...}
 FORMAT1.unit("array", {"array": 1})                        # or the whole text is [...]
 FORMAT1.freeze()
@@ -333,7 +333,7 @@ def encode_cell(text):
 
 # ---- decimal sign -----------------------------------------------------------
 DECIMAL = ["point", "comma"]
-SIGN1 = Layer(["only_point", "only_comma"])
+SIGN1 = Layer(["only_point", "only_comma"])   # the decimal sign: point or comma
 SIGN1.ramp("comma", {"only_comma": 1, "only_point": -1}, 0.0, 1.0)     # which reading has more cells of its own
 SIGN1.freeze()
 W_EVIDENCE, W_SEMICOLON = 2 * G, G / 2      # with no evidence: comma in a semicolon file, else point
@@ -357,14 +357,14 @@ LINE1.at_least("several", {"cells": 1}, 2)
 LINE1.at_least("one", {"labels": 1}, 1)
 LINE1.at_least("two", {"labels": 1}, 2)
 LINE1.freeze()
-LINE2 = Layer(LINE1.names)
+LINE2 = Layer(LINE1.names)   # a line is a header if its cells are labels where the lines below have values
 LINE2.unit("agrees", merge(r("most"), r("one"), r("several"), r("two", -1)), -2)
 LINE2.freeze()
-TAKE1 = Layer(["labelled", "column", "row"])
+TAKE1 = Layer(["labelled", "column", "row"])   # a cell of a label row or label column: is it a label to keep
 TAKE1.ramp("either", {"column": 1, "row": 1}, 0.5, 1.0)
 TAKE1.unit("labelled", {"labelled": 1})
 TAKE1.freeze()
-TAKE2 = Layer(TAKE1.names)
+TAKE2 = Layer(TAKE1.names)   # keep the label
 TAKE2.unit("take", merge(r("either"), {"labelled": 1}), -1)
 TAKE2.freeze()
 

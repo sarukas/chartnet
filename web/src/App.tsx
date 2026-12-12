@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Chart } from "./Chart";
+import { Network } from "./Network";
 import type { Recommendation } from "./pipeline";
 import { drawn } from "./pipeline";
 import { SAMPLES } from "./samples";
@@ -13,6 +14,7 @@ export function App() {
   const [open, setOpen] = useState(true);
   const [chosen, setChosen] = useState("recommended");
   const [info, setInfo] = useState(false);
+  const [net, setNet] = useState(false);
   const table = useTextTable(text);
   const grid = table.grid;
   const result = useRecommendation(table);
@@ -106,8 +108,18 @@ export function App() {
               >
                 i
               </button>
+              <button
+                className={net ? "info on" : "info"}
+                onClick={() => setNet(!net)}
+                aria-expanded={net}
+                aria-label="The networks and which units were active"
+                title="The networks and which units were active"
+              >
+                n
+              </button>
             </nav>
             {info && <Reading r={result.recommendation} ms={result.ms} />}
+            {net && <Network trace={result.trace} />}
             <Chart spec={chart.spec} />
           </>
         )}

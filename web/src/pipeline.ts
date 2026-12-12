@@ -4,7 +4,7 @@
 // into a spec with the data of the columns that the attention points at.
 import * as chartNet from "./net/chartNet";
 import type { InputInfo } from "./net/inputNet";
-import { argmax } from "./net/layers";
+import { argmax, forget, isWatching, show } from "./net/layers";
 import * as typeNet from "./net/typeNet";
 import type { Grid } from "./net/typeNet";
 import OUTLINES_JSON from "./net/outlines.json";
@@ -153,6 +153,13 @@ export function recommend(input: Grid, info: InputInfo | null = null, placement:
     weight += pOrientation[k];
   });
   probs = probs.map((v) => v / weight);
+  if (isWatching()) {
+    // For the network view: the chart network once more, on the reading that weighs most, and the mixed answer.
+    const main = readings.reduce((best, reading, k) => (reading && (best < 0 || pOrientation[k] > pOrientation[best]) ? k : best), -1);
+    forget("chart");
+    chartNet.forward(readings[main]!.inputs);
+    show("chart.probabilities", probs);
+  }
   const tokens = chartNet.decode(probs);
   // The score of each alternative is the probability of yes in its head.
   const altScores = Object.fromEntries(

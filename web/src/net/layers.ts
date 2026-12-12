@@ -7,6 +7,9 @@ export interface Layer {
   b: number[];
   names: string[];
   lookup: Record<string, number>;
+  inputs: string[]; // the name of each input, by position
+  purpose: string; // what the layer is for, from the comment where it is built
+  notes: Record<string, string>; // what a unit is for, by its name without + or -
 }
 
 export interface Weights {
@@ -32,6 +35,7 @@ export interface Weights {
     dateOrder: string[];
     const: Record<string, number>;
   };
+  input: { layers: Record<string, Layer> };
   chart: {
     layers: Record<string, Layer>;
     wOut: number[][];
@@ -59,7 +63,65 @@ export function linear(W: number[][], x: ArrayLike<number>, b?: number[]): numbe
 
 /** A ReLU layer. */
 export function relu(layer: Layer, x: ArrayLike<number>): number[] {
-  return layer.W.map((row, i) => Math.max(dot(row, x) + layer.b[i], 0));
+  const out = layer.W.map((row, i) => Math.max(dot(row, x) + layer.b[i], 0));
+  if (watching) watch(layer, out);
+  return out;
+}
+
+// ---- what the units did, for the network view ---------------------------
+// A layer runs once for the chart network and once per cell, column or pair
+// of columns elsewhere. The view shows, per unit, in how many of the runs it
+// was active and the highest value it reached.
+export interface Seen {
+  runs: number;
+  active: number[]; // per unit: the runs in which it was above zero
+  top: number[]; // per unit: its highest value
+}
+
+export interface Trace {
+  layers: Record<string, Seen>; // by "type.C1", "chart.L3", "input.I1"
+  values: Record<string, number[]>; // other vectors worth showing: the chart network's inputs and probabilities
+}
+
+const NAME_OF = new Map<Layer, string>();
+for (const net of ["input", "type", "chart"] as const)
+  for (const [name, layer] of Object.entries((raw as unknown as Record<string, { layers: Record<string, Layer> }>)[net].layers))
+    NAME_OF.set(layer, `${net}.${name}`);
+
+let watching: Trace | null = null;
+
+function watch(layer: Layer, out: number[]): void {
+  const name = NAME_OF.get(layer);
+  if (!name) return;
+  const seen = (watching!.layers[name] ??= { runs: 0, active: out.map(() => 0), top: out.map(() => 0) });
+  seen.runs += 1;
+  out.forEach((v, i) => {
+    if (v > 1e-9) seen.active[i] += 1;
+    if (v > seen.top[i]) seen.top[i] = v;
+  });
+}
+
+/** Keeps a vector for the network view, if one is being recorded. */
+export function show(name: string, values: number[]): void {
+  if (watching) watching.values[name] = values;
+}
+
+/** Drops what was recorded for the layers of one network, to record it again. */
+export function forget(net: string): void {
+  if (watching) for (const name of Object.keys(watching.layers)) if (name.startsWith(net + ".")) delete watching.layers[name];
+}
+
+export const isWatching = (): boolean => watching !== null;
+
+/** Runs a function and records what every layer did meanwhile. */
+export function traced<T>(run: () => T): [T, Trace] {
+  const before = watching;
+  const trace: Trace = (watching = { layers: {}, values: {} });
+  try {
+    return [run(), trace];
+  } finally {
+    watching = before;
+  }
 }
 
 export function softmax(z: number[]): number[] {

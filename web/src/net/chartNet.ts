@@ -1,7 +1,7 @@
-// The chart network: 19 inputs, three ReLU layers with skip connections,
-// 47 probabilities in 19 heads. See python/chart_net.py for how each unit
+// The chart network: its inputs, three ReLU layers with skip connections,
+// and a softmax per head. See python/chart_net.py for how each unit
 // is chosen; this file only runs the exported weights.
-import { WEIGHTS, argmax, linear, relu, softmax } from "./layers";
+import { WEIGHTS, argmax, linear, relu, show, softmax } from "./layers";
 
 const { layers, wOut, bOut } = WEIGHTS.chart;
 export const HEADS = WEIGHTS.chart.heads;
@@ -21,6 +21,8 @@ export function forward(x: number[]): number[] {
     out.push(...softmax(z.slice(i, i + tokens.length)));
     i += tokens.length;
   }
+  show("chart.inputs", x);
+  show("chart.probabilities", out);
   return out;
 }
 

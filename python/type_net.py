@@ -479,7 +479,7 @@ def even_spacing(x, weights):
 
 # A cloud: the measure jumps between neighbours.
 ROUGH_AT = 0.38
-CLOUD1 = Layer(["rough"])
+CLOUD1 = Layer(["rough"])   # a measure that jumps between neighbours is a cloud, not a curve
 CLOUD1.ramp("rough", {"rough": 1}, ROUGH_AT, 8.0)     # 0.32 is still a curve, 0.44 a cloud
 CLOUD1.freeze()
 
@@ -505,7 +505,7 @@ PURITY.unit("dates", {"date": 2}, -1)
 PURITY.unit("text", {"number": -2, "date": -2}, 1)
 PURITY.at_least("evidence", {"cells": 1}, 2)
 PURITY.freeze()
-PURE = Layer(PURITY.names)
+PURE = Layer(PURITY.names)   # a column is pure if its cells are of one kind and there are enough of them
 PURE.unit("pure", merge({"numbers": 1, "dates": 1, "text": 1}, r("evidence")), -1)
 PURE.freeze()
 ORIENTATION = ["tall", "wide"]     # tall: records in rows. wide: records in columns.
@@ -545,10 +545,10 @@ HEAD1.unit("year_over_others", {"first_year": 1, "year": -1})
 HEAD1.unit("number_over_numbers", {"first_number": 1, "number": 1}, -1)
 HEAD1.unit("date_over_dates", {"first_date": 1, "date": 1}, -1)
 HEAD1.freeze()
-HEAD2 = Layer(HEAD1.names)
+HEAD2 = Layer(HEAD1.names)   # evidence against a header: the first line reads like the lines below it
 HEAD2.unit("against", {"number_over_numbers": 1, "year_over_others": -1, "date_over_dates": 1})
 HEAD2.freeze()
-ROWS2 = Layer(["rows"])
+ROWS2 = Layer(["rows"])   # a table needs two rows to have a header
 ROWS2.at_least("rows2", {"rows": 1}, 2)
 ROWS2.freeze()
 HEADER = ["header", "no header"]
@@ -576,12 +576,12 @@ YEARS1 = Layer(["years", "grid"])
 YEARS1.ramp("mostly", {"years": 1}, 0.85, 20.0)
 YEARS1.ramp("grid", {"grid": 1}, 0.85, 20.0)
 YEARS1.freeze()
-YEARS2 = Layer(YEARS1.names)
+YEARS2 = Layer(YEARS1.names)   # a column of years before 1900: mostly years and evenly spaced
 YEARS2.unit("old_dates", merge(r("mostly"), r("grid")), -1)
 YEARS2.freeze()
 COLUMN_IN = ["number", "date", "year", "geo", "distinct", "grid", "old_dates"]
 SHARE, K = 0.85, 20.0      # "nearly all cells": the ramp runs from 0.825 to 0.875
-R1 = Layer(COLUMN_IN)
+R1 = Layer(COLUMN_IN)   # the role of a column, layer 1: shares of numbers, dates and places, and how many distinct values
 R1.ramp("numbers", {"number": 1}, SHARE, K)
 R1.ramp("dates", {"date": 1, "year": 1, "old_dates": 1}, SHARE, K)
 R1.ramp("places", {"geo": 1}, SHARE, K)
@@ -593,7 +593,7 @@ R1.at_least("many", {"distinct": 1}, 11)
 R1.ramp("growing", {"distinct": 1}, 10, 1 / 20)              # distinct / 20, up to 1
 R1.ramp("too_many", {"distinct": 1}, 40, 1 / 40)             # falls back to 0 from 20 to 60 values
 R1.freeze()
-R2 = Layer(R1.names)
+R2 = Layer(R1.names)   # the role of a column, layer 2: date, place, text, number, or a number that is a scale
 R2.unit("date", r("dates"))
 R2.unit("geo", merge(r("places"), r("dates", -1)))
 R2.unit("number", merge(r("numbers"), r("dates", -1)))
@@ -664,10 +664,10 @@ MULTI.freeze()
 ANY = Layer(["labels"])
 ANY.at_least("labelled", {"labels": 1}, 1)
 ANY.freeze()
-LONE = Layer(["scale", "wide", "labelled", "multi"])
+LONE = Layer(["scale", "wide", "labelled", "multi"])   # a scale that is the only label of a wide table
 LONE.unit("lone_scale", {"scale": 1, "wide": 1, "labelled": 1, "multi": -1}, -2)
 LONE.freeze()
-SLOT1 = Layer(["date", "geo", "text", "number", "scale", "detail", "multi", "date_label", "long_date", "lone_scale"])
+SLOT1 = Layer(["date", "geo", "text", "number", "scale", "detail", "multi", "date_label", "long_date", "lone_scale"])   # how well a column suits the axis of the chart
 SLOT1.unit("pass", {"date": 4, "geo": 2.5, "text": 2.5, "number": 0.5, "scale": 2.4, "detail": 0.5,
                     "date_label": -1.5, "long_date": 0.5, "lone_scale": -2.4})
 SLOT1.unit("number_with_company", {"number": 0.5, "multi": 0.5}, -0.5)
@@ -687,17 +687,17 @@ CODE1.ramp("whole", {"whole": 1}, 0.95, 20.0)
 CODE1.at_least("twice", {"rows": 1, "distinct": -2}, 0)
 CODE1.unit("number", {"number": 1})
 CODE1.freeze()
-CODE2 = Layer(CODE1.names)
+CODE2 = Layer(CODE1.names)   # a whole number with few values is a code, not a quantity
 CODE2.unit("code", merge(r("whole"), r("twice"), {"number": 1}), -2)
 CODE2.freeze()
-ASIDE1 = Layer(["code", "full", "pairs", "axis_distinct", "axis_rows", "is_axis"])
+ASIDE1 = Layer(["code", "full", "pairs", "axis_distinct", "axis_rows", "is_axis"])   # a code beside the axis: does it cross the axis or describe it
 ASIDE1.ramp("full", {"full": 1}, 0.95, 20.0)                          # pairs = its values x the dimension's
 ASIDE1.at_least("splits", {"pairs": 1, "axis_distinct": -1}, 1)       # several values under one dimension value
 ASIDE1.at_least("axis_repeats", {"axis_rows": 1, "axis_distinct": -1}, 1)
 ASIDE1.unit("code", {"code": 1})
 ASIDE1.unit("is_axis", {"is_axis": 1})
 ASIDE1.freeze()
-ASIDE2 = Layer(ASIDE1.names)
+ASIDE2 = Layer(ASIDE1.names)   # crossed with the axis, or an attribute of its values
 ASIDE2.unit("crossed", merge(r("full"), {"code": 1, "is_axis": -5}), -1)
 ASIDE2.unit("attribute", merge(r("splits", -1), r("axis_repeats"), {"code": 1, "is_axis": -5}), -1)
 ASIDE2.freeze()
@@ -713,13 +713,13 @@ NAMES.at_least("own_names", {"distinct": 1, "rows": -OWN_NAMES}, 0)   # most row
 NAMES.unit("names", {"names": 1})
 NAMES.unit("multi", {"multi": 1})
 NAMES.freeze()
-NAMED = Layer(NAMES.names)
+NAMED = Layer(NAMES.names)   # a column whose values name the rows
 NAMED.unit("named", merge(r("own_names"), {"names": 1, "multi": 1}), -2)
 NAMED.freeze()
-UNIQUE = Layer(["distinct", "rows"])
+UNIQUE = Layer(["distinct", "rows"])   # a value of its own in every row
 UNIQUE.ramp("unique", {"distinct": 1, "rows": -1}, -1.5, 1.0)       # a value of its own in every row, or all but one
 UNIQUE.freeze()
-IDENT = Layer(["scale", "jumps", "named", "unique"])
+IDENT = Layer(["scale", "jumps", "named", "unique"])   # an identifier: a number that names rows and is not a quantity
 IDENT.unit("identifier", {"scale": 1, "jumps": 1, "named": 1, "unique": 1}, -3)
 IDENT.freeze()
 # A key: whole numbers, one of its own in every row, rising down the table,
@@ -736,7 +736,7 @@ KEYED.unit("unique", {"unique": 1})
 KEYED.unit("named", {"named": 1})
 KEYED.unit("jumps", {"jumps": 1})
 KEYED.freeze()
-KEY_NUMBER = Layer(KEYED.names)
+KEY_NUMBER = Layer(KEYED.names)   # a whole number that rises with the rows and is unique: a key
 KEY_NUMBER.unit("key", merge(r("whole"), r("rising"), {"number": 1, "unique": 1, "named": 1, "jumps": 1}), -5)
 KEY_NUMBER.freeze()
 # A row number: it starts at 0 or 1 and goes up by exactly 1 in every row,
@@ -748,7 +748,7 @@ ROW_NUMBER.ramp("from_start", {"first": -1}, -1.5, 1.0)              # the first
 ROW_NUMBER.unit("number", {"number": 1})
 ROW_NUMBER.unit("named", {"named": 1})
 ROW_NUMBER.freeze()
-ROW_NUMBER2 = Layer(ROW_NUMBER.names)
+ROW_NUMBER2 = Layer(ROW_NUMBER.names)   # a column that counts the rows from the start
 ROW_NUMBER2.unit("row_number", merge(r("by_one"), r("from_start"), {"number": 1, "named": 1}), -3)
 ROW_NUMBER2.freeze()
 NAMES_GAIN = 2.5        # lifts the names of the rows (2.5) above a scale (3.4) and a date (4.5)
@@ -771,7 +771,7 @@ REL1.ramp("size", {"distinct": 1}, MAX_FACET_ROWS / 2, 1 / MAX_FACET_ROWS)     #
 for name in ["candidate", "axis_categorical", "is_axis", "ordered"]:
     REL1.unit(name, {name: 1})
 REL1.freeze()
-REL2 = Layer(REL1.names)
+REL2 = Layer(REL1.names)   # how a column relates to the axis: crossed with it, its parent, or one to one
 REL2.unit("crossed", merge(r("axis_repeats"), r("value_repeats"), {"candidate": 1, "is_axis": -5}), -2)
 # a parent only splits bars: a quarter must not cut a line over its months
 REL2.unit("parent", merge(r("value_repeats"), r("axis_repeats", -1), r("several"),
@@ -785,7 +785,7 @@ REL2.unit("colour_size", merge(r("size"), {"ordered": -1}))
 # one value of it for each value of the dimension, and one of the dimension for each of its own
 REL2.unit("one_to_one", merge(r("axis_repeats", -1), r("value_repeats", -1), {"is_axis": -5}), 1)
 REL2.freeze()
-REL3 = Layer(REL2.names)
+REL3 = Layer(REL2.names)   # where such a column goes: colour, panels, or nowhere
 REL3.unit("colour_crossed", {"crossed": 1, "few": 1}, -1)
 REL3.unit("colour_parent", {"parent": 1, "few": 1}, -1)
 REL3.unit("facet_crossed", {"crossed": 1, "fits_rows": 1}, -1)
@@ -914,14 +914,14 @@ def slots(roles, relate, identifier, named, placement=None):
 # every measure lands in one group and every group can be drawn.
 NEAR = 0.5
 SEEN, ROOM = 0.1, 4.0
-TOGETHER1 = Layer(["below_top", "above_bottom", "size", "measure"])
+TOGETHER1 = Layer(["below_top", "above_bottom", "size", "measure"])   # does a measure fit on the axis of the first measure: the ranges overlap and the sizes are alike
 TOGETHER1.ramp("below_top", {"below_top": 1}, -NEAR, 20.0)          # its lowest value is not far above the first's highest
 TOGETHER1.ramp("above_bottom", {"above_bottom": 1}, -NEAR, 20.0)    # its highest value is not far below the first's lowest
 TOGETHER1.ramp("seen", {"size": 1}, SEEN, 20.0)                     # its largest value is not tiny next to the first's
 TOGETHER1.ramp("fits", {"size": -1}, -ROOM, 5.0)                    # and does not dwarf the first
 TOGETHER1.unit("measure", {"measure": 1})
 TOGETHER1.freeze()
-TOGETHER2 = Layer(TOGETHER1.names)
+TOGETHER2 = Layer(TOGETHER1.names)   # the measure joins the axis of the first
 TOGETHER2.unit("joins", merge(r("below_top"), r("above_bottom"), r("seen"), r("fits"), {"measure": 1}), -4)
 TOGETHER2.freeze()
 
@@ -965,7 +965,7 @@ COPY = Layer(["same", "measure"])
 COPY.ramp("copy", {"same": 1}, 0.97, 50.0)
 COPY.unit("measure", {"measure": 1})
 COPY.freeze()
-OWN = Layer(COPY.names)
+OWN = Layer(COPY.names)   # a measure of its own: not a copy of another
 OWN.unit("own", merge(r("copy", -1), {"measure": 1}))
 OWN.freeze()
 
@@ -985,14 +985,14 @@ SQUARE.freeze()
 FLAT = Layer(["spread"])
 FLAT.unit("flat", {"spread": -200}, 1)
 FLAT.freeze()
-ALL = Layer(["a", "b", "c"])
+ALL = Layer(["a", "b", "c"])   # three conditions hold together
 ALL.unit("all", {"a": 1, "b": 1, "c": 1}, -2)
 ALL.freeze()
-INVERSE = Layer(["product"])
+INVERSE = Layer(["product"])   # is the product of two columns 1: one is the inverse of the other
 INVERSE.unit("over", {"product": 50}, -50)
 INVERSE.unit("under", {"product": -50}, 50)
 INVERSE.freeze()
-ONE = Layer(INVERSE.names)
+ONE = Layer(INVERSE.names)   # the product is 1
 ONE.unit("one", {"over": -1, "under": -1}, 1)       # the product is 1, within two percent
 ONE.freeze()
 MAX_SUMS = 8       # sums are tried over the first measures only: the search is cubic
@@ -1047,7 +1047,7 @@ SPREAD1.at_least("varied", {"values": 1}, 12)
 SPREAD1.unit("text", {"text": 1})
 SPREAD1.unit("split", {"split": 1})
 SPREAD1.freeze()
-SPREAD2 = Layer(SPREAD1.names)
+SPREAD2 = Layer(SPREAD1.names)   # the table is one measure spread over several columns
 SPREAD2.unit("spread", merge(r("some"), r("several", -1), r("two"), r("few"), r("deep"), r("varied"), {"text": 1, "split": -1}), -5)
 SPREAD2.freeze()
 SECOND = 0.3       # the mean per group stays a fair second reading, however clear the spread
@@ -1060,7 +1060,7 @@ SPAN1.at_least("three", {"measures": 1}, 3)
 SPAN1.ramp("never_above", {"not_above": 1}, 0.995, 200.0)
 SPAN1.ramp("mostly_below", {"below": 1}, 0.85, 20.0)
 SPAN1.freeze()
-SPAN2 = Layer(SPAN1.names)
+SPAN2 = Layer(SPAN1.names)   # two or three measures form a range: one is never above the other
 SPAN2.unit("span", merge(r("two"), r("three", -1), r("never_above"), r("mostly_below")), -2)
 SPAN2.freeze()
 
@@ -1071,7 +1071,7 @@ SPAN2.freeze()
 # read from the header, as a place is read from a lexicon, and the numbers
 # can only take it back.
 LATITUDE, LONGITUDE = ("lat", "latitude"), ("lon", "long", "lng", "longitude")
-PLACE = Layer(["latitude", "longitude"])
+PLACE = Layer(["latitude", "longitude"])   # a latitude and a longitude together are a position
 PLACE.unit("position", {"latitude": 1, "longitude": 1}, -1)
 PLACE.freeze()
 
@@ -1082,7 +1082,7 @@ def coordinate(text, words):
     return float(letters.endswith(words))
 
 
-KEY = Layer(["dimension", "colour", "facet1", "facet2"])
+KEY = Layer(["dimension", "colour", "facet1", "facet2"])   # a row counts if none of its key cells is missing
 KEY.unit("all", {"dimension": 1, "colour": 1, "facet1": 1, "facet2": 1}, -3)   # a row counts if no key cell is missing
 KEY.freeze()
 

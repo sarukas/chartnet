@@ -17,6 +17,7 @@ import chart_net
 import input_net
 import limits
 import pipeline
+import re
 import type_net
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,8 +35,46 @@ def clean(v):
     return v
 
 
-def layer(l):
-    return {"W": l.W, "b": l.b, "names": l.names, "lookup": l.lookup}
+UNIT = re.compile(r'^\s*(\w+)\.(?:unit|ramp|at_least)\(\s*f?"([^"]+)"')
+LAYER = re.compile(r'^(\w+) = Layer\(')
+
+
+def purposes(module):
+    """What each unit and each layer is for, in the words of the source:
+    the comment at the end of the line that builds it, or else the comment
+    lines right above. The network view of the page shows them."""
+    units, layers, above = {}, {}, []
+    for line in Path(module.__file__).read_text().split("\n"):
+        code, _, comment = line.partition("  # ")
+        if line.lstrip().startswith("#"):
+            if not line.lstrip().startswith("# ----"):       # a section heading is not a purpose
+                above.append(line.lstrip("# ").strip())
+            continue
+        if not line.strip():
+            above = []
+            continue
+        found, made = UNIT.match(code), LAYER.match(code)
+        note = comment.strip() or " ".join(above)
+        if found:
+            units.setdefault(found[1], {})[found[2]] = note
+        elif made:
+            layers[made[1]] = note
+        if not found:
+            above = []
+    return units, layers
+
+
+def layers(module, names):
+    units, made = purposes(module)
+
+    def layer(name):
+        l = getattr(module, name)
+        inputs = [""] * l.width
+        for k, i in l.inputs.items():
+            inputs[i] = inputs[i] or k
+        return {"W": l.W, "b": l.b, "names": l.names, "lookup": l.lookup, "inputs": inputs,
+                "purpose": made.get(name, ""), "notes": {k: v for k, v in units.get(name, {}).items() if v}}
+    return {name: layer(name) for name in names}
 
 
 def sparse(filters):
@@ -46,7 +85,7 @@ def input_weights():
     n = input_net
     names = ["SAME1", "SAME2", "FITS", "FORMAT1", "I1", "I2", "I3", "SIGN1", "LINE1", "LINE2", "TAKE1", "TAKE2"]
     return {
-        "layers": {name: layer(getattr(n, name)) for name in names},
+        "layers": layers(n, names),
         "charEmb": n.CHAR_EMB, "sameAs": {k: ord(v) for k, v in n.SAME_AS.items()},
         "filters": sparse(n.FILTERS), "filterBias": n.FILTER_BIAS, "convPool": n.CONV_POOL,
         "nullMemory": n.NULL_MEMORY, "currencyMemory": n.CURRENCY_MEMORY,
@@ -65,7 +104,7 @@ def weights():
     filters = sparse(t.FILTERS)
     return {
         "type": {
-            "layers": {name: layer(getattr(t, name)) for name in type_layers},
+            "layers": layers(t, type_layers),
             "charEmb": t.CHAR_EMB, "filters": filters, "filterBias": t.FILTER_BIAS, "convPool": t.CONV_POOL,
             "fpChar": t.FP_CHAR, "fpPos": t.FP_POS, "fold": t.FOLD, "placeMemory": t.PLACE_MEMORY, "codeMemory": t.CODE_MEMORY,
             "C4": t.C4, "roleW": t.ROLE_W, "orderW": t.ORDER_W, "orderB": t.ORDER_B,
@@ -78,7 +117,7 @@ def weights():
                       "FP_POSITIONS": t.FP_POSITIONS, "TAPS": t.TAPS, "MAX_SUMS": t.MAX_SUMS, "NAMES_GAIN": t.NAMES_GAIN, "BESIDE": t.BESIDE, "TIE": t.TIE, "EXPLAINS": t.EXPLAINS, "FAR": t.FAR, "RUNNERS": t.RUNNERS, "SECOND": t.SECOND},
         },
         "chart": {
-            "layers": {name: layer(getattr(c, name)) for name in ["L1", "L2", "L3"]},
+            "layers": layers(c, ["L1", "L2", "L3"]),
             "wOut": c.W_OUT, "bOut": c.B_OUT, "heads": c.HEADS, "alternatives": c.ALTERNATIVES, "placements": c.PLACEMENTS, "inputs": c.INPUTS,
         },
         "input": input_weights(),

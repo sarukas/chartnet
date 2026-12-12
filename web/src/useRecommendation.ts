@@ -2,6 +2,7 @@
 // pure functions, so the result is simply recomputed when the table changes.
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { INPUTS, PLACEMENTS } from "./net/chartNet";
+import { Trace, traced } from "./net/layers";
 import { NoChart, Recommendation, Spec, Table, alternatives, cleanText, fullSpec, placementLabel, recommend } from "./pipeline";
 
 export interface ChartOption {
@@ -14,7 +15,10 @@ export interface ChartOption {
 export type Result =
   | { status: "empty" }
   | { status: "none"; message: string }
-  | { status: "ok"; recommendation: Recommendation; charts: ChartOption[]; ms: number };
+  | { status: "ok"; recommendation: Recommendation; charts: ChartOption[]; ms: number; trace: Trace };
+
+// What the input network did when it cleaned a table, kept beside the table for the network view.
+const INPUT_TRACE = new WeakMap<Table, Trace>();
 
 /** Runs the networks on a clean table: the recommended chart first, then
  *  every workable alternative, best first. */
@@ -22,7 +26,9 @@ export function recommendCharts(table: Table | null): Result {
   if (!table || !table.grid.length || !table.grid[0].length) return { status: "empty" };
   const start = performance.now();
   try {
-    const r = recommend(table.grid, table.info);
+    const [r, seen] = traced(() => recommend(table.grid, table.info));
+    const input = INPUT_TRACE.get(table);
+    const trace: Trace = { layers: { ...input?.layers, ...seen.layers }, values: { ...input?.values, ...seen.values } };
     const charts: ChartOption[] = [
       { name: "recommended", label: FORM_NAMES[r.form] ?? MARK_NAMES[r.mark] ?? r.mark, score: null, spec: fullSpec(r) },
       ...alternatives(r).map((a) => lazy({
@@ -34,7 +40,7 @@ export function recommendCharts(table: Table | null): Result {
         make: () => ({ ...SCHEMA, ...a.spec }),
       })),
     ];
-    return { status: "ok", recommendation: r, charts, ms: performance.now() - start };
+    return { status: "ok", recommendation: r, charts, ms: performance.now() - start, trace };
   } catch (e) {
     if (e instanceof NoChart) return { status: "none", message: e.message };
     throw e;
@@ -69,7 +75,11 @@ export function useRecommendation(table: Table | null): Result {
  *  spelled and cleans it. */
 export function useTextTable(text: string): Table {
   const settled = useSettled(text, TYPING_PAUSE);
-  return useMemo(() => cleanText(settled), [settled]);
+  return useMemo(() => {
+    const [table, trace] = traced(() => cleanText(settled));
+    INPUT_TRACE.set(table, trace);
+    return table;
+  }, [settled]);
 }
 
 const TYPING_PAUSE = 250; // ms without a keystroke before the networks read the text again
