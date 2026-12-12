@@ -41,12 +41,14 @@ function fingerprint(points: number[], fold: boolean): Vec {
 
 /** Attention to the place memory: 1 for a known place, 0 for any other text. */
 function placeBit(points: number[]): number {
-  const fp = fingerprint(points, true);
+  // Names are met whatever their case; codes as written, in capitals: "OK" is Oklahoma, "ok" is a word.
   let sum = 0;
-  for (const place of T.placeMemory) {
-    let d2 = 0;
-    for (let d = 0; d < FP_DIM; d++) d2 += (place[d] - fp[d]) ** 2;
-    sum += Math.max(1 - d2, 0);
+  for (const [memory, fp] of [[T.placeMemory, fingerprint(points, true)], [T.codeMemory, fingerprint(points, false)]] as const) {
+    for (const place of memory) {
+      let d2 = 0;
+      for (let d = 0; d < FP_DIM; d++) d2 += (place[d] - fp[d]) ** 2;
+      sum += Math.max(1 - d2, 0);
+    }
   }
   return sum;
 }

@@ -51,7 +51,21 @@ oregon, pennsylvania, rhode island, south carolina, south dakota, tennessee, tex
 vermont, virginia, washington, west virginia, wisconsin, wyoming
 """.split(",")]
 
-PLACES = COUNTRIES + ISO2 + US_STATES
+# Three-letter country codes, and the postal abbreviations of the US states.
+ISO3 = """are afg alb arm ago arg aut aus aze bih bgd bel bfa bgr bdi ben brn bol bra bhs btn bwa blr blz can
+cod caf cog che civ chl cmr chn col cri cub cyp cze deu dji dnk dom dza ecu est egy eri esp eth fin
+fji fra gab gbr geo gha gmb gin gnq grc gtm gnb guy hnd hrv hti hun idn irl isr ind irq irn isl ita
+jam jor jpn ken kgz khm prk kor kwt kaz lao lbn lka lbr lso ltu lux lva lby mar mda mne mdg mkd mli
+mmr mng mrt mwi mex mys moz nam ner nga nic nld nor npl nzl omn pan per png phl pak pol pri pse prt
+pry qat rou srb rus rwa sau sdn swe svn svk sle sen som sur ssd slv syr swz tcd tgo tha tjk tkm tun
+tur tto twn tza ukr uga usa ury uzb ven vnm vut yem zaf zmb zwe""".split()
+
+STATE_CODES = """ak al ar az ca co ct de fl ga hi ia id il in ks ky la ma md me mi mn mo ms mt nc nd ne nh nj nm nv
+ny oh ok or pa ri sc sd tn tx ut va vt wa wi wv wy""".split()
+
+PLACE_NAMES = COUNTRIES + US_STATES                       # read whatever their case
+PLACE_CODES = [c.upper() for c in ISO2 + ISO3 + STATE_CODES if c not in PLACE_NAMES]   # read in capitals only: "ok", "in" and "no" are words
+PLACES = PLACE_NAMES + PLACE_CODES
 
 # What stands for "no value" in exports of databases, sheets and statistics tools.
 NULLS = """null nil none na n/a nan #n/a #na #null! - -- --- ? . .. (null) <null> [null] \\n undefined""".split() + ["n.a.", "not available"]

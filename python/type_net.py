@@ -143,23 +143,34 @@ FOLD = np.array([ord(chr(c).lower()) if c < 128 else c for c in range(256)])
 
 
 def fingerprint(text, fold=False):
-    fp = np.zeros(FP_DIM)
-    for t, c in enumerate(text):
-        code = ord(c) if ord(c) < 128 else 128 + ord(c) % 128
-        fp += FP_CHAR[FOLD[code] if fold else code] * FP_POS[t % FP_POSITIONS]
-    return fp
+    if not text:
+        return np.zeros(FP_DIM)
+    codes = np.array([ord(c) if ord(c) < 128 else 128 + ord(c) % 128 for c in text])
+    if fold:
+        codes = FOLD[codes]
+    return (FP_CHAR[codes] * FP_POS[np.arange(len(codes)) % FP_POSITIONS]).sum(axis=0)
 
 
 # Place memory: the folded fingerprint of every country, country code and
 # US state. A cell attends to it with the equality score that counts
 # distinct values: relu(1 - squared distance), 1 for the same text and 0
 # for any other. The sum is the place bit.
-PLACE_MEMORY = np.array([fingerprint(p, fold=True) for p in sorted(set(vocab.PLACES))])
+PLACE_MEMORY = np.array([fingerprint(p, fold=True) for p in sorted(set(vocab.PLACE_NAMES))])
+# The codes are kept as written, in capitals, and met with the fingerprint
+# that sees case: "OK" is Oklahoma, "ok" is a word.
+CODE_MEMORY = np.array([fingerprint(p) for p in sorted(set(vocab.PLACE_CODES))])
+CODE_SQ = (CODE_MEMORY ** 2).sum(axis=1)
 
 
-def place_bit(text):
-    d2 = ((PLACE_MEMORY - fingerprint(text, fold=True)) ** 2).sum(axis=1)
-    return float(np.maximum(1 - d2, 0).sum())
+PLACE_SQ = (PLACE_MEMORY ** 2).sum(axis=1)
+
+
+def place_bit(text, fp=None):
+    fp = fingerprint(text, fold=True) if fp is None else fp
+    as_written = fingerprint(text)
+    name = np.maximum(1 - (PLACE_SQ + fp @ fp - 2 * PLACE_MEMORY @ fp), 0).sum()
+    code = np.maximum(1 - (CODE_SQ + as_written @ as_written - 2 * CODE_MEMORY @ as_written), 0).sum()
+    return float(name + code)
 
 
 # What the cell MLP reads: the pooled channels, the pooled filters, the place bit.
@@ -271,9 +282,11 @@ def encode_cell(text):
         conv = np.maximum(np.tensordot(windows, FILTERS, axes=([1, 2], [1, 2])) + FILTER_BIAS, 0).sum(axis=0)
     else:
         conv = np.zeros(len(FILTERS))
-    pooled = np.concatenate([x.sum(axis=0)[:10], CONV_POOL @ conv, [place_bit(text)]])
     # The fingerprint for comparing cells does not see case or runs of spaces: North, north and NORTH are one value.
-    return C4 @ C3(C2(C1(pooled))), fingerprint(" ".join(text.split()), fold=True)
+    one = " ".join(text.split())
+    fp = fingerprint(one, fold=True)
+    pooled = np.concatenate([x.sum(axis=0)[:10], CONV_POOL @ conv, [place_bit(text, fp if one == text else None)]])
+    return C4 @ C3(C2(C1(pooled))), fp
 
 
 def encode(grid):
@@ -313,9 +326,24 @@ def count_distinct(fp, weights):
     that finds no earlier match is a first occurrence, and the weighted sum
     of first occurrences is the number of distinct values."""
     fp, weights = fp[:MAX_ROWS], weights[:MAX_ROWS]
-    sq = (fp * fp).sum(axis=1)
-    match = np.maximum(1 - (sq[:, None] + sq[None, :] - 2 * fp @ fp.T), 0)
-    seen_before = np.tril(match, -1) @ weights
+    # Rows with the same fingerprint have the same row of attention, so the
+    # scores are worked out once per different fingerprint.
+    kinds, kind = np.unique(fp, axis=0, return_inverse=True)
+    kind = kind.reshape(-1)
+    sq = (kinds * kinds).sum(axis=1)
+    match = np.maximum(1 - (sq[:, None] + sq[None, :] - 2 * kinds @ kinds.T), 0)
+    order = np.argsort(kind, kind="stable")               # the cells of one fingerprint side by side, in file order
+    members = np.split(order, np.flatnonzero(np.diff(kind[order])) + 1)
+    before = [np.cumsum(weights[m]) for m in members]     # the weight of a fingerprint's cells up to each of them
+    seen_before = np.zeros(len(fp))
+    own = np.diagonal(match).copy()
+    if match.sum() - own.sum() < 1e-9:                    # nearly always: a fingerprint matches only itself
+        pairs = [(a, a) for a in range(len(kinds))]
+    else:
+        pairs = zip(*np.nonzero(match))
+    for a, b in pairs:
+        earlier = np.searchsorted(members[b], members[a])                 # how many cells of b stand before each cell of a
+        seen_before[members[a]] += match[a, b] * np.where(earlier > 0, before[b][earlier - 1], 0.0)
     return float(weights @ np.maximum(1 - seen_before, 0))
 
 
@@ -1462,7 +1490,8 @@ def main():
 
     print("\n== place memory and date order ==")
     places = [("France", 1), ("FRANCE", 1), ("france", 1), ("LT", 1), ("Texas", 1), ("United Kingdom", 1),
-              ("Francia", 0), ("Paris", 0), ("Franc", 0), ("Francee", 0), ("North", 0), ("", 0)]
+              ("OK", 1), ("USA", 1), ("DEU", 1),
+              ("ok", 0), ("no", 0), ("in", 0), ("Francia", 0), ("Paris", 0), ("Franc", 0), ("Francee", 0), ("North", 0), ("", 0)]
     orders = [("day above 12", ["3/5/2024", "25/5/2024", "7/6/2024"], "day first"),
               ("month position above 12", ["3/5/2024", "5/25/2024", "7/6/2024"], "month first"),
               ("slashes, nothing above 12", ["3/5/2024", "4/5/2024", "7/6/2024"], "month first"),

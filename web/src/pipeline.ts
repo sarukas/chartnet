@@ -644,8 +644,6 @@ function paint(spec: any, two = false): void {
 
 // Large numbers on an axis are written short: 1.2M, not 1,200,000.
 const COMPACT = "abs(datum.value) >= 10000 ? format(datum.value, '~s') : datum.label";
-const MAX_SHAPES = 6; // shapes that can still be told apart
-const LONG_LEGEND = 12; // from here on a legend is set in two columns
 const DRAWN_AS_ONE = ["arc", "rect", "geoshape", "text", "area", "boxplot"]; // marks that a legend does not dim
 
 /** What Vega-Lite can do for any chart with a colour for names, added in one
@@ -661,8 +659,8 @@ function dress(spec: any): void {
   const colour = enc.color;
   if (!colour || typeof colour !== "object" || !["nominal", "ordinal"].includes(colour.type) || !("field" in colour) || colour.legend === null) return;
   const domain: unknown[] = colour.scale?.domain ?? [];
-  if (domain.length > LONG_LEGEND) colour.legend = { ...colour.legend, columns: 2, symbolLimit: 0 };
-  if ((kind === "point" || kind === "circle") && domain.length >= 2 && domain.length <= MAX_SHAPES && colour.type === "nominal" && !("shape" in enc)) {
+  if (domain.length > WEIGHTS.limits.LONG_LEGEND) colour.legend = { ...colour.legend, columns: 2, symbolLimit: 0 };
+  if ((kind === "point" || kind === "circle") && domain.length >= 2 && domain.length <= WEIGHTS.limits.MAX_SHAPES && colour.type === "nominal" && !("shape" in enc)) {
     enc.shape = Object.fromEntries(Object.entries(colour).filter(([k]) => ["field", "type", "title", "sort", "scale", "legend"].includes(k)));
     enc.shape.scale = { domain };
   }
@@ -720,14 +718,13 @@ function rangeSpec(r: Recommendation): Spec {
   return { data: { values }, mark: { type: "bar", cornerRadius: 2 }, encoding: enc, width: 300, height: { step: 14 } };
 }
 
-const DENSITY_BINS = 40;
 
 /** The plane of two numbers in bins, each coloured by the number of rows in it. */
 function densitySpec(r: Recommendation): Spec {
   const names = r.titles;
   const [xi, yi] = r.channel === "detail" ? r.scatterMeasures : [r.di!, r.measures[0]];
   const values = r.grid.map((row) => ({ x: parseNumber(row[xi]), y: parseNumber(row[yi]) })).filter((v) => v.x !== null && v.y !== null);
-  const axis = (field: string, i: number): Spec => ({ field, type: "quantitative", bin: { maxbins: DENSITY_BINS }, title: names[i] });
+  const axis = (field: string, i: number): Spec => ({ field, type: "quantitative", bin: { maxbins: WEIGHTS.limits.DENSITY_BINS }, title: names[i] });
   return {
     data: { values },
     mark: "rect",
@@ -1021,7 +1018,11 @@ function rowsSpec(r: Recommendation, name: string): Spec {
   };
   if (name === "boxplot") {
     spec.mark = { type: "boxplot", extent: 1.5 };
-    enc.y.sort = null; // a box has no single value to sort by: the order of the file
+    if (byMean) {
+      // the boxes in the order of the bars and of the points: by their mean
+      spec.transform = [{ joinaggregate: [{ op: "mean", field: "value", as: "mean" }], groupby: ["dim"] }];
+      enc.y.sort = { field: "mean", op: "max", order: "descending" };
+    }
   } else {
     spec.mark = { type: "point", filled: true, size: 18, opacity: 0.45 };
     enc.tooltip = [
@@ -1077,11 +1078,10 @@ function parallelSpec(r: Recommendation): Spec {
   };
 }
 
-const TABLE_ROWS = 15;
 
 /** The table itself, as text marks: the first rows of what the networks read. */
 export function tableSpec(r: Recommendation): Spec {
-  const shown = r.grid.slice(0, TABLE_ROWS);
+  const shown = r.grid.slice(0, WEIGHTS.limits.TABLE_ROWS);
   const values: Spec[] = shown.flatMap((row, i) => row.slice(0, r.width).map((text, column) => ({ row: i, column, text })));
   r.titles.slice(0, r.width).forEach((text, column) => values.push({ row: -1, column, text }));
   const spec: Spec = {
@@ -1099,9 +1099,9 @@ export function tableSpec(r: Recommendation): Spec {
     ],
     view: { stroke: null },
   };
-  if (r.grid.length > TABLE_ROWS)
+  if (r.grid.length > WEIGHTS.limits.TABLE_ROWS)
     spec.title = {
-      text: `first ${TABLE_ROWS} of ${r.grid.length} rows`,
+      text: `first ${WEIGHTS.limits.TABLE_ROWS} of ${r.grid.length} rows`,
       orient: "bottom",
       fontSize: 10,
       fontWeight: "normal",

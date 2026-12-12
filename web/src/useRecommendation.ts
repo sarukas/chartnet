@@ -1,6 +1,6 @@
 // The reactive entry point: a table in, the charts out. The networks are
 // pure functions, so the result is simply recomputed when the table changes.
-import { useDeferredValue, useMemo } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { INPUTS, PLACEMENTS } from "./net/chartNet";
 import { NoChart, Recommendation, Spec, Table, alternatives, cleanText, fullSpec, placementLabel, recommend } from "./pipeline";
 
@@ -28,7 +28,7 @@ export function recommendCharts(table: Table | null): Result {
       ...alternatives(r).map((a) => lazy({
         name: a.name,
         // another placement of the columns says what it moves: "product on the axis"
-        label: PLACEMENTS.includes(a.name) ? placementLabel(r, a.name) : a.name === "grid" ? "bubble grid" : a.name === "stacked" ? "stacked bars" : a.name === "areas" ? "map" : a.name === "strip" ? "every row" : a.name === "parallel" ? "parallel lines" : a.name === "plain" ? (MARK_NAMES[r.mark] ?? r.mark) : a.name,
+        label: PLACEMENTS.includes(a.name) ? placementLabel(r, a.name) : a.name === "grid" ? "bubble grid" : a.name === "stacked" ? "stacked bars" : a.name === "grouped" ? "bars side by side" : a.name === "areas" ? "map" : a.name === "strip" ? "every row" : a.name === "parallel" ? "parallel lines" : a.name === "plain" ? (MARK_NAMES[r.mark] ?? r.mark) : a.name,
         // a placement is ranked by its head, and shown with the probability the type network gave it
         score: PLACEMENTS.includes(a.name) ? r.inputs[INPUTS.indexOf(`${a.name}_tie`)] : a.score,
         make: () => ({ ...SCHEMA, ...a.spec }),
@@ -68,5 +68,20 @@ export function useRecommendation(table: Table | null): Result {
 /** The table in a text field: the input network decides how the text is
  *  spelled and cleans it. */
 export function useTextTable(text: string): Table {
-  return useMemo(() => cleanText(text), [text]);
+  const settled = useSettled(text, TYPING_PAUSE);
+  return useMemo(() => cleanText(settled), [settled]);
+}
+
+const TYPING_PAUSE = 250; // ms without a keystroke before the networks read the text again
+
+/** A value that follows another once it has stopped changing. The networks
+ *  run on the page's own thread, so reading the table on every keystroke
+ *  would make typing lag; they read it when the typing pauses. */
+function useSettled<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(value), ms);
+    return () => window.clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
 }

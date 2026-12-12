@@ -44,6 +44,26 @@ ISO2 = {"ae": "united arab emirates", "af": "afghanistan", "al": "albania", "am"
         "tn": "tunisia", "tr": "turkey", "tt": "trinidad and tobago", "tw": "taiwan", "tz": "tanzania", "ua": "ukraine",
         "ug": "uganda", "us": "united states of america", "uy": "uruguay", "uz": "uzbekistan", "ve": "venezuela",
         "vn": "vietnam", "vu": "vanuatu", "ye": "yemen", "za": "south africa", "zm": "zambia", "zw": "zimbabwe"}
+# two-letter code -> three-letter code of the same country
+ISO3 = dict(pair.split(":") for pair in """
+ae:are af:afg al:alb am:arm ao:ago ar:arg at:aut au:aus az:aze ba:bih bd:bgd be:bel bf:bfa bg:bgr bi:bdi bj:ben bn:brn
+bo:bol br:bra bs:bhs bt:btn bw:bwa by:blr bz:blz ca:can cd:cod cf:caf cg:cog ch:che ci:civ cl:chl cm:cmr cn:chn co:col
+cr:cri cu:cub cy:cyp cz:cze de:deu dj:dji dk:dnk do:dom dz:dza ec:ecu ee:est eg:egy er:eri es:esp et:eth fi:fin fj:fji
+fr:fra ga:gab gb:gbr ge:geo gh:gha gm:gmb gn:gin gq:gnq gr:grc gt:gtm gw:gnb gy:guy hn:hnd hr:hrv ht:hti hu:hun id:idn
+ie:irl il:isr in:ind iq:irq ir:irn is:isl it:ita jm:jam jo:jor jp:jpn ke:ken kg:kgz kh:khm kp:prk kr:kor kw:kwt kz:kaz
+la:lao lb:lbn lk:lka lr:lbr ls:lso lt:ltu lu:lux lv:lva ly:lby ma:mar md:mda me:mne mg:mdg mk:mkd ml:mli mm:mmr mn:mng
+mr:mrt mw:mwi mx:mex my:mys mz:moz na:nam ne:ner ng:nga ni:nic nl:nld no:nor np:npl nz:nzl om:omn pa:pan pe:per pg:png
+ph:phl pk:pak pl:pol pr:pri ps:pse pt:prt py:pry qa:qat ro:rou rs:srb ru:rus rw:rwa sa:sau sd:sdn se:swe si:svn sk:svk
+sl:sle sn:sen so:som sr:sur ss:ssd sv:slv sy:syr sz:swz td:tcd tg:tgo th:tha tj:tjk tm:tkm tn:tun tr:tur tt:tto tw:twn
+tz:tza ua:ukr ug:uga us:usa uy:ury uz:uzb ve:ven vn:vnm vu:vut ye:yem za:zaf zm:zmb zw:zwe""".split())
+# the postal abbreviation of each state
+STATE_CODES = dict(pair.split(":") for pair in """
+alabama:al, alaska:ak, arizona:az, arkansas:ar, california:ca, colorado:co, connecticut:ct, delaware:de, florida:fl,
+georgia:ga, hawaii:hi, idaho:id, illinois:il, indiana:in, iowa:ia, kansas:ks, kentucky:ky, louisiana:la, maine:me,
+maryland:md, massachusetts:ma, michigan:mi, minnesota:mn, mississippi:ms, missouri:mo, montana:mt, nebraska:ne,
+nevada:nv, new hampshire:nh, new jersey:nj, new mexico:nm, new york:ny, north carolina:nc, north dakota:nd, ohio:oh,
+oklahoma:ok, oregon:or, pennsylvania:pa, rhode island:ri, south carolina:sc, south dakota:sd, tennessee:tn, texas:tx,
+utah:ut, vermont:vt, virginia:va, washington:wa, west virginia:wv, wisconsin:wi, wyoming:wy""".replace("\n", " ").strip().split(", "))
 NOT_STATES = {"district of columbia", "american samoa", "guam", "commonwealth of the northern mariana islands",
               "puerto rico", "united states virgin islands"}
 
@@ -88,9 +108,11 @@ def main(world_path, us_path, target):
     for code, to in ISO2.items():
         if to in by_name:
             names["world"][code] = by_name[to]
+            names["world"][ISO3[code]] = by_name[to]
     states = [g for g in us["objects"]["states"]["geometries"] if g["properties"]["name"].lower() not in NOT_STATES]
     for g in states:
         names["us"][fold(g["properties"]["name"])] = g["id"]
+        names["us"][STATE_CODES[g["properties"]["name"].lower()]] = g["id"]
     us["objects"] = {"states": {"type": "GeometryCollection", "geometries": states}}
     world["objects"] = {"countries": world["objects"]["countries"]}
     for topology, name in ((world, "countries"), (us, "states")):

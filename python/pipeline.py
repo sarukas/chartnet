@@ -26,6 +26,7 @@ import re
 import sys
 
 import chart_net
+import limits
 import input_net
 import type_net
 
@@ -562,8 +563,6 @@ def paint(spec, two=False):
 
 # Large numbers on an axis are written short: 1.2M, not 1,200,000.
 COMPACT = "abs(datum.value) >= 10000 ? format(datum.value, '~s') : datum.label"
-MAX_SHAPES = 6           # shapes that can still be told apart
-LONG_LEGEND = 12         # from here on a legend is set in two columns
 DRAWN_AS_ONE = ("arc", "rect", "geoshape", "text", "area", "boxplot")    # marks that a legend does not dim
 
 
@@ -587,9 +586,9 @@ def dress(spec):
             or colour.get("legend", {}) is None:
         return
     domain = colour.get("scale", {}).get("domain") or []
-    if len(domain) > LONG_LEGEND:
+    if len(domain) > limits.LONG_LEGEND:
         colour["legend"] = {**colour.get("legend", {}), "columns": 2, "symbolLimit": 0}
-    if kind in ("point", "circle") and 2 <= len(domain) <= MAX_SHAPES and colour["type"] == "nominal" and "shape" not in enc:
+    if kind in ("point", "circle") and 2 <= len(domain) <= limits.MAX_SHAPES and colour["type"] == "nominal" and "shape" not in enc:
         enc["shape"] = {k: v for k, v in colour.items() if k in ("field", "type", "title", "sort", "scale", "legend")}
         enc["shape"]["scale"] = {"domain": domain}
     # (Vega-Lite cannot bind a selection where panels have scales of their own.)
@@ -630,7 +629,6 @@ def range_spec(r):
             "width": 300, "height": {"step": 14}}
 
 
-DENSITY_BINS = 40
 
 
 def density_spec(r):
@@ -639,7 +637,7 @@ def density_spec(r):
     xi, yi = r["scatter_measures"][:2] if r["channel"] == "detail" else (r["di"], r["measures"][0])
     values = [{"x": parse_number(row[xi]), "y": parse_number(row[yi])} for row in r["grid"]]
     values = [v for v in values if v["x"] is not None and v["y"] is not None]
-    enc = {axis: {"field": axis, "type": "quantitative", "bin": {"maxbins": DENSITY_BINS}, "title": names[i]}
+    enc = {axis: {"field": axis, "type": "quantitative", "bin": {"maxbins": limits.DENSITY_BINS}, "title": names[i]}
            for axis, i in (("x", xi), ("y", yi))}
     enc["color"] = {"aggregate": "count", "type": "quantitative", "title": COUNTED}
     return {"data": {"values": values}, "mark": "rect", "encoding": enc, "width": 300, "height": 220,
@@ -887,7 +885,9 @@ def rows_spec(r, name):
             "height": {"step": 12 * max(len(enc["color"]["scale"]["domain"]), 2) if group is not None else 20}}
     if name == "boxplot":
         spec["mark"] = {"type": "boxplot", "extent": 1.5}
-        enc["y"]["sort"] = None                  # a box has no single value to sort by: the order of the file
+        if by_mean:                              # the boxes in the order of the bars and of the points: by their mean
+            spec["transform"] = [{"joinaggregate": [{"op": "mean", "field": "value", "as": "mean"}], "groupby": ["dim"]}]
+            enc["y"]["sort"] = {"field": "mean", "op": "max", "order": "descending"}
     else:
         spec["mark"] = {"type": "point", "filled": True, "size": 18, "opacity": 0.45}
         enc["tooltip"] = [{"field": "dim", "title": names[di]}, {"field": "value", "title": names[m]}]
@@ -926,12 +926,11 @@ def parallel_spec(r):
             "encoding": enc, "width": {"step": 64}, "height": 220}
 
 
-TABLE_ROWS = 15
 
 
 def table_spec(r):
     """The table itself, as text marks: the first rows of what the networks read."""
-    names, shown = r["titles"][:r["width"]], r["grid"][:TABLE_ROWS]       # without a column that was added to count
+    names, shown = r["titles"][:r["width"]], r["grid"][:limits.TABLE_ROWS]       # without a column that was added to count
     values = [{"row": i, "column": c, "text": cell} for i, row in enumerate(shown) for c, cell in enumerate(row[:r["width"]])]
     values += [{"row": -1, "column": c, "text": name} for c, name in enumerate(names)]
     spec = {"data": {"values": values}, "width": {"step": 84}, "height": {"step": 16},
@@ -942,8 +941,8 @@ def table_spec(r):
                       {"transform": [{"filter": "datum.row < 0"}],
                        "mark": {"type": "text", "limit": 80, "fontWeight": "bold"}}],
             "view": {"stroke": None}}
-    if len(r["grid"]) > TABLE_ROWS:
-        spec["title"] = {"text": f"first {TABLE_ROWS} of {len(r['grid'])} rows", "orient": "bottom",
+    if len(r["grid"]) > limits.TABLE_ROWS:
+        spec["title"] = {"text": f"first {limits.TABLE_ROWS} of {len(r['grid'])} rows", "orient": "bottom",
                          "fontSize": 10, "fontWeight": "normal", "color": "gray"}
     return spec
 
