@@ -122,7 +122,7 @@ def recommend(grid, info=None, placement=None):
     made = [k for k in (0, 1) if readings[k] is not None]
     probs = sum(p_orientation[k] * chart_net.forward(readings[k]["inputs"]) for k in made) \
         / sum(p_orientation[k] for k in made)
-    mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, color_scale, measure_scale, measure_facet, stack, bins, form, *_ = \
+    mark, channel, dtype, aggregate, color, facet1, facet2, sort, size, color_scale, measure_scale, measure_facet, stack, bins, form, zero, bin_max, time_unit, points, *_ = \
         chart_net.decode(probs)
     # The score of each alternative is the probability of yes in its head.
     names3 = [f"{head}={token}" for head, tokens in chart_net.HEADS for token in tokens]
@@ -171,6 +171,7 @@ def recommend(grid, info=None, placement=None):
                 mark=mark, channel=channel, type=dtype, aggregate=aggregate, color=color,
                 facet1=facet1, facet2=facet2, sort=sort, size=size, alt_scores=alt_scores,
                 color_scale=color_scale, measure_scale=measure_scale, measure_facet=measure_facet, stack=stack, bin=bins, form=form, place=rd["place"],
+                zero=zero, bin_max=int(bin_max), time_unit=time_unit, points=points,
                 rough=rd["rough"], input=info)
 
 
@@ -186,7 +187,7 @@ ROW_SORT = {"op": "mean", "order": "descending"}     # panels down the page: lar
 
 
 # Names as colours: a set of hues, or for names with an order, Vega's ramp of one hue.
-COLOUR_TYPE = {"categorical": "nominal", "ordinal": "ordinal"}
+COLOUR_TYPE = {"categorical": "nominal", "ordinal": "ordinal", "two hues": "ordinal"}
 
 
 def colour_domain(r):
@@ -290,7 +291,7 @@ def full_spec(r):
     # Labels on an axis of names or of dates as steps are left out where they
     # would run into each other: every mark is drawn, not every label.
     spec["config"] = {**spec.get("config", {}), "mark": {"tooltip": True}, "axisDiscrete": {"labelOverlap": "greedy"}}
-    paint(spec)
+    paint(spec, r["color_scale"] == "two hues")
     return spec
 
 
@@ -381,13 +382,19 @@ def written_spec(r):
             values.append(v if wide else {**v, "value": parse_number(row[first])})
 
     enc[r["channel"]].update(field="dim", title=names[di])
-    if r["bin"] == "binned":                         # a histogram: the numbers in bins
-        enc[r["channel"]]["bin"] = True
+    if r["bin"] == "binned":                         # a histogram: the numbers in bins, as many as the rows allow
+        enc[r["channel"]]["bin"] = {"maxbins": r["bin_max"]}
+    if r["time_unit"] == "month":                    # a row for each event: counted by the month
+        enc[r["channel"]]["timeUnit"] = "yearmonth"
     m = enc.setdefault("x" if r["channel"] == "y" else "y", {})
     shared = {r["units"][i] for i in r["together"]}        # measure columns in one unit: it goes on their axis
     name = names[first] if not wide else f"value ({shared.pop()})" if len(shared) == 1 and "" not in shared else "value"
     m.update(field="value", type="quantitative",
              title=said(r) + name)
+    if r["zero"] == "free":                          # the values lie far from zero: the axis starts where they are
+        m["scale"] = {"zero": False}
+    if r["mark"] == "line" and r["points"] == "yes":
+        spec["mark"] = {"type": "line", "point": True}
     if wide:
         spec["transform"][0]["fold"] = list(safe.values())
         enc["color"].update(title=None, sort=None, scale={"domain": list(safe.values())})
@@ -429,7 +436,7 @@ def written_spec(r):
     if "row" in enc or "column" in enc:
         spec["width"] = 180 if "column" in enc else 360
         spec["height"] = 90 if r["channel"] == "x" else {"step": 14}
-    if r["mark"] == "line" and not wide and lone_points(values, ["key", *extra]):
+    if r["mark"] == "line" and r["points"] != "yes" and not wide and lone_points(values, ["key", *extra]):
         spec["config"] = {"line": {"point": True}}       # a value between two gaps still shows
     return {**schema, "data": {"values": values}, **spec}
 
@@ -512,25 +519,26 @@ def two_hues(n):
     return steps(BLUES, first) + steps(ORANGES, n - first)
 
 
-def paint(spec):
-    """The colours of every chart, in one place. Values in an order that are
-    more than ten get two hues with a gradient each; an amount as a colour
-    gets one hue from light to dark, unless the chart chose a scale with two
-    ends of its own. Code: a palette, not a decision."""
+def paint(spec, two=False):
+    """The colours of every chart, in one place. Where the chart network
+    chose two hues for an ordered colour (`two`), each half of the values
+    gets a gradient of its own; an amount as a colour gets one hue from
+    light to dark, unless the chart chose a scale with two ends of its own.
+    Code: a palette, not a decision."""
     if isinstance(spec, list):
         for part in spec:
-            paint(part)
+            paint(part, two)
     elif isinstance(spec, dict):
         colour = spec.get("encoding", {}).get("color") if isinstance(spec.get("encoding"), dict) else None
         if isinstance(colour, dict):
             scale = colour.get("scale") or {}
-            if colour.get("type") == "ordinal" and len(scale.get("domain", [])) > chart_net.MAX_COLOURS:
+            if two and colour.get("type") == "ordinal" and scale.get("domain"):
                 colour["scale"] = {**scale, "range": two_hues(len(scale["domain"]))}
             elif colour.get("type") == "quantitative" and "range" not in scale and "scheme" not in scale:
                 colour["scale"] = {**scale, "range": RAMP}
         for key in ("layer", "vconcat", "hconcat", "concat", "spec"):
             if key in spec:
-                paint(spec[key])
+                paint(spec[key], two)
 
 
 def range_spec(r):
@@ -654,39 +662,53 @@ def areas_spec(r):
     the map is the one that knows more of them: the world cut to the
     countries of the table, or the United States. A place that the outlines
     do not hold (a small island state) is not drawn, and the map says how
-    many are."""
-    names, di, m = r["titles"], r["di"], r["measures"][0]
-    rows = [(row[di], parse_number(row[m])) for row in r["grid"]]
-    rows = [(name, v) for name, v in rows if name != "" and v is not None]
+    many are. With several measures there is a map for each, one under the
+    other, each with a colour scale of its own."""
+    names, di, shown = r["titles"], r["di"], r["measures"][:chart_net.MAX_FACET_COLUMNS]
+    rows = [(row[di], [parse_number(row[m]) for m in shown]) for row in r["grid"]]
+    rows = [(name, v) for name, v in rows if name != "" and any(x is not None for x in v)]
     found = {which: sum(fold(name) in outlines(which)["names"] for name, _ in rows) for which in ("world", "us")}
     which = "us" if found["us"] > found["world"] else "world"
     atlas = outlines(which)
-    values = [{"id": atlas["names"][fold(name)], "dim": name, "value": v} for name, v in rows if fold(name) in atlas["names"]]
+    # with several measures the legend of each map is titled by its field, so the fields carry the column names
+    fields = ["value"] if len(shown) == 1 else [re.sub(r"[^\w ]", "_", r["names"][m]) + f" ({k + 1})" for k, m in enumerate(shown)]
+    values = [{"id": atlas["names"][fold(name)], "dim": name, **dict(zip(fields, v))}
+              for name, v in rows if fold(name) in atlas["names"]]
     if which == "us":
         projection, height = {"type": "albersUsa"}, 260
     else:
         box = [atlas["boxes"][str(v["id"])] for v in values] or [[-180, -60, 180, 80]]
         west, east = min(b[0] for b in box), max(b[2] for b in box)
         projection, height = cut_to(west, east, max(min(b[1] for b in box), -60.0), min(max(b[3] for b in box), MAX_LATITUDE))
-    colour = {"field": "value", "type": "quantitative", "title": names[m]}
-    if r["measure_scale"] == "diverging":                    # two hues that meet at zero
+    several = len(shown) > 1
+    colour = {"field": {"repeat": "row"} if several else "value", "type": "quantitative",
+              **({} if several else {"title": names[shown[0]]})}
+    if several:
+        colour["scale"] = {"range": AREA_RAMP}
+    elif r["measure_scale"] == "diverging":                  # two hues that meet at zero
         colour["scale"] = {"scheme": "redblue", "domainMid": 0}
-    elif r["measure_scale"] == "log" and all(v["value"] > 0 for v in values):
+    elif r["measure_scale"] == "log" and all(v["value"] is not None and v["value"] > 0 for v in values):
         colour["scale"] = {"type": "log", "range": AREA_RAMP}
     else:
         colour["scale"] = {"range": AREA_RAMP}
-    spec = {"width": MAP_WIDTH, "height": height, "projection": projection,
+    tooltip = [{"field": "dim", "title": names[di]}, *({"field": f, "title": names[m]} for f, m in zip(fields, shown))]
+    unit = {"width": MAP_WIDTH, "height": height, "projection": projection,
             "data": {"values": atlas["outlines"], "format": {"type": "topojson", "feature": atlas["feature"]}},
             "layer": [{"mark": LAND},
-                      {"transform": [{"lookup": "id", "from": {"data": {"values": values}, "key": "id", "fields": ["dim", "value"]}},
-                                     {"filter": "isValid(datum.value)"}],
+                      {"transform": [{"lookup": "id", "from": {"data": {"values": values}, "key": "id", "fields": ["dim", *fields]}},
+                                     {"filter": "isValid(datum.dim)"}],
                        "mark": {"type": "geoshape", "stroke": "white", "strokeWidth": 0.5},
-                       "encoding": {"color": colour,
-                                    "tooltip": [{"field": "dim", "title": names[di]}, {"field": "value", "title": names[m]}]}}],
-            "config": {"view": {"stroke": None}}}
+                       "encoding": {"color": colour, "tooltip": tooltip}}]}
+    if several:                                              # the same map once for each measure
+        spec = {"repeat": {"row": fields}, "spec": unit, "resolve": {"scale": {"color": "independent"}},
+                "config": {"view": {"stroke": None}}}
+        note = ""
+    else:
+        spec, note = {**unit, "config": {"view": {"stroke": None}}}, ""
     if len(values) < len(rows):
-        spec["title"] = {"text": f"{len(values)} of {len(rows)} places are on this map", "orient": "bottom",
-                         "fontSize": 10, "fontWeight": "normal", "color": "gray"}
+        note = f"{len(values)} of {len(rows)} places are on this map" + (". " + note if note else "")
+    if note:
+        spec["title"] = {"text": note, "orient": "bottom", "fontSize": 10, "fontWeight": "normal", "color": "gray"}
     return spec
 
 
@@ -895,10 +917,12 @@ def alternative_spec(r, name):
         return scatter_spec(r, *r["scatter_measures"][:3 if name == "bubble" else 2], label=r["di"])
     if r["mark"] == "rect":                      # a matrix is drawn from its bars, and so are its alternatives
         r = {**r, "mark": "bar"}
-    if name == "stacked":                        # the bars on top of each other
-        r = {**r, "stack": "stacked"}
+    if name in ("stacked", "grouped"):           # the bars on top of each other, or side by side
+        r = {**r, "stack": name}
+    if name != "dots":                           # bars, areas and colours are read from zero
+        r = {**r, "zero": "zero"}
     spec = {k: v for k, v in full_spec(r).items() if k != "$schema"}
-    if name in ("bars", "stacked"):
+    if name in ("bars", "stacked", "grouped"):
         return spec
     enc = spec["encoding"]
     faceted = "row" in enc or "column" in enc
@@ -911,6 +935,25 @@ def alternative_spec(r, name):
             enc["x"]["timeUnit"] = "yearmonthdate"
         spec["width"] = {"step": 8 if faceted else 14}
         side_by_side(r, spec)
+    elif name == "line":                         # the bars in their order, joined up
+        d, m = r["channel"], "x" if r["channel"] == "y" else "y"
+        if d == "y":                             # the order runs from left to right
+            enc["x"], enc["y"] = enc["y"], enc["x"]
+            scales = spec.get("resolve", {}).get("scale", {})
+            for a, b in (("x", "y"),):
+                scales[a], scales[b] = scales.get(b), scales.get(a)
+            for key in [k for k, v in scales.items() if v is None]:
+                del scales[key]
+            if isinstance(spec.get("title"), dict):          # the measure's name stood under the panels
+                spec["title"] = {**{k: v for k, v in spec["title"].items() if k != "orient"}, "anchor": "start"}
+        if enc["x"].get("sort") == "-x":
+            enc["x"]["sort"] = None
+        enc.pop("xOffset", None), enc.pop("yOffset", None)
+        spec["mark"] = {"type": "line", "point": True}
+        if faceted:
+            spec["height"] = 90
+        else:
+            spec["width"], spec["height"] = 300, 200
     elif name == "area":                         # the lines as stacked bands
         spec["mark"] = "area"
         without_totals(r, spec)
@@ -970,7 +1013,13 @@ def ranked_alternatives(r):
 
 def alternatives(r, threshold=0.5):
     """The workable alternatives, best first: (name, score, spec)."""
-    return [(a, p, alternative_spec(r, a)) for a, p in ranked_alternatives(r) if p > threshold]
+    out = []
+    for a, p in ranked_alternatives(r):
+        if p > threshold:
+            spec = alternative_spec(r, a)
+            paint(spec, r["color_scale"] == "two hues")      # the same palette as the chart it stands beside
+            out.append((a, p, spec))
+    return out
 
 
 def alternatives_sheet(r):

@@ -112,6 +112,10 @@ export interface Recommendation {
   aggregate: string;
   bin: string;
   form: string; // plain, or a drawing of its own: range, density, map
+  zero: string; // the measure axis starts at zero, or is free
+  binMax: number; // how many bins a histogram may have
+  timeUnit: string; // none, or month: dates counted by the month
+  points: string; // yes: a mark on every point of a line
   place: [number, number] | null; // the columns of latitude and longitude
   width: number; // the columns of the table, without one that was added to count
   color: string;
@@ -234,6 +238,10 @@ export function recommend(input: Grid, info: InputInfo | null = null, placement:
     stack: tokens["stack"],
     bin: tokens["bin"],
     form: tokens["form"],
+    zero: tokens["measure.zero"],
+    binMax: +tokens["bin.max"],
+    timeUnit: tokens["time.unit"],
+    points: tokens["line.points"],
     place: rd.place,
     altScores,
     source: input,
@@ -247,7 +255,7 @@ export function recommend(input: Grid, info: InputInfo | null = null, placement:
 const ROW_SORT = { op: "mean", order: "descending" }; // panels down the page: largest first
 
 // Names as colours: a set of hues, or for names with an order, Vega's ramp of one hue.
-const COLOUR_TYPE: Record<string, string> = { categorical: "nominal", ordinal: "ordinal" };
+const COLOUR_TYPE: Record<string, string> = { categorical: "nominal", ordinal: "ordinal", "two hues": "ordinal" };
 
 /** The values of the colour field in the order of the table. Written into
  *  every spec, so that a value keeps its colour from chart to chart. */
@@ -369,7 +377,7 @@ export function fullSpec(r: Recommendation): Spec {
   const spec = writtenSpec(r);
   // Labels on an axis of names or of dates as steps are left out where they would run into each other.
   spec.config = { ...spec.config, mark: { tooltip: true }, axisDiscrete: { labelOverlap: "greedy" } };
-  paint(spec);
+  paint(spec, r.colorScale === "two hues");
   return spec;
 }
 
@@ -454,12 +462,15 @@ function writtenSpec(r: Recommendation): Spec {
   }
 
   Object.assign(enc[r.channel], { field: "dim", title: names[di] });
-  if (r.bin === "binned") enc[r.channel].bin = true; // a histogram: the numbers in bins
+  if (r.bin === "binned") enc[r.channel].bin = { maxbins: r.binMax }; // a histogram: the numbers in bins, as many as the rows allow
+  if (r.timeUnit === "month") enc[r.channel].timeUnit = "yearmonth"; // a row for each event: counted by the month
   const measureChannel = r.channel === "y" ? "x" : "y";
   const m: Spec = (enc[measureChannel] ??= {});
   const shared = new Set(r.together.map((i) => r.units[i])); // measure columns in one unit: it goes on their axis
   const name = !wide ? names[first] : shared.size === 1 && !shared.has("") ? `value (${[...shared][0]})` : "value";
   Object.assign(m, { field: "value", type: "quantitative", title: saidOf(r) + name });
+  if (r.zero === "free") m.scale = { zero: false }; // the values lie far from zero: the axis starts where they are
+  if (r.mark === "line" && r.points === "yes") spec.mark = { type: "line", point: true };
   if (wide) {
     spec.transform[0].fold = [...safe.values()];
     Object.assign(enc.color, { title: null, sort: null, scale: { domain: [...safe.values()] } });
@@ -505,7 +516,7 @@ function writtenSpec(r: Recommendation): Spec {
     spec.width = "column" in enc ? 180 : 360;
     spec.height = r.channel === "x" ? 90 : { step: 14 };
   }
-  if (r.mark === "line" && !wide && lonePoints(values, ["key", ...extra.map(([field]) => field)]))
+  if (r.mark === "line" && r.points !== "yes" && !wide && lonePoints(values, ["key", ...extra.map(([field]) => field)]))
     spec.config = { line: { point: true } }; // a value between two gaps still shows
   return { ...SCHEMA, data: { values }, ...spec };
 }
@@ -590,18 +601,18 @@ function twoHues(n: number): string[] {
 /** The colours of every chart, in one place: two hues with a gradient each
  * for more than ten values in an order, one hue from light to dark for an
  * amount, unless the chart chose a scale with two ends of its own. */
-function paint(spec: any): void {
-  if (Array.isArray(spec)) return spec.forEach(paint);
+function paint(spec: any, two = false): void {
+  if (Array.isArray(spec)) return spec.forEach((part) => paint(part, two));
   if (!spec || typeof spec !== "object") return;
   const colour = spec.encoding?.color;
   if (colour && typeof colour === "object") {
     const scale = colour.scale ?? {};
-    if (colour.type === "ordinal" && (scale.domain?.length ?? 0) > WEIGHTS.limits.MAX_COLOURS)
+    if (two && colour.type === "ordinal" && scale.domain?.length)
       colour.scale = { ...scale, range: twoHues(scale.domain.length) };
     else if (colour.type === "quantitative" && !("range" in scale) && !("scheme" in scale))
       colour.scale = { ...scale, range: RAMP };
   }
-  for (const key of ["layer", "vconcat", "hconcat", "concat", "spec"]) if (key in spec) paint(spec[key]);
+  for (const key of ["layer", "vconcat", "hconcat", "concat", "spec"]) if (key in spec) paint(spec[key], two);
 }
 
 function colourOf(r: Recommendation, i: number): Spec {
@@ -707,14 +718,19 @@ const fold = (text: string): string => [...text.toLowerCase()].filter((ch) => /\
 function areasSpec(r: Recommendation): Spec {
   const names = r.titles;
   const di = r.di!;
-  const m = r.measures[0];
+  const shown = r.measures.slice(0, WEIGHTS.limits.MAX_FACET_COLUMNS);
   const rows = r.grid
-    .map((row): [string, number | null] => [row[di], parseNumber(row[m])])
-    .filter((x): x is [string, number] => x[0] !== "" && x[1] !== null);
+    .map((row): [string, (number | null)[]] => [row[di], shown.map((m) => parseNumber(row[m]))])
+    .filter(([name, v]) => name !== "" && v.some((x) => x !== null));
   const found = (which: "world" | "us") => rows.filter(([name]) => fold(name) in OUTLINES[which].names).length;
   const which = found("us") > found("world") ? "us" : "world";
   const atlas = OUTLINES[which];
-  const values = rows.filter(([name]) => fold(name) in atlas.names).map(([name, v]) => ({ id: atlas.names[fold(name)], dim: name, value: v }));
+  const several = shown.length > 1;
+  // with several measures the legend of each map is titled by its field, so the fields carry the column names
+  const fields = several ? shown.map((m, k) => `${r.names[m].replace(/[^\p{L}\p{N}_ ]/gu, "_")} (${k + 1})`) : ["value"];
+  const values = rows
+    .filter(([name]) => fold(name) in atlas.names)
+    .map(([name, v]) => ({ id: atlas.names[fold(name)], dim: name, ...Object.fromEntries(fields.map((f, k) => [f, v[k]])) }) as Spec);
   let projection: Spec = { type: "albersUsa" };
   let height = 260;
   if (which === "world") {
@@ -723,11 +739,12 @@ function areasSpec(r: Recommendation): Spec {
     const north = Math.min(Math.max(...box.map((b) => b[3])), MAX_LATITUDE);
     [projection, height] = cutTo(Math.min(...box.map((b) => b[0])), Math.max(...box.map((b) => b[2])), south, north);
   }
-  const colour: Spec = { field: "value", type: "quantitative", title: names[m] };
-  if (r.measureScale === "diverging") colour.scale = { scheme: "redblue", domainMid: 0 };
-  else if (r.measureScale === "log" && values.every((v) => v.value > 0)) colour.scale = { type: "log", range: AREA_RAMP };
+  const colour: Spec = { field: several ? { repeat: "row" } : "value", type: "quantitative", ...(several ? {} : { title: names[shown[0]] }) };
+  if (several) colour.scale = { range: AREA_RAMP };
+  else if (r.measureScale === "diverging") colour.scale = { scheme: "redblue", domainMid: 0 };
+  else if (r.measureScale === "log" && values.every((v) => v.value !== null && v.value > 0)) colour.scale = { type: "log", range: AREA_RAMP };
   else colour.scale = { range: AREA_RAMP };
-  const spec: Spec = {
+  const unit: Spec = {
     width: MAP_WIDTH,
     height,
     projection,
@@ -735,19 +752,19 @@ function areasSpec(r: Recommendation): Spec {
     layer: [
       { mark: LAND },
       {
-        transform: [{ lookup: "id", from: { data: { values }, key: "id", fields: ["dim", "value"] } }, { filter: "isValid(datum.value)" }],
+        transform: [{ lookup: "id", from: { data: { values }, key: "id", fields: ["dim", ...fields] } }, { filter: "isValid(datum.dim)" }],
         mark: { type: "geoshape", stroke: "white", strokeWidth: 0.5 },
         encoding: {
           color: colour,
-          tooltip: [
-            { field: "dim", title: names[di] },
-            { field: "value", title: names[m] },
-          ],
+          tooltip: [{ field: "dim", title: names[di] }, ...fields.map((f, k) => ({ field: f, title: names[shown[k]] }))],
         },
       },
     ],
-    config: { view: { stroke: null } },
   };
+  // the same map once for each measure
+  const spec: Spec = several
+    ? { repeat: { row: fields }, spec: unit, resolve: { scale: { color: "independent" } }, config: { view: { stroke: null } } }
+    : { ...unit, config: { view: { stroke: null } } };
   if (values.length < rows.length)
     spec.title = { text: `${values.length} of ${rows.length} places are on this map`, orient: "bottom", fontSize: 10, fontWeight: "normal", color: "gray" };
   return spec;
@@ -1063,9 +1080,10 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
     return scatterSpec(r, sm[0], sm[1], name === "bubble" ? sm[2] ?? null : null, r.di);
   }
   if (r.mark === "rect") r = { ...r, mark: "bar" }; // a matrix is drawn from its bars, and so are its alternatives
-  if (name === "stacked") r = { ...r, stack: "stacked" }; // the bars on top of each other
+  if (name === "stacked" || name === "grouped") r = { ...r, stack: name }; // the bars on top of each other, or side by side
+  if (name !== "dots") r = { ...r, zero: "zero" }; // bars, areas and colours are read from zero
   const { $schema: _, ...spec } = fullSpec(r);
-  if (name === "bars" || name === "stacked") return spec;
+  if (name === "bars" || name === "stacked" || name === "grouped") return spec;
   const enc = spec.encoding;
   const faceted = "row" in enc || "column" in enc;
   const asColumns = () => {
@@ -1080,6 +1098,29 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
     asColumns();
     spec.width = { step: faceted ? 8 : 14 };
     sideBySide(r, spec);
+  } else if (name === "line") {
+    // the bars in their order, joined up
+    if (r.channel === "y") {
+      [enc.x, enc.y] = [enc.y, enc.x]; // the order runs from left to right
+      const scales = spec.resolve?.scale;
+      if (scales) {
+        const [x, y] = [scales.y, scales.x];
+        delete scales.x;
+        delete scales.y;
+        if (x !== undefined) scales.x = x;
+        if (y !== undefined) scales.y = y;
+      }
+      if (spec.title && typeof spec.title === "object") {
+        const { orient: _o, ...title } = spec.title; // the measure's name stood under the panels
+        spec.title = { ...title, anchor: "start" };
+      }
+    }
+    if (enc.x.sort === "-x") enc.x.sort = null;
+    delete enc.xOffset;
+    delete enc.yOffset;
+    spec.mark = { type: "line", point: true };
+    if (faceted) spec.height = 90;
+    else [spec.width, spec.height] = [300, 200];
   } else if (name === "area") {
     spec.mark = "area"; // the lines as stacked bands
     withoutTotals(r, spec);
@@ -1165,7 +1206,11 @@ export function alternatives(r: Recommendation, threshold = 0.5): Alternative[] 
         name,
         score,
         get spec() {
-          return (spec ??= alternativeSpec(r, name));
+          if (!spec) {
+            spec = alternativeSpec(r, name);
+            paint(spec, r.colorScale === "two hues"); // the same palette as the chart it stands beside
+          }
+          return spec;
         },
       };
     });

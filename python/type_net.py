@@ -1183,6 +1183,7 @@ def read(grid, cells, fp, placement=None):
     shown = max(groups, key=lambda g: g.sum(), default=first[:n]) if colour[n] > 0.5 else first[:n]
     span = values[weights[:, None] * is_number * shown[None, :] > 0.5]
     orders = float(np.log10(span.max() / span.min())) if len(span) and span.min() > 0 else 0.0
+    floor = float(span.min() / span.max()) if len(span) and span.min() > 0 else 0.0
     together = max((g.sum() for g in groups), default=0.0)
 
     # Do the values add up, or are they ratios? Answered from the numbers.
@@ -1257,6 +1258,7 @@ def read(grid, cells, fp, placement=None):
         span,                                              # two measures, the first never above the second
         position,                                          # a latitude and a longitude
         dim[:n] @ get("geo"),                              # the dimension is a place by its name
+        floor,                                             # the smallest value of the first measure over its largest
     ])
     return dict(candidates=candidates, place=place, spread=as_spread, measured=measured, aside=rel["aside"], p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, total=total, inputs=x, rows=rows_total, rough=rough,
                 date_order=date_order, measure_slots=[first, second, third],
@@ -1322,6 +1324,12 @@ JUDGED_COLUMNS = [
     ("two-letter words, half are codes", ["IT", "HR", "QA", "PR", "OK", "UX"], "dimension"),
     ("empty", ["", ""], "dimension"),
 ]
+
+
+def IN(name):
+    """The place of one input of the chart network, by its name."""
+    import chart_net
+    return chart_net.INPUTS.index(name)
 
 
 def cell_class(v):
@@ -1519,8 +1527,8 @@ def main():
         x = rd["inputs"]
         got = dict(groups=[[c for c in range(len(head)) if g[c] > 0.5] for g in rd["groups"]],
                    total=[c for c in range(len(head)) if rd["total"][c] > 0.5],
-                   ordered=x[14] > 0.5, square=x[-15] > 0.5, wide=x[-14] >= 2, whole=x[-13] > 0.95, parts=x[-12] > 0.5,
-                   shares=x[-11] > 0.5, reciprocal=x[-10] > 0.8)
+                   ordered=x[IN("ordered_labels")] > 0.5, square=x[IN("square")] > 0.5, wide=x[IN("orders")] >= 2, whole=x[IN("whole")] > 0.95, parts=x[IN("parts")] > 0.5,
+                   shares=x[IN("shares")] > 0.5, reciprocal=x[IN("reciprocal")] > 0.8)
         bad = {k: got[k] for k in want if got[k] != want[k]}
         wrong += bool(bad)
         print(f"{desc:36s} " + ", ".join(f"{k} = {got[k]}" for k in want) + (f"  <-- MISMATCH, judged {want}" if bad else ""))
@@ -1578,11 +1586,11 @@ def main():
         p_orientation, readings = forward(grid)
         reading = readings[int(p_orientation.argmax())]
         x = reading["inputs"]
-        got = dict(axis=x[-9] >= 0.2, colour=x[-6] >= 0.2, strong=x[-9] >= 0.4, third=x[-8] >= 0.2,
-                   spread=reading["spread"], other=x[-4] >= 0.2)
+        got = dict(axis=x[IN("axis_tie")] >= 0.2, colour=x[IN("colour_tie")] >= 0.2, strong=x[IN("axis_tie")] >= 0.4, third=x[IN("axis2_tie")] >= 0.2,
+                   spread=reading["spread"], other=x[IN("spread_tie")] >= 0.2)
         bad = {k: got[k] for k in want if got[k] != want[k]}
         wrong += bool(bad)
-        print(f"{desc:60s} axis {x[-9]:.2f} {x[-8]:.2f} {x[-7]:.2f}, colour {x[-6]:.2f} {x[-5]:.2f}, {'spread' if got['spread'] else 'mean'}, the other {x[-4]:.2f}" + (f"  <-- MISMATCH, judged {want}" if bad else ""))
+        print(f"{desc:60s} axis {x[IN("axis_tie")]:.2f} {x[IN("axis2_tie")]:.2f} {x[IN("axis3_tie")]:.2f}, colour {x[IN("colour_tie")]:.2f} {x[IN("colour2_tie")]:.2f}, {'spread' if got['spread'] else 'mean'}, the other {x[IN("spread_tie")]:.2f}" + (f"  <-- MISMATCH, judged {want}" if bad else ""))
     print(f"ties: {len(ties) - wrong}/{len(ties)} agree")
 
 

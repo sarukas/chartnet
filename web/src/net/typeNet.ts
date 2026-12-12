@@ -775,7 +775,9 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
   const span: number[] = [];
   for (const i of rowsI) for (const c of cols) if (weights[i] * isNumber[i][c] * shown[c] > 0.5) span.push(values[i][c]);
   const lowest = span.reduce((a, b) => Math.min(a, b), Infinity);
-  const orders = span.length && lowest > 0 ? Math.log10(span.reduce((a, b) => Math.max(a, b), -Infinity) / lowest) : 0;
+  const highest = span.reduce((a, b) => Math.max(a, b), -Infinity);
+  const orders = span.length && lowest > 0 ? Math.log10(highest / lowest) : 0;
+  const floor = span.length && lowest > 0 ? lowest / highest : 0;
 
   // Do the values add up, or are they ratios? Answered from the numbers.
   const flat = (spread: number) => relu(L.FLAT, [spread])[0];
@@ -941,6 +943,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     isSpan, // two measures, the first never above the second
     isPlace, // a latitude and a longitude
     over(dim, acts.map((a) => a.geo)), // the dimension is a place by its name
+    floor, // the smallest value of the first measure over its largest
   ];
 
   // The measures for the axes and the size of a scatter: each attention is

@@ -59,7 +59,7 @@ def main():
         # Channel, type, colour and facets mean nothing under a text mark; sort only matters for bars.
         chart = (r["mark"], r["aggregate"]) if r["mark"] == "text" else \
                 (r["mark"], r["channel"], r["type"], r["aggregate"],
-                 r["color"] + (" ordinal" if r["color"] != "none" and r["color_scale"] == "ordinal" else ""),
+                 r["color"] + (" " + r["color_scale"] if r["color"] != "none" and r["color_scale"] != "categorical" else ""),
                  r["facet1"], r["facet2"],
                  r["sort"] if r["mark"] == "bar" else "size" if r["size"] == "measure" else "-") \
                 + (("grouped",) if r["mark"] == "bar" and r["color"] != "none" and r["stack"] == "grouped" else ()) \

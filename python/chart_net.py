@@ -82,6 +82,7 @@ INPUTS = [
     "span",             # exactly two measures, and the first is never above the second: a start and an end
     "position",         # a latitude and a longitude were found: the rows are places
     "geo",              # the dimension is a place by its name: a country or a state
+    "floor",            # the smallest value of the first measure over its largest; 0 if any is not above zero
 ]
 PLACEMENTS = ["axis", "axis2", "axis3", "colour", "colour2", "spread"]
 CLOSE = 0.2         # a runner-up with 1 chance in 5 is worth showing
@@ -153,6 +154,13 @@ L1.unit("geo", {"geo": 1})
 L1.at_least("many_places", {"distinct": 1}, 26)             # bars of 25 places read well; beyond that the map shows more
 L1.at_least("five_each", {"key_repeats": 5, "rows": -4}, 0)  # 5 rows or more for each mark: enough for a box
 L1.ramp("crowded", {"rows": 1}, 1000, 1 / 500)              # points start to hide each other: none at 750, all at 1,250
+# What the spec is told beyond its marks: where the axis starts, how fine the bins are, and so on.
+L1.ramp("high_floor", {"floor": 1}, 0.5, 20.0)              # the values keep to the upper half of an axis from zero
+L1.at_least("many_series", {"series_distinct": 1}, MAX_COLOURS + 1)     # more colours than hues: steps of a gradient
+L1.at_least("over24", {"distinct": 1}, 25)                  # up to 24 points on a line can each be marked
+L1.at_least("many_dates", {"distinct": 1}, 60)              # two months of days: counted by the month
+L1.at_least("rows_100", {"rows": 1}, 100)                   # bins: 10 for a few rows, 20 from 100, 40 from 400
+L1.at_least("rows_400", {"rows": 1}, 400)
 for place in PLACEMENTS:
     L1.ramp(f"{place}_close", {f"{place}_tie": 1}, CLOSE, 20.0)
     L1.unit(f"{place}_tie", {f"{place}_tie": 1})
@@ -202,6 +210,11 @@ L2.ramp("adds_up", merge(r("whole"), r("parts"), r("shares"), r("some_measures",
 # a place by name with one value: its area on a map can carry the value as a colour
 L2.unit("areas_ok", merge({"geo": 1, "has_series": -1}, r("some_measures"), r("several_measures", -1),
                           r("key_repeats", -1), r("three_values")), -2)
+# the same place with 2 to 4 values: a small map for each, as an alternative
+L2.unit("areas_many", merge({"geo": 1, "has_series": -1}, r("several_measures"), r("over4_measures", -1),
+                            r("key_repeats", -1), r("three_values")), -2)
+# A fourth OR: the dimension has an order of its own. Dates, numbers, or labels such as Jan, Feb or 18-24.
+L2.ramp("in_order", merge({"temporal": 1, "numeric": 1}, r("ordered_labels")), 0.5, 1.0)
 # records: names that do not repeat and no number to draw. Counting them would say 1 for each.
 L2.unit("records", merge({"categorical": 1}, r("some_measures", -1), r("repeats", -1), r("several")), -1)
 L2.freeze()
@@ -254,6 +267,19 @@ L3.unit("treemap", merge({"categorical": 1, "has_series": -1, "facet2": -1}, r("
                          r("key_repeats", -1), r("negative", -1), r("three_values")), -2)
 # a map of areas: places by name with one value each, and so many that bars would be a long list
 L3.unit("areas", merge({"areas_ok": 1}, r("many_places")), -1)
+NOT_BARS = {"time": -1, "curve": -1, "scatter_n": -1, "scatter_c": -1, "matrix": -1, "hist": -1}
+# a line where bars stand in an order: three annual totals, a rating from 1 to 5, the months by name
+L3.unit("line_alt", merge(r("in_order"), r("three_values"), NOT_BARS), -1)
+# stacked bars side by side: the same bars, each part from zero. Counted rows stack whether or not they repeat.
+L3.unit("groupable", merge(r("coloured"), r("adds_up"), r("several"), r("some_measures"), r("key_repeats", -1), NOT_BARS), -3)
+L3.unit("groupable_counted", merge(r("coloured"), r("several"), r("some_measures", -1), NOT_BARS), -1)
+# a line or a cloud whose values keep far from zero: an axis from zero would press them flat
+L3.unit("free", merge(LINE_HERE, {"scatter_n": 1}, r("high_floor")), -1)
+# dates with nothing measured, a row for each event: counted by the month, not by the day
+L3.unit("by_month", merge({"time": 1}, r("some_measures", -1), r("many_dates")), -1)
+L3.unit("markers", merge(LINE_HERE, r("over24", -1)))               # a line of few points shows each of them
+# an ordered colour column of more values than hues: two hues, a gradient each
+L3.unit("two_hues", merge({"has_series": 1}, r("series_ordered"), r("many_series")), -2)
 L3.unit("rows_taken", {"facet1": 1, "facet1_column": -1})          # the first facet runs down the page
 L3.unit("ordered_series", merge({"has_series": 1}, r("series_ordered")), -1)
 L3.unit("ordered_measures", merge({"wide": 1, "has_series": -1}, r("measures_ordered")), -1)
@@ -272,7 +298,7 @@ HEADS = [
     ("facet2", ["none", "column"]),
     ("sort", ["none", "ascending", "-measure"]),
     ("size", ["none", "measure"]),
-    ("color.scale", ["categorical", "ordinal"]),          # for names as colours
+    ("color.scale", ["categorical", "ordinal", "two hues"]),   # for names as colours
     ("measure.scale", ["sequential", "diverging", "log", "ratio"]),       # for the measure as colour, as in a heatmap
     ("measure.facet", ["none", "row", "column"]),         # panels per measure, each with an axis of its own
     ("stack", ["stacked", "grouped"]),                    # bars of several colours: on top of each other, or side by side
@@ -281,6 +307,11 @@ HEADS = [
     ("bin", ["none", "binned"]),
     # A drawing of its own in place of the bars, lines or points that the other heads describe.
     ("form", ["plain", "range", "density", "map", "areas", "table"]),
+    # What the spec is told about the axes and the marks.
+    ("measure.zero", ["zero", "free"]),                   # the measure axis starts at zero, or where the values are
+    ("bin.max", ["10", "20", "40"]),                      # how many bins a histogram may have
+    ("time.unit", ["none", "month"]),                     # dates as they stand, or counted by the month
+    ("line.points", ["no", "yes"]),                       # a mark on every point of a line
     ("alt.table", ["no", "yes"]),
     ("alt.columns", ["no", "yes"]),
     ("alt.dots", ["no", "yes"]),
@@ -298,16 +329,18 @@ HEADS = [
     ("alt.strip", ["no", "yes"]),
     ("alt.boxplot", ["no", "yes"]),
     ("alt.parallel", ["no", "yes"]),
+    ("alt.line", ["no", "yes"]),
+    ("alt.grouped", ["no", "yes"]),
     # Other placements of the columns: the same table read with another
     # column on the axis, or with the colour and the panels changed over.
     *[(f"alt.{place}", ["no", "yes"]) for place in PLACEMENTS],
 ]
 ALTERNATIVES = ["table", "columns", "dots", "pie", "area", "heatmap", "scatter", "bubble", "grid", "bars", "stacked",
-                "treemap", "plain", "areas", "strip", "boxplot", "parallel", *PLACEMENTS]
+                "treemap", "plain", "areas", "strip", "boxplot", "parallel", "line", "grouped", *PLACEMENTS]
 # Among alternatives that work equally well, the one that changes least
 # comes first. A bias per head keeps that order in the scores. It is small
 # against a gate (12), and larger than the noise a soft header leaves in a count.
-NEAREST = ["plain", "dots", "strip", "boxplot", "stacked", "columns", "area", "pie", "treemap", "areas", "heatmap", "grid", "bars", "scatter", "bubble", "parallel", "table"]
+NEAREST = ["plain", "dots", "strip", "boxplot", "stacked", "grouped", "columns", "line", "area", "pie", "treemap", "areas", "heatmap", "grid", "bars", "scatter", "bubble", "parallel", "table"]
 EDGE = {a: 2.1 * (len(NEAREST) - 1 - i) / (len(NEAREST) - 1) for i, a in enumerate(NEAREST)}
 
 LINE = {"time": G, "curve": G}
@@ -359,6 +392,7 @@ ROWS_OUT = [
     ({"size_n": 2 * G, "size_c": 2 * G}, -G / 2),       # size = measure
     ({}, 0),                                            # color.scale = categorical
     ({"ordered_series": 2 * G, "ordered_measures": 2 * G}, -G),   # color.scale = ordinal
+    ({"two_hues": 4 * G}, -G),                          # color.scale = two hues   an order of more than ten values
     ({}, 0),                                            # measure.scale = sequential
     (r("negative", 2 * G), -G),                         # measure.scale = diverging   values on both sides of zero
     (merge(r("wide_range", 2 * G), r("reciprocal", -4 * G)), -G),   # measure.scale = log     values above zero over a wide range
@@ -377,6 +411,15 @@ ROWS_OUT = [
     ({"position": 3 * G}, -G / 2),                      # form = map        places, whatever else the table looks like
     ({"areas": 2 * G}, -G / 2),                         # form = areas      many places by name, a value each
     ({"records": 2 * G}, -G / 2),                       # form = table      nothing to draw: the rows themselves
+    ({}, G / 2),                                        # measure.zero = zero   bars are lengths: always from zero
+    ({"free": 2 * G}, -G / 2),                          # measure.zero = free
+    ({}, G / 2),                                        # bin.max = 10
+    (r("rows_100", G), 0),                              # bin.max = 20
+    (r("rows_400", 2 * G), 0),                          # bin.max = 40
+    ({}, G / 2),                                        # time.unit = none
+    ({"by_month": 2 * G}, -G / 2),                      # time.unit = month
+    ({}, G / 2),                                        # line.points = no
+    ({"markers": 2 * G}, -G / 2),                       # line.points = yes
     ({}, 0),                                            # alt.table = no
     alt("table", merge(r("several", 2 * G), r("many_marks", -G / 2), {"records": -4 * G})),    # alt.table = yes   always, less so for long tables
     ({}, 0),                                            # alt.columns = no
@@ -405,13 +448,17 @@ ROWS_OUT = [
     ({}, 0),                                            # alt.plain = no
     alt("plain", {"range": 2 * G, "density": 2 * G, "position": 2 * G, "areas": 2 * G, "records": 2 * G}),   # the bars or points that the form replaced
     ({}, 0),                                            # alt.areas = no
-    alt("areas", {"areas_ok": 2 * G, "areas": -2 * G, "position": -2 * G}),   # a map of areas where bars are the first choice
+    alt("areas", {"areas_ok": 2 * G, "areas_many": 2 * G, "areas": -2 * G, "position": -2 * G}),   # a map of areas where bars are the first choice
     ({}, 0),                                            # alt.strip = no
     alt("strip", {"strip": 2 * G}),                     # the rows themselves, not their mean
     ({}, 0),                                            # alt.boxplot = no
     alt("boxplot", {"boxplot": 2 * G}),
     ({}, 0),                                            # alt.parallel = no
     alt("parallel", {"parallel": 2 * G}),               # every measure of every name
+    ({}, 0),                                            # alt.line = no
+    alt("line", {"line_alt": 2 * G}),                   # bars in an order, joined up
+    ({}, 0),                                            # alt.grouped = no
+    alt("grouped", {"groupable": 2 * G, "groupable_counted": 2 * G}),               # stacked bars side by side
     # A placement is ranked by its probability: a tie of 50% comes before
     # every other alternative, one of 20% near the end.
     ({}, 0),                                            # alt.axis = no
@@ -458,7 +505,7 @@ def decode(p):
 def features(kind, distinct, rows, series=0, keys=None, measures=1,
              facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
              series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False,
-             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False, geo=False):
+             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False, geo=False, floor=0.0):
     """Inputs for a table described by counts, for the judging harness.
     series, facet1, facet2: distinct values of that column, 0 if there is none.
     keys: distinct (dimension, colour, facets) keys; the dimension's own if not given.
@@ -472,14 +519,14 @@ def features(kind, distinct, rows, series=0, keys=None, measures=1,
         distinct, rows - distinct, rows,
         series > 0, series, rows - keys, measures,
         facet1 > 0, facet1, nested, facet2 > 0, ordered, negative, series_ordered, measures_ordered, cloud,
-        together, groups, square, orders, whole, parts, shares, reciprocal, axis_tie, axis2_tie, axis3_tie, colour_tie, colour2_tie, spread_tie, span, position, geo,
+        together, groups, square, orders, whole, parts, shares, reciprocal, axis_tie, axis2_tie, axis3_tie, colour_tie, colour2_tie, spread_tie, span, position, geo, floor,
     ], dtype=float)
 
 
 def reference(kind, distinct, rows, series=0, keys=None, measures=1,
               facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
               series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False,
-             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False, geo=False):
+             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False, geo=False, floor=0.0):
     """The crisp rule the network was compiled from."""
     keys = distinct if keys is None else keys
     together = measures if together is None else together
@@ -530,6 +577,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
     return (mark,
             "detail" if scatter_c else "x" if line or scatter_n or hist else "y", dtype,
             "count" if counted else "none" if one_per_mark or scatter else "mean", color, f1, f2, sort, "measure" if size else "none",
+            "two hues" if series >= MAX_COLOURS + 1 and series_ordered else
             "ordinal" if (series_ordered if series else measures_ordered and 2 <= together <= 10)
             else "categorical",
             "diverging" if negative else "ratio" if reciprocal else "log" if orders >= 2 else "sequential",
@@ -538,6 +586,10 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
             "binned" if hist else "none",
             "map" if position else "table" if records else "areas" if areas else "range" if kind == "categorical" and span and distinct >= 6 and one_per_mark
             else "density" if scatter and rows >= 1000 else "plain",
+            "free" if (line or scatter_n) and floor >= 0.5 else "zero",
+            "40" if rows >= 400 else "20" if rows >= 100 else "10",
+            "month" if kind == "temporal" and counted and distinct >= 60 else "none",
+            "yes" if line and distinct <= 24 else "no",
             *("yes" if ok else "no" for ok in (
                 not lone and not records,                                          # table
                 line and distinct <= 24 and series <= 4 and together <= 4
@@ -557,12 +609,16 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 and not facet2 and distinct >= 3,                                  # treemap
                 bool(position) or (kind == "categorical" and span and distinct >= 6 and one_per_mark)
                 or (scatter and rows >= 1000) or areas or records,                 # plain: the chart without its form
-                areas_ok and not areas and not position,                           # areas: a map where bars are the first choice
+                (areas_ok and not areas and not position) or bool(
+                    geo and 2 <= measures <= 4 and one_per_mark and not series and distinct >= 3
+                    and not position),                                             # areas: a map where bars are the first choice
                 kind == "categorical" and measures == 1 and not one_per_mark and not lone,     # strip
                 kind == "categorical" and measures == 1 and not one_per_mark and not lone
                 and 5 * (rows - keys) - 4 * rows >= -0.5,                          # boxplot
                 kind == "categorical" and measures >= 3 and one_per_mark and not series and not facet2
                 and distinct >= 3,                                                 # parallel
+                mark == "bar" and not hist and (kind != "categorical" or bool(ordered)) and distinct >= 3,   # line
+                mark == "bar" and not hist and color != "none" and stacked,        # grouped
                 axis_tie >= CLOSE, axis2_tie >= CLOSE, axis3_tie >= CLOSE,         # another column on the axis
                 colour_tie >= CLOSE and not lone and not scatter_c,                # colour and panels changed over
                 colour2_tie >= CLOSE and not lone and not scatter_c,
@@ -834,8 +890,8 @@ JUDGED = [
      dict(geo=True), {"form": "plain", "alt.areas": "yes"}),
     ("orders in 40 countries, raw rows: a mean per country, no map", "categorical", 40, 5000, B, "nominal", "mean", "none",
      dict(geo=True), {"form": "plain", "alt.areas": "no"}),
-    ("60 countries with two numbers: a scatter, no map of one of them", "categorical", 60, 60, P, "nominal", "none", "none",
-     dict(geo=True, measures=2, together=1), {"form": "plain", "alt.areas": "no"}),
+    ("60 countries with two numbers: a scatter, and a map for each number one click away", "categorical", 60, 60, P, "nominal", "none", "none",
+     dict(geo=True, measures=2, together=1), {"form": "plain", "alt.areas": "yes"}),
     ("170 products by name, one value each: no place, no map", "categorical", 170, 170, B, "nominal", "none", "none",
      dict(), {"form": "plain", "alt.areas": "no"}),
     ("3,000 artists, a name and text about each, no number: the table", "categorical", 3000, 3000, B, "nominal", "count", "none",
@@ -854,6 +910,32 @@ JUDGED = [
      dict(measures=11, together=7, groups=4, whole=False), {"alt.parallel": "yes"}),
     ("5 products with 4 quarters each: parallel lines are offered too", "categorical", 5, 5, B, "nominal", "none", "measures",
      dict(measures=4), {"alt.parallel": "yes"}),
+    ("a share price between 180 and 220 over a year: the axis need not start at zero", "temporal", 250, 250, L, "temporal", "none", "none",
+     dict(floor=0.82, whole=False), {"measure.zero": "free", "line.points": "no"}),
+    ("revenue from 20 to 400 over 12 months: from zero, a mark on each month", "temporal", 12, 12, L, "temporal", "none", "none",
+     dict(floor=0.05), {"measure.zero": "zero", "line.points": "yes"}),
+    ("bars of values between 90 and 100: bars are lengths, always from zero", "categorical", 8, 8, B, "nominal", "none", "none",
+     dict(floor=0.9), {"measure.zero": "zero"}),
+    ("5,000 ages and nothing else: a histogram of up to 40 bins", "numeric", 70, 5000, B, "quantitative", "count", "none",
+     dict(measures=0, whole=False), {"dimension.channel": "x", "bin": "binned", "bin.max": "40"}),
+    ("60 ages: ten bins are enough", "numeric", 30, 60, B, "quantitative", "count", "none",
+     dict(measures=0, whole=False), {"dimension.channel": "x", "bin": "binned", "bin.max": "10"}),
+    ("a log of 900 events on 300 days, no measure: counted by the month", "temporal", 300, 900, L, "temporal", "count", "none",
+     dict(measures=0, whole=False), {"time.unit": "month"}),
+    ("events on 20 days: counted by the day", "temporal", 20, 45, L, "temporal", "count", "none",
+     dict(measures=0, whole=False), {"time.unit": "none"}),
+    ("a temperature for 24 hours of 14 days: 24 colours in an order are two hues", "temporal", 14, 336, L, "temporal", "none", "series",
+     dict(series=24, series_ordered=True, keys=336, whole=False), {"color.scale": "two hues"}),
+    ("three annual totals: bars, and a line one click away", "temporal", 3, 3, B, "ordinal", "none", "none",
+     dict(), {"alt.line": "yes"}),
+    ("revenue by 12 months by name: bars in the order of the file, or a line", "categorical", 12, 12, B, "nominal", "none", "none",
+     dict(ordered=True), {"alt.line": "yes", "sort": "none"}),
+    ("revenue by 5 regions: names in no order have no line", "categorical", 5, 5, B, "nominal", "none", "none",
+     dict(), {"alt.line": "no", "alt.grouped": "no"}),
+    ("units by 6 products and 3 channels, whole numbers: stacked, or side by side", "categorical", 6, 18, B, "nominal", "none", "series",
+     dict(series=3, keys=18), {"stack": "stacked", "alt.grouped": "yes", "alt.stacked": "no"}),
+    ("40 countries with 3 numbers each: a small map for each number is offered", "categorical", 40, 40, P, "nominal", "none", "none",
+     dict(geo=True, measures=3, together=1, whole=False), {"alt.areas": "yes"}),
     ("one number",                        "categorical", 1,   1, T, "nominal", "none", "none", dict(),
      {"alt.table": "no", "alt.dots": "no", "alt.pie": "no", "alt.columns": "no"}),
 ]
@@ -922,6 +1004,10 @@ def main():
                dict(cloud=True, measures=1), dict(negative=True), dict(span=True, measures=2, series=3),
                dict(geo=True), dict(geo=True, series=3), dict(geo=True, measures=2), dict(geo=True, measures=0, whole=False),
                dict(geo=True, negative=True), dict(geo=True, facet1=3, nested=True), dict(geo=True, position=True, measures=3),
+               dict(floor=0.8), dict(floor=0.8, cloud=True), dict(floor=0.8, series=3), dict(floor=0.3), dict(floor=0.8, measures=2),
+               dict(series=11, series_ordered=True), dict(series=24, series_ordered=True), dict(series=24),
+               dict(geo=True, measures=3), dict(geo=True, measures=5), dict(geo=True, measures=2, series=3),
+               dict(whole=False, measures=0, series=3, ordered=True), dict(series=3, ordered=True), dict(measures=3, ordered=True),
                dict(spread_tie=0.3), dict(spread_tie=0.9), dict(spread_tie=0.1), dict(spread_tie=0.3, measures=0, facet1=3)]
     for f1, nested, f2, ordered in itertools.product((0, 3, 4, 5, 40), (False, True), (0, 3), (False, True)):
         splits.append(dict(facet1=f1, nested=nested and f1 > 0, facet2=f2 if f1 else 0, ordered=ordered,
@@ -938,7 +1024,9 @@ def main():
                     if got != ref:
                         bad += 1
                         if bad <= 15:
-                            print(f"  disagree: {kind} d={d} n={n} {args} got={got} ref={ref}")
+                            heads = [name for name, _ in HEADS]
+                        print(f"  disagree: {kind} d={d} n={n} {args} " + ", ".join(
+                            f"{h}: {g} (rule {f})" for h, g, f in zip(heads, got, ref) if g != f))
     print(f"grid: {total - bad}/{total} agree")
 
 
