@@ -473,16 +473,26 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     // A key: whole numbers, one of its own in every row, rising down the table.
     let steps = 0;
     let up = 0;
+    let one = 0;
     let whole = 0;
+    let first = 9;
+    let seen = false;
     for (const i of rowsI) {
       whole += weights[i] * cells[i][c][OUT.whole];
+      if (!seen && weights[i] * isNumber[i][c] > 0) {
+        first = Math.abs(values[i][c]);
+        seen = true;
+      }
       if (i === 0) continue;
       const step = weights[i] * isNumber[i][c] * weights[i - 1] * isNumber[i - 1][c];
       steps += step;
       if (values[i][c] > values[i - 1][c]) up += step;
+      if (values[i][c] - values[i - 1][c] === 1) one += step;
     }
     const rising = up / Math.max(steps, 1);
-    if (acts[c].scale < 0.5 && (u[0] - u[1]) * rising < 0.5) return 0;
+    // A row number: from 0 or 1, up by exactly 1 in every row.
+    const counts = relu(L.ROW_NUMBER2, relu(L.ROW_NUMBER, [acts[c].number, one / Math.max(steps, 1), first, rowsNamed]))[0];
+    if (acts[c].scale < 0.5 && (u[0] - u[1]) * rising < 0.5) return counts;
     const jumps = jumpsAt(
       roughness(
         values.map((row) => row[c]),
@@ -491,7 +501,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
       ),
     );
     const key = relu(L.KEY_NUMBER, relu(L.KEYED, [acts[c].number, whole / Math.max(rows[c], 1), u[0] - u[1], rising, rowsNamed, jumps]))[0];
-    return Math.max(key, relu(L.IDENT, [acts[c].scale, jumps, rowsNamed, u[0] - u[1]])[0]);
+    return Math.max(counts, key, relu(L.IDENT, [acts[c].scale, jumps, rowsNamed, u[0] - u[1]])[0]);
   });
 
   // The dimension, and its runner-up: the same attention, pushed off the

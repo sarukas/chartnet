@@ -213,6 +213,9 @@ L3.unit("columns", merge(LINE_HERE, r("many_points", -1), r("over4_series", -1),
 L3.unit("stack_loss", merge(r("negative"), r("split")), -1)        # stacked parts below zero mislead
 # a stacked area: a line split by colour, whose parts may add up: not averaged, not below zero
 L3.unit("area", merge(LINE_HERE, r("coloured"), r("key_repeats", -1), r("negative", -1)), -1)
+# an area under a single line: one measure and no colour, with the same two conditions
+L3.unit("area1", merge(LINE_HERE, r("some_measures"), r("several_measures", -1), {"has_series": -1},
+                       r("key_repeats", -1), r("negative", -1)), -1)
 # stacked bars, where the bars stand side by side for want of evidence: coloured bars, not averaged, not below zero
 L3.unit("stackable", merge(r("coloured"), r("several"), r("adds_up", -1), r("key_repeats", -1), r("negative", -1),
                            {"time": -1, "curve": -1, "scatter_n": -1, "scatter_c": -1, "matrix": -1}), -1)
@@ -221,6 +224,9 @@ L3.unit("pie", merge({"categorical": 1, "has_series": -1}, r("several"), r("many
                      r("several_together", -1), r("key_repeats", -1), r("negative", -1)), -1)
 # a heatmap: colour on bars or lines; not in a hierarchy, where the colour is a parent and the grid would be empty
 L3.unit("heatmap", merge(r("coloured"), r("several"), {"scatter_n": -1, "scatter_c": -1, "facet1_nested": -1}), -1)
+# a heatmap of the dimension against a crossed facet: 24 hours of 30 days are too many colours and still one grid
+L3.unit("heatmap_f", merge({"facet1": 1, "facet1_nested": -1, "facet2": -1, "has_series": -1}, r("several"), r("some_measures"),
+                           r("several_measures", -1), {"scatter_n": -1, "scatter_c": -1}), -2)
 L3.unit("dots", merge(r("several"), {"scatter_n": -1, "scatter_c": -1}))       # unless the chart is dots already
 # two measures against each other, one point per value of the dimension; a third gives the size
 L3.unit("scatter", merge(r("several_measures"), r("over2_measures", -1), r("enough_points"), {"scatter_c": -1}), -1)
@@ -368,9 +374,9 @@ ROWS_OUT = [
     ({}, 0),                                            # alt.pie = no
     alt("pie", {"pie": 2 * G, "panels": -2 * G}),
     ({}, 0),                                            # alt.area = no
-    alt("area", {"area": 2 * G}),
+    alt("area", {"area": 2 * G, "area1": 2 * G}),
     ({}, 0),                                            # alt.heatmap = no
-    alt("heatmap", {"heatmap": 2 * G, "panels": -2 * G, "matrix": -4 * G}),
+    alt("heatmap", {"heatmap": 2 * G, "heatmap_f": 2 * G, "panels": -2 * G, "matrix": -4 * G}),
     ({}, 0),                                            # alt.scatter = no
     alt("scatter", {"scatter": 2 * G}),
     ({}, 0),                                            # alt.bubble = no
@@ -521,8 +527,9 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 not lone and not scatter and not matrix,                           # dots
                 kind == "categorical" and 2 <= distinct <= 6 and not series and together < 2
                 and one_per_mark and not negative and not panels,                  # pie
-                line and color != "none" and one_per_mark and not negative,        # area
-                color != "none" and not scatter and not (facet1 and nested) and not panels and not matrix,   # heatmap
+                line and one_per_mark and not negative and (color != "none" or (measures == 1 and not series)),        # area
+                (color != "none" and not scatter and not (facet1 and nested) and not panels and not matrix)
+                or bool(facet1 and not nested and not facet2 and not series and measures == 1 and not lone and not scatter),   # heatmap
                 measures == 2 and distinct >= 5 and not scatter_c,                 # scatter
                 measures == 3 and distinct >= 5 and not negative and not (scatter_c and size),     # bubble
                 color != "none" and not scatter and not (facet1 and nested) and not panels and not negative,   # grid
@@ -644,8 +651,14 @@ JUDGED = [
     ("dose-response at 15 doses",         "numeric",   15,  15, L, "quantitative", "none", "none", dict(), {"alt.columns": "yes"}),
     ("monthly revenue x 4 regions, stacked", "temporal", 24, 96, L, "temporal", "none", "series", dict(series=4, keys=96),
      {"alt.area": "yes", "alt.heatmap": "yes", "alt.scatter": "no"}),
-    ("monthly, one line",                 "temporal",  24,  24, L, "temporal", "none", "none", dict(),
-     {"alt.area": "no", "alt.heatmap": "no"}),
+    ("monthly, one line: an area under it is another choice", "temporal",  24,  24, L, "temporal", "none", "none", dict(),
+     {"alt.area": "yes", "alt.heatmap": "no"}),
+    ("monthly profit, one line, some losses: no area", "temporal",  24,  24, L, "temporal", "none", "none", dict(negative=True),
+     {"alt.area": "no"}),
+    ("temperature by day in a panel for each of 24 hours: day against hour as a heatmap", "temporal", 30, 720, L, "temporal", "none", "none",
+     dict(facet1=24, keys=720), {"facet1": "row", "alt.heatmap": "yes"}),
+    ("revenue by city in panels of the country each lies in: no heatmap, the grid would be empty", "categorical", 30, 30, B, "nominal", "none", "none",
+     dict(facet1=5, nested=True), {"alt.heatmap": "no"}),
     ("monthly profit x 3 units, some losses", "temporal", 24, 72, L, "temporal", "none", "series",
      dict(series=3, keys=72, negative=True), {"alt.area": "no", "alt.heatmap": "yes"}),
     ("monthly mean ticket x 3 regions, raw", "temporal", 24, 4000, L, "temporal", "mean", "series",

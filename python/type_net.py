@@ -686,6 +686,18 @@ KEYED.freeze()
 KEY_NUMBER = Layer(KEYED.names)
 KEY_NUMBER.unit("key", merge(r("whole"), r("rising"), {"number": 1, "unique": 1, "named": 1, "jumps": 1}), -5)
 KEY_NUMBER.freeze()
+# A row number: it starts at 0 or 1 and goes up by exactly 1 in every row,
+# beside names. It only repeats the order of the rows, whatever the other
+# numbers do along it.
+ROW_NUMBER = Layer(["number", "by_one", "first", "named"])
+ROW_NUMBER.ramp("by_one", {"by_one": 1}, 0.995, 200.0)               # every step, not most
+ROW_NUMBER.ramp("from_start", {"first": -1}, -1.5, 1.0)              # the first value is 1 or less
+ROW_NUMBER.unit("number", {"number": 1})
+ROW_NUMBER.unit("named", {"named": 1})
+ROW_NUMBER.freeze()
+ROW_NUMBER2 = Layer(ROW_NUMBER.names)
+ROW_NUMBER2.unit("row_number", merge(r("by_one"), r("from_start"), {"number": 1, "named": 1}), -3)
+ROW_NUMBER2.freeze()
 NAMES_GAIN = 2.5        # lifts the names of the rows (2.5) above a scale (3.4) and a date (4.5)
 
 # How another text or place column lies to the dimension, from three counts:
@@ -1082,11 +1094,15 @@ def read(grid, cells, fp, placement=None):
         w = weights * is_number[:, c]
         steps = w[1:] * w[:-1]
         rising = (steps * (values[1:, c] > values[:-1, c])).sum() / max(steps.sum(), 1.0)
+        by_one = (steps * (values[1:, c] - values[:-1, c] == 1)).sum() / max(steps.sum(), 1.0)
+        first = abs(float(values[int(np.argmax(w > 0)), c])) if w.any() else 9.0
+        counts = ROW_NUMBER2(ROW_NUMBER(np.array([acts[c]["number"], by_one, first, named])))[0]
+        identifier[c] = counts
         if acts[c]["scale"] < 0.5 and (u[0] - u[1]) * rising < 0.5:
             continue                                    # for speed again: the roughness is the costly part
         both = weights * is_number[:, c] * is_number[:, other]
         jump = jumps(roughness(values[:, c], values[:, other], both))
-        identifier[c] = max(KEY_NUMBER(KEYED(np.array([acts[c]["number"], whole_share[c], u[0] - u[1], rising, named, jump])))[0],
+        identifier[c] = max(counts, KEY_NUMBER(KEYED(np.array([acts[c]["number"], whole_share[c], u[0] - u[1], rising, named, jump])))[0],
                             IDENT(np.array([acts[c]["scale"], jump, named, u[0] - u[1]]))[0])
     att, measure_w, rel = slots(acts, relate, identifier, names, placement)
     same = np.zeros(n)

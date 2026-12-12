@@ -801,7 +801,9 @@ def alternative_spec(r, name):
     elif name in ("heatmap", "grid"):            # colour moves to the other axis, the measure becomes the colour
         d = r["channel"]
         m = "x" if d == "y" else "y"
-        measure, colour = enc.pop(m), enc.pop("color")
+        # without a colour, the panels are the other axis: 24 hours of 30 days are one grid
+        measure, colour = enc.pop(m), enc.pop("color", None) or enc.pop("row", None) or enc.pop("column")
+        spec.pop("resolve", None)
         enc[m] = {"field": colour["field"], "type": "nominal", "title": colour.get("title"), "sort": None}
         enc["color"] = {**measure, "type": "quantitative"}
         if r["measure_scale"] == "diverging":                    # two hues that meet at zero

@@ -955,7 +955,13 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
     const d = r.channel;
     const m = d === "y" ? "x" : "y";
     const measure = enc[m];
-    const colour = enc.color;
+    // without a colour, the panels are the other axis: 24 hours of 30 days are one grid
+    const colour = enc.color ?? enc.row ?? enc.column;
+    if (!enc.color) {
+      delete enc.row;
+      delete enc.column;
+    }
+    delete spec.resolve;
     enc[m] = { field: colour.field, type: "nominal", title: colour.title ?? null, sort: null };
     enc.color = { ...measure, type: "quantitative" };
     if (r.measureScale === "diverging") enc.color.scale = { scheme: "redblue", domainMid: 0 }; // two hues that meet at zero
