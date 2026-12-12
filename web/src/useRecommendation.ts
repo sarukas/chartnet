@@ -28,7 +28,7 @@ export function recommendCharts(table: Table | null): Result {
       ...alternatives(r).map((a) => lazy({
         name: a.name,
         // another placement of the columns says what it moves: "product on the axis"
-        label: PLACEMENTS.includes(a.name) ? placementLabel(r, a.name) : a.name === "grid" ? "bubble grid" : a.name === "stacked" ? "stacked bars" : a.name === "areas" ? "map" : a.name === "plain" ? (MARK_NAMES[r.mark] ?? r.mark) : a.name,
+        label: PLACEMENTS.includes(a.name) ? placementLabel(r, a.name) : a.name === "grid" ? "bubble grid" : a.name === "stacked" ? "stacked bars" : a.name === "areas" ? "map" : a.name === "strip" ? "every row" : a.name === "parallel" ? "parallel lines" : a.name === "plain" ? (MARK_NAMES[r.mark] ?? r.mark) : a.name,
         // a placement is ranked by its head, and shown with the probability the type network gave it
         score: PLACEMENTS.includes(a.name) ? r.inputs[INPUTS.indexOf(`${a.name}_tie`)] : a.score,
         make: () => ({ ...SCHEMA, ...a.spec }),

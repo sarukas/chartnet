@@ -724,6 +724,73 @@ def treemap_spec(r):
             "config": {"view": {"stroke": None}}}
 
 
+def rows_spec(r, name):
+    """Every row of a table whose bars are means: as a point beside its group
+    ("strip"), or the rows of each group as a box ("boxplot"). The groups,
+    the colour and the panels are those of the bars."""
+    names, di, m = r["titles"], r["di"], r["measures"][0]
+    group = r["si"] if r["color"] == "series" else None
+    facet = r["f1"] if r["facet1"] != "none" else None
+    values = []
+    for row in r["grid"]:
+        v = {"dim": row[di], "value": parse_number(row[m])}
+        if group is not None:
+            v["series"] = row[group]
+        if facet is not None:
+            v["facet1"] = row[facet]
+        if all(x is not None and x != "" for x in v.values()):
+            values.append(v)
+    by_mean = {"field": "value", "op": "mean", "order": "descending"} if r["sort"] == "-measure" else None
+    enc = {"y": {"field": "dim", "type": "nominal", "title": names[di], "sort": by_mean},
+           "x": {"field": "value", "type": "quantitative", "title": names[m], "scale": {"zero": False}}}
+    if group is not None:
+        enc["color"] = colour_of(r, group)
+        enc["yOffset"] = {"field": "series", "sort": None}
+    if facet is not None:
+        enc["column" if r["facet1"] == "column" else "row"] = {"field": "facet1", "type": "nominal", "title": names[facet], "sort": None}
+    spec = {"data": {"values": values}, "encoding": enc, "width": 140 if r["facet1"] == "column" else 300,
+            "height": {"step": 12 * max(len(enc["color"]["scale"]["domain"]), 2) if group is not None else 20}}
+    if name == "boxplot":
+        spec["mark"] = {"type": "boxplot", "extent": 1.5}
+        enc["y"]["sort"] = None                  # a box has no single value to sort by: the order of the file
+    else:
+        spec["mark"] = {"type": "point", "filled": True, "size": 18, "opacity": 0.45}
+        enc["tooltip"] = [{"field": "dim", "title": names[di]}, {"field": "value", "title": names[m]}]
+    if r["facet1"] == "nested row":
+        spec["resolve"] = {"scale": {"y": "independent"}}
+    return spec
+
+
+def parallel_spec(r):
+    """A line for each name across all its measures. Each measure has a
+    scale of its own, from its lowest value to its highest, so that a
+    price and a weight can stand side by side. A parent level is the colour."""
+    names, di, ms = r["titles"], r["di"], r["measures"]
+    group = parent_of(r)
+    if group is not None and len(set(row[group] for row in r["grid"])) > chart_net.MAX_COLOURS:
+        group = None
+    values = []
+    for row in r["grid"]:
+        for m in ms:
+            v = {"dim": row[di], "key": names[m], "value": parse_number(row[m])}
+            if group is not None:
+                v["series"] = row[group]
+            if all(x is not None and x != "" for x in v.values()):
+                values.append(v)
+    enc = {"x": {"field": "key", "type": "nominal", "sort": None, "title": None, "axis": {"labelAngle": -30, "labelOverlap": False}},
+           "y": {"field": "at", "type": "quantitative", "title": "from the lowest to the highest value of each", "axis": {"labels": False, "ticks": False}},
+           "detail": {"field": "dim"},
+           "tooltip": [{"field": "dim", "title": names[di]}, {"field": "key", "title": "measure"}, {"field": "value", "title": "value"}]}
+    if group is not None:
+        enc["color"] = colour_of(r, group)
+    return {"data": {"values": values},
+            "transform": [{"joinaggregate": [{"op": "min", "field": "value", "as": "lo"}, {"op": "max", "field": "value", "as": "hi"}],
+                           "groupby": ["key"]},
+                          {"calculate": "datum.hi > datum.lo ? (datum.value - datum.lo) / (datum.hi - datum.lo) : 0.5", "as": "at"}],
+            "mark": {"type": "line", "opacity": 0.5, "point": len(r["grid"]) <= 40},
+            "encoding": enc, "width": {"step": 64}, "height": 220}
+
+
 TABLE_ROWS = 15
 
 
@@ -771,6 +838,10 @@ def alternative_spec(r, name):
         return treemap_spec(r)
     if name == "areas":
         return areas_spec(r)
+    if name in ("strip", "boxplot"):
+        return rows_spec(r, name)
+    if name == "parallel":
+        return parallel_spec(r)
     if r["form"] != "plain":                     # every other alternative is drawn from the bars or points under the form
         r = {**r, "form": "plain"}
     if name == "plain":

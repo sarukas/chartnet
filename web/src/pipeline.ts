@@ -862,6 +862,96 @@ function treemapSpec(r: Recommendation): Spec {
   };
 }
 
+/** Every row of a table whose bars are means: as a point beside its group
+ *  ("strip"), or the rows of each group as a box ("boxplot"). The groups,
+ *  the colour and the panels are those of the bars. */
+function rowsSpec(r: Recommendation, name: string): Spec {
+  const names = r.titles;
+  const di = r.di!;
+  const m = r.measures[0];
+  const group = r.color === "series" ? r.si : null;
+  const facet = r.facet1 !== "none" ? r.f1 : null;
+  const values: Spec[] = [];
+  for (const row of r.grid) {
+    const v: Spec = { dim: row[di], value: parseNumber(row[m]) };
+    if (group !== null) v.series = row[group];
+    if (facet !== null) v.facet1 = row[facet];
+    if (complete(v)) values.push(v);
+  }
+  const byMean = r.sort === "-measure" ? { field: "value", op: "mean", order: "descending" } : null;
+  const enc: Spec = {
+    y: { field: "dim", type: "nominal", title: names[di], sort: byMean },
+    x: { field: "value", type: "quantitative", title: names[m], scale: { zero: false } },
+  };
+  if (group !== null) {
+    enc.color = colourOf(r, group);
+    enc.yOffset = { field: "series", sort: null };
+  }
+  if (facet !== null) enc[r.facet1 === "column" ? "column" : "row"] = { field: "facet1", type: "nominal", title: names[facet], sort: null };
+  const spec: Spec = {
+    data: { values },
+    encoding: enc,
+    width: r.facet1 === "column" ? 140 : 300,
+    height: { step: group !== null ? 12 * Math.max(enc.color.scale.domain.length, 2) : 20 },
+  };
+  if (name === "boxplot") {
+    spec.mark = { type: "boxplot", extent: 1.5 };
+    enc.y.sort = null; // a box has no single value to sort by: the order of the file
+  } else {
+    spec.mark = { type: "point", filled: true, size: 18, opacity: 0.45 };
+    enc.tooltip = [
+      { field: "dim", title: names[di] },
+      { field: "value", title: names[m] },
+    ];
+  }
+  if (r.facet1 === "nested row") spec.resolve = { scale: { y: "independent" } };
+  return spec;
+}
+
+/** A line for each name across all its measures. Each measure has a scale
+ *  of its own, from its lowest value to its highest. A parent level is the colour. */
+function parallelSpec(r: Recommendation): Spec {
+  const names = r.titles;
+  const di = r.di!;
+  let group = parentOf(r);
+  if (group !== null && new Set(r.grid.map((row) => row[group!])).size > WEIGHTS.limits.MAX_COLOURS) group = null;
+  const values: Spec[] = [];
+  for (const row of r.grid)
+    for (const m of r.measures) {
+      const v: Spec = { dim: row[di], key: names[m], value: parseNumber(row[m]) };
+      if (group !== null) v.series = row[group];
+      if (complete(v)) values.push(v);
+    }
+  const enc: Spec = {
+    x: { field: "key", type: "nominal", sort: null, title: null, axis: { labelAngle: -30, labelOverlap: false } },
+    y: { field: "at", type: "quantitative", title: "from the lowest to the highest value of each", axis: { labels: false, ticks: false } },
+    detail: { field: "dim" },
+    tooltip: [
+      { field: "dim", title: names[di] },
+      { field: "key", title: "measure" },
+      { field: "value", title: "value" },
+    ],
+  };
+  if (group !== null) enc.color = colourOf(r, group);
+  return {
+    data: { values },
+    transform: [
+      {
+        joinaggregate: [
+          { op: "min", field: "value", as: "lo" },
+          { op: "max", field: "value", as: "hi" },
+        ],
+        groupby: ["key"],
+      },
+      { calculate: "datum.hi > datum.lo ? (datum.value - datum.lo) / (datum.hi - datum.lo) : 0.5", as: "at" },
+    ],
+    mark: { type: "line", opacity: 0.5, point: r.grid.length <= 40 },
+    encoding: enc,
+    width: { step: 64 },
+    height: 220,
+  };
+}
+
 const TABLE_ROWS = 15;
 
 /** The table itself, as text marks: the first rows of what the networks read. */
@@ -919,6 +1009,8 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
   }
   if (name === "treemap") return treemapSpec(r);
   if (name === "areas") return areasSpec(r);
+  if (name === "strip" || name === "boxplot") return rowsSpec(r, name);
+  if (name === "parallel") return parallelSpec(r);
   if (r.form !== "plain") r = { ...r, form: "plain" }; // every other alternative is drawn from the bars or points under the form
   if (name === "plain") {
     const { $schema: _, ...spec } = fullSpec(r);

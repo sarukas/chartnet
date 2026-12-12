@@ -151,6 +151,7 @@ L1.at_least("six", {"distinct": 1}, 6)                      # a range needs some
 L1.at_least("three_values", {"distinct": 1}, 3)             # a treemap of two tiles says nothing
 L1.unit("geo", {"geo": 1})
 L1.at_least("many_places", {"distinct": 1}, 26)             # bars of 25 places read well; beyond that the map shows more
+L1.at_least("five_each", {"key_repeats": 5, "rows": -4}, 0)  # 5 rows or more for each mark: enough for a box
 L1.ramp("crowded", {"rows": 1}, 1000, 1 / 500)              # points start to hide each other: none at 750, all at 1,250
 for place in PLACEMENTS:
     L1.ramp(f"{place}_close", {f"{place}_tie": 1}, CLOSE, 20.0)
@@ -227,6 +228,14 @@ L3.unit("heatmap", merge(r("coloured"), r("several"), {"scatter_n": -1, "scatter
 # a heatmap of the dimension against a crossed facet: 24 hours of 30 days are too many colours and still one grid
 L3.unit("heatmap_f", merge({"facet1": 1, "facet1_nested": -1, "facet2": -1, "has_series": -1}, r("several"), r("some_measures"),
                            r("several_measures", -1), {"scatter_n": -1, "scatter_c": -1}), -2)
+# every row as a point beside its group, where a bar would be a mean of several rows; one measure
+L3.unit("strip", merge({"categorical": 1}, r("several"), r("key_repeats", 2), r("some_measures"), r("several_measures", -1)), -4)
+# the same rows as a box per group: median, quartiles and what lies outside
+L3.unit("boxplot", merge({"categorical": 1}, r("several"), r("key_repeats", 2), r("some_measures"), r("several_measures", -1),
+                         r("five_each")), -5)
+# a line for each name across all its measures, each on a scale of its own: 3 measures or more, one row per name
+L3.unit("parallel", merge({"categorical": 1, "has_series": -1, "facet2": -1}, r("three_values"), r("over2_measures"),
+                          r("key_repeats", -1)), -2)
 L3.unit("dots", merge(r("several"), {"scatter_n": -1, "scatter_c": -1}))       # unless the chart is dots already
 # two measures against each other, one point per value of the dimension; a third gives the size
 L3.unit("scatter", merge(r("several_measures"), r("over2_measures", -1), r("enough_points"), {"scatter_c": -1}), -1)
@@ -286,16 +295,19 @@ HEADS = [
     ("alt.treemap", ["no", "yes"]),
     ("alt.plain", ["no", "yes"]),
     ("alt.areas", ["no", "yes"]),
+    ("alt.strip", ["no", "yes"]),
+    ("alt.boxplot", ["no", "yes"]),
+    ("alt.parallel", ["no", "yes"]),
     # Other placements of the columns: the same table read with another
     # column on the axis, or with the colour and the panels changed over.
     *[(f"alt.{place}", ["no", "yes"]) for place in PLACEMENTS],
 ]
 ALTERNATIVES = ["table", "columns", "dots", "pie", "area", "heatmap", "scatter", "bubble", "grid", "bars", "stacked",
-                "treemap", "plain", "areas", *PLACEMENTS]
+                "treemap", "plain", "areas", "strip", "boxplot", "parallel", *PLACEMENTS]
 # Among alternatives that work equally well, the one that changes least
 # comes first. A bias per head keeps that order in the scores. It is small
 # against a gate (12), and larger than the noise a soft header leaves in a count.
-NEAREST = ["plain", "dots", "stacked", "columns", "area", "pie", "treemap", "areas", "heatmap", "grid", "bars", "scatter", "bubble", "table"]
+NEAREST = ["plain", "dots", "strip", "boxplot", "stacked", "columns", "area", "pie", "treemap", "areas", "heatmap", "grid", "bars", "scatter", "bubble", "parallel", "table"]
 EDGE = {a: 2.1 * (len(NEAREST) - 1 - i) / (len(NEAREST) - 1) for i, a in enumerate(NEAREST)}
 
 LINE = {"time": G, "curve": G}
@@ -394,6 +406,12 @@ ROWS_OUT = [
     alt("plain", {"range": 2 * G, "density": 2 * G, "position": 2 * G, "areas": 2 * G, "records": 2 * G}),   # the bars or points that the form replaced
     ({}, 0),                                            # alt.areas = no
     alt("areas", {"areas_ok": 2 * G, "areas": -2 * G, "position": -2 * G}),   # a map of areas where bars are the first choice
+    ({}, 0),                                            # alt.strip = no
+    alt("strip", {"strip": 2 * G}),                     # the rows themselves, not their mean
+    ({}, 0),                                            # alt.boxplot = no
+    alt("boxplot", {"boxplot": 2 * G}),
+    ({}, 0),                                            # alt.parallel = no
+    alt("parallel", {"parallel": 2 * G}),               # every measure of every name
     # A placement is ranked by its probability: a tie of 50% comes before
     # every other alternative, one of 20% near the end.
     ({}, 0),                                            # alt.axis = no
@@ -540,6 +558,11 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 bool(position) or (kind == "categorical" and span and distinct >= 6 and one_per_mark)
                 or (scatter and rows >= 1000) or areas or records,                 # plain: the chart without its form
                 areas_ok and not areas and not position,                           # areas: a map where bars are the first choice
+                kind == "categorical" and measures == 1 and not one_per_mark and not lone,     # strip
+                kind == "categorical" and measures == 1 and not one_per_mark and not lone
+                and 5 * (rows - keys) - 4 * rows >= -0.5,                          # boxplot
+                kind == "categorical" and measures >= 3 and one_per_mark and not series and not facet2
+                and distinct >= 3,                                                 # parallel
                 axis_tie >= CLOSE, axis2_tie >= CLOSE, axis3_tie >= CLOSE,         # another column on the axis
                 colour_tie >= CLOSE and not lone and not scatter_c,                # colour and panels changed over
                 colour2_tie >= CLOSE and not lone and not scatter_c,
@@ -819,6 +842,18 @@ JUDGED = [
      dict(measures=0, whole=False), {"form": "table", "alt.table": "no", "alt.plain": "yes"}),
     ("90 tickets of 6 teams, no number: counted, not listed", "categorical", 6, 90, B, "nominal", "count", "none",
      dict(measures=0, whole=False), {"form": "plain"}),
+    ("244 bills by 4 days: a mean per day, and every bill as a point or the days as boxes", "categorical", 4, 244, B, "nominal", "mean", "none",
+     dict(whole=False), {"alt.strip": "yes", "alt.boxplot": "yes"}),
+    ("244 bills by day and sex: the same with a colour", "categorical", 4, 244, B, "nominal", "mean", "series",
+     dict(whole=False, series=2, keys=8), {"alt.strip": "yes", "alt.boxplot": "yes"}),
+    ("12 teams, 2 or 3 results each: points, and too few for a box", "categorical", 12, 30, B, "nominal", "mean", "none",
+     dict(whole=False), {"alt.strip": "yes", "alt.boxplot": "no"}),
+    ("revenue by 5 regions, one row each: nothing to spread", "categorical", 5, 5, B, "nominal", "none", "none",
+     dict(), {"alt.strip": "no", "alt.boxplot": "no", "alt.parallel": "no"}),
+    ("32 cars with 11 numbers each: a line per car across all of them", "categorical", 32, 32, P, "nominal", "none", "none",
+     dict(measures=11, together=7, groups=4, whole=False), {"alt.parallel": "yes"}),
+    ("5 products with 4 quarters each: parallel lines are offered too", "categorical", 5, 5, B, "nominal", "none", "measures",
+     dict(measures=4), {"alt.parallel": "yes"}),
     ("one number",                        "categorical", 1,   1, T, "nominal", "none", "none", dict(),
      {"alt.table": "no", "alt.dots": "no", "alt.pie": "no", "alt.columns": "no"}),
 ]
