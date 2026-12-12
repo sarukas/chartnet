@@ -138,6 +138,23 @@ export interface Recommendation {
 /** Runs both networks on a clean rectangle of text. `info` is what the
  *  input network decided, if it cleaned the table: the units it took off
  *  the numbers go into the names of their columns. */
+/** A wide cross table as a long one: the name of the row, the title of the column, the value.
+ *  Returns the new rectangle and what the input network would have said of it. */
+function lengthen(grid: Grid, rd: typeNet.Reading, info: InputInfo | null, k: number): [Grid, InputInfo] {
+  const n = grid[0].length;
+  const di = argmax(rd.dim);
+  const across = [...Array(n).keys()].filter((c) => rd.measureW[c] > 0.5);
+  const name = grid[0][di];
+  const long = [[name || "row", name || "column", "value"]];
+  for (const row of grid.slice(1)) for (const c of across) long.push([row[di], grid[0][c], row[c]]);
+  const units = (k === 1 ? info?.rowUnits : info?.columnUnits) ?? [];
+  const shared = new Set(across.map((c) => units[c] ?? ""));
+  return [
+    long,
+    { ...(info ?? ({} as InputInfo)), columnUnits: ["", "", shared.size === 1 ? [...shared][0] : ""], rowUnits: [], lengthened: [grid.length - 1, across.length] },
+  ];
+}
+
 export function recommend(input: Grid, info: InputInfo | null = null, placement: typeNet.Placement = null): Recommendation {
   if (!input.length || !input[0].length) throw new NoChart("the input has no cells");
   // One forward pass. The type network reads the table both as it lies and
@@ -171,6 +188,12 @@ export function recommend(input: Grid, info: InputInfo | null = null, placement:
   const k = argmax(pOrientation);
   const rd = readings[k]!;
   let grid = k === 1 ? input[0].map((_, c) => input.map((row) => row[c])) : input;
+  if (rd.across > 0.5 && placement === null) {
+    // A cross table written wide. The type network has seen that the titles of the measures are the
+    // names of the rows; the table is written out as a row for each pair and read again.
+    const [long, said] = lengthen(grid, rd, info, k);
+    return recommend(long, said);
+  }
   const hasHeader = rd.pHeader[0] > 0.5;
   const names = grid[0].map((t, i) => (hasHeader && t ? t : `column ${i + 1}`));
   // A unit that the input network took off the numbers goes into the title of its column.
@@ -426,6 +449,12 @@ function writtenSpec(r: Recommendation): Spec {
     const spec = alternativeSpec(r, "heatmap");
     const enc = spec.encoding;
     enc.y.sort = null;
+    if (new Set(r.columns[r.si!]).size > WEIGHTS.limits.MATRIX_LABELS) {
+      // too many columns to write a value into each cell
+      spec.width = { step: 18 };
+      spec.height = { step: 18 };
+      return { ...SCHEMA, ...spec };
+    }
     // Each cell says its value; the colours are kept light enough to read it.
     const { color: colour, ...rest } = enc;
     spec.encoding = rest;
@@ -1041,6 +1070,36 @@ function rowsSpec(r: Recommendation, name: string): Spec {
   return spec;
 }
 
+/** A date on the axis and the hour of the day as the colour, drawn as what they are together: one
+ *  line over the days and hours. The hour is added to its date, and the colour has nothing left to say. */
+function momentSpec(r: Recommendation): Spec {
+  const di = r.di!;
+  const si = r.si!;
+  const grid: Grid = [];
+  for (const row of r.grid) {
+    const day = toIso(row[di], r.dayFirst[di]);
+    const hour = parseNumber(row[si]);
+    if (day === null || hour === null) continue;
+    const at = new Date(Date.parse(`${day}Z`) + hour * 3600e3).toISOString().slice(0, 19);
+    grid.push(row.map((cell, c) => (c === di ? at : cell)));
+  }
+  const titles = r.titles.map((t, c) => (c === di ? `${t} and ${r.titles[si]}` : t));
+  const one: Recommendation = {
+    ...r,
+    grid,
+    titles,
+    columns: r.titles.map((_, c) => grid.map((row) => row[c])),
+    color: "none",
+    si: null,
+    colorScale: "categorical",
+    points: "no",
+    form: "plain",
+  };
+  const { $schema: _, ...spec } = fullSpec(one);
+  undress(spec);
+  return spec;
+}
+
 /** A line for each name across all its measures. Each measure has a scale
  *  of its own, from its lowest value to its highest. A parent level is the colour. */
 function parallelSpec(r: Recommendation): Spec {
@@ -1143,6 +1202,7 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
   if (name === "areas") return areasSpec(r);
   if (name === "strip" || name === "boxplot") return rowsSpec(r, name);
   if (name === "parallel") return parallelSpec(r);
+  if (name === "moment") return momentSpec(r);
   if (r.form !== "plain") r = { ...r, form: "plain" }; // every other alternative is drawn from the bars or points under the form
   if (name === "plain") {
     const { $schema: _, ...spec } = fullSpec(r);

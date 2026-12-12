@@ -135,6 +135,10 @@ def recommend(grid, info=None, placement=None):
     rd = readings[k]
     if k == 1:                                   # records in columns: turn the table
         grid = [list(row) for row in zip(*grid)]
+    if rd["across"] > 0.5 and placement is None:
+        # A cross table written wide. The type network has seen that the titles of the measures are the
+        # names of the rows; the table is written out as a row for each pair and read again.
+        return recommend(*lengthen(grid, rd, info, k))
     has_header = rd["p_header"][0] > 0.5
     names = [t or f"column {i + 1}" for i, t in enumerate(grid[0])] if has_header else \
             [f"column {i + 1}" for i in range(len(grid[0]))]
@@ -175,6 +179,21 @@ def recommend(grid, info=None, placement=None):
                 color_scale=color_scale, measure_scale=measure_scale, measure_facet=measure_facet, stack=stack, bin=bins, form=form, place=rd["place"],
                 zero=zero, bin_max=int(bin_max), time_unit=time_unit, points=points,
                 rough=rd["rough"], input=info)
+
+
+def lengthen(grid, rd, info, k):
+    """A wide cross table as a long one: the name of the row, the title of the column, the value.
+    Returns the new rectangle and what the input network would have said of it."""
+    n = len(grid[0])
+    di = int(rd["dim"].argmax())
+    across = [c for c in range(n) if rd["measure_w"][c] > 0.5]
+    name = grid[0][di]
+    long = [[name or "row", name or "column", "value"]]
+    long += [[row[di], grid[0][c], row[c]] for row in grid[1:] for c in across]
+    units = ((info or {}).get("row_units" if k == 1 else "column_units") or []) + [""] * n
+    shared = {units[c] for c in across}
+    return long, {**(info or {}), "column_units": ["", "", shared.pop() if len(shared) == 1 else ""], "row_units": [],
+                  "lengthened": [len(grid) - 1, len(across)]}
 
 
 def one_spelling(grid):
@@ -338,6 +357,9 @@ def written_spec(r):
         spec = alternative_spec(r, "heatmap")
         enc = spec["encoding"]
         enc["y"]["sort"] = None
+        if len(set(r["columns"][r["si"]])) > limits.MATRIX_LABELS:     # too many columns to write a value into each cell
+            spec["width"], spec["height"] = {"step": 18}, {"step": 18}
+            return {**schema, **spec}
         # Each cell says its value; the colours are kept light enough to read it.
         colour = enc.pop("color")
         if "range" not in colour.get("scale", {}):
@@ -976,6 +998,8 @@ def alternative_spec(r, name):
         return rows_spec(r, name)
     if name == "parallel":
         return parallel_spec(r)
+    if name == "moment":
+        return moment_spec(r)
     if r["form"] != "plain":                     # every other alternative is drawn from the bars or points under the form
         r = {**r, "form": "plain"}
     if name == "plain":
@@ -1070,6 +1094,23 @@ def alternative_spec(r, name):
         spec.setdefault("title", {"text": measure.get("title") or r["titles"][r["measures"][0]],
                                   "fontSize": 11, "anchor": "middle"})
     return spec
+
+
+def moment_spec(r):
+    """A date on the axis and the hour of the day as the colour, drawn as what they are together: one
+    line over the days and hours. The hour is added to its date, and the colour has nothing left to say."""
+    di, si = r["di"], r["si"]
+    grid = []
+    for row in r["grid"]:
+        day, hour = to_iso(row[di], r["day_first"][di]), parse_number(row[si])
+        if day is None or hour is None:
+            continue
+        at = datetime.datetime.fromisoformat(day) + datetime.timedelta(hours=hour)
+        grid.append([at.strftime("%Y-%m-%dT%H:%M:%S") if c == di else cell for c, cell in enumerate(row)])
+    titles = [f"{t} and {r['titles'][si]}" if c == di else t for c, t in enumerate(r["titles"])]
+    one = {**r, "grid": grid, "titles": titles, "columns": [list(column) for column in zip(*grid)], "color": "none", "si": None,
+           "color_scale": "categorical", "points": "no", "form": "plain"}
+    return undress({k: v for k, v in full_spec(one).items() if k != "$schema"})
 
 
 def ranked_alternatives(r):

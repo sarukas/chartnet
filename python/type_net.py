@@ -30,6 +30,8 @@ count, the number reader, spacing, smoothness, the place memory and the
 date order.
 """
 import itertools
+import json
+import pathlib
 
 import numpy as np
 
@@ -93,6 +95,8 @@ for a, b in (("one", "nine"), ("two", "zero")):
 # The three digits must all be there, so they weigh 10 each against a value of at most 9.
 conv_filter("old_years", {0: {"digit": -10}, 1: {"one": 10}, 2: {"value": 1}, 3: {"digit": 10}, 4: {"digit": 10},
                           5: {"digit": -10}}, -34)
+# a number written to four decimals or more, as a position is and a price is not   48.8566
+conv_filter("fine", {1: {"dot": 1}, 2: DIGIT, 3: DIGIT, 4: DIGIT, 5: DIGIT}, -4)
 # A date that no calendar has: after a year, a month above 12, or a day above 31.   2024-13-05  2024-02-45
 YEAR4 = {i: {"digit": 200} for i in (1, 2, 3, 4)}
 conv_filter("bad_date", {**YEAR4, 5: {"dash": 200, "slash": 200, "dot": 200}, 6: {"value": 10, "digit": 200},
@@ -124,7 +128,7 @@ conv_filter("lead_one", {0: START, 1: {"one": 1}}, 0)
 conv_filter("bracketed", {1: {"open": 1}, 2: DIGIT}, -1)
 FILTERS, FILTER_BIAS = np.array(FILTERS), np.array(FILTER_BIAS)
 CONV_OUT = ["groups", "years", "old_years", "late_sign", "period_word", "lead_minus", "first_big", "second_big", "lead_one",
-            "bracketed", "bad_date"]
+            "bracketed", "bad_date", "fine"]
 CONV_POOL = np.array([[out == name for out in FILTER_OUT] for name in CONV_OUT], dtype=float)
 
 
@@ -203,6 +207,7 @@ C1.at_least("loose_groups2", {"groups": 1, "dot": -1, "comma": -1}, 2)
 C1.at_least("year", {"years": 1}, 1)
 C1.at_least("old_year", {"old_years": 1}, 1)
 C1.at_least("bad_date", {"bad_date": 1}, 1)
+C1.at_least("fine", {"fine": 1}, 1)
 C1.at_least("period_word", {"period_word": 1}, 1)
 C1.at_least("place", {"place": 1}, 1)
 C1.at_least("lead_minus", {"lead_minus": 1}, 1)
@@ -238,6 +243,7 @@ C2.unit("geo", r("place"))
 C2.unit("digit", r("free_groups"))                 # a label with a digit or a month in it;  not  Europe (31)
 C2.unit("word", r("period_word"))                  # carries an order of its own: 18-24, Jan
 C2.unit("minus", r("lead_minus"))
+C2.unit("fine", r("fine"))                         # four decimals or more
 C2.unit("fraction", r("dot"))                      # a number with a decimal point is no count
 C2.unit("day_first", r("first_big"))               # 25/3/2024: the first part is no month
 C2.unit("month_first", r("second_big"))            # 3/25/2024
@@ -252,7 +258,7 @@ C2.unit("epoch_ns", merge(r("digits19"), r("lead_one"), r("digits20", -1), r("no
 C2.freeze()
 
 C3 = Layer(C2.names)                               # layer 3: OR of the dates, clamped to 1
-for name in ["nonempty", "year", "old", "geo", "digit", "word", "day_first", "month_first", "slashed", "epoch_s", "epoch_ms", "epoch_us",
+for name in ["nonempty", "year", "old", "fine", "geo", "digit", "word", "day_first", "month_first", "slashed", "epoch_s", "epoch_ms", "epoch_us",
              "epoch_ns"]:
     C3.unit(name, {name: 1})
 C3.unit("number", {"number": 1, "epoch_s": -1, "epoch_ms": -1, "epoch_us": -1, "epoch_ns": -1})     # a timestamp is a date, not a number
@@ -263,11 +269,11 @@ C3.unit("date+", DATES)
 C3.unit("date-", DATES, -1)
 C3.freeze()
 CELL_OUT = ["nonempty", "number", "date", "year", "geo", "digit", "word", "negative",
-            "day_first", "month_first", "slashed", "whole", "epoch_s", "epoch_ms", "epoch_us", "epoch_ns", "old"]
+            "day_first", "month_first", "slashed", "whole", "epoch_s", "epoch_ms", "epoch_us", "epoch_ns", "old", "fine"]
 C4 = read_out(C3, [{"nonempty": 1}, {"number": 1}, r("date"), {"year": 1}, {"geo": 1},
                    {"digit": 1}, {"word": 1}, {"negative": 1},
                    {"day_first": 1}, {"month_first": 1}, {"slashed": 1}, {"whole": 1},
-                   {"epoch_s": 1}, {"epoch_ms": 1}, {"epoch_us": 1}, {"epoch_ns": 1}, {"old": 1}])                          # layer 4: linear
+                   {"epoch_s": 1}, {"epoch_ms": 1}, {"epoch_us": 1}, {"epoch_ns": 1}, {"old": 1}, {"fine": 1}])                          # layer 4: linear
 
 
 def encode_cell(text):
@@ -633,7 +639,7 @@ def column_role(cells, fp, weights, grid):
     probabilities) for one column, given a weight per row."""
     rows, f = pool(cells, weights)
     distinct = count_distinct(fp, cells[:, 0] * weights)
-    old_dates = YEARS2(YEARS1(np.array([f[1] + f[2] + f[-1], grid])))[0]
+    old_dates = YEARS2(YEARS1(np.array([f[1] + f[2] + f[CELL_OUT.index("old") - 1], grid])))[0]
     h = R2(R1(np.concatenate([f[:4], [distinct, grid, old_dates]])))
     return softmax(ROLE_W @ h), dict(zip(R2.names, h)), rows, distinct, f[4] + f[5], f[6], \
         softmax(ORDER_W @ ORDER1(f[7:10]) + ORDER_B)
@@ -1073,6 +1079,73 @@ PLACE = Layer(["latitude", "longitude"])   # a latitude and a longitude together
 PLACE.unit("position", {"latitude": 1, "longitude": 1}, -1)
 PLACE.freeze()
 
+# A position without such names. The numbers can say it after all, if four
+# things hold together for two columns that stand side by side: most cells
+# of both are written to four decimals or more, as a position is and a rate is not; one
+# stays within 90 either way and the other within 180; and, read as places,
+# the rows lie on land. The last is a memory, as the place names are: a grid
+# of 2 by 2 degrees that says where the land is (tools/land.py makes it from
+# the outlines). Two columns of fine decimals from a laboratory fall into
+# the sea as often as not; the cities, shops and stations of a table do not.
+# Two more things speak against it, since rates of exchange are fine
+# decimals too and lie where they fall: a third column of fine decimals,
+# for then no two of them are a pair; and a date as the dimension, for a
+# table of rows in time is a series, not a set of places.
+# Which of the two is the latitude: the one that cannot be the longitude,
+# or else the order that puts more rows on land, or else the first.
+LAND_FILE = json.loads((pathlib.Path(__file__).parent / "land.json").read_text())
+LAND_STEP = LAND_FILE["step"]
+LAND = np.array([[float(cell) for cell in row] for row in LAND_FILE["rows"]])
+LAT_FIRST = 0.05          # what the usual order, latitude first, is worth beside the share on land
+PLACED1 = Layer(["fine_a", "fine_b", "inside", "land", "numbers", "fine_columns", "dated"])   # two columns side by side: could they be a latitude and a longitude
+PLACED1.ramp("fine_a", {"fine_a": 1}, 0.6, 20.0)      # most of the cells: one in ten ends in a zero that is not written
+PLACED1.ramp("fine_b", {"fine_b": 1}, 0.6, 20.0)
+PLACED1.ramp("on_land", {"land": 1}, 0.8, 20.0)
+PLACED1.unit("inside", {"inside": 1})
+PLACED1.unit("numbers", {"numbers": 1})
+PLACED1.at_least("third", {"fine_columns": 1}, 3)          # more columns of fine decimals than the two
+PLACED1.unit("dated", {"dated": 1})                        # the dimension is a date
+PLACED1.freeze()
+PLACED2 = Layer(PLACED1.names)   # they are: fine decimals, in range, on land
+PLACED2.unit("position", merge(r("fine_a"), r("fine_b"), r("on_land"), r("third", -1), {"inside": 1, "numbers": 1, "dated": -1}), -4)
+PLACED2.freeze()
+
+
+def on_land(lat, lon, w):
+    """The share of the rows that lie on land: each row looks its cell up in the grid."""
+    row = np.clip(((lat + 90) // LAND_STEP).astype(int), 0, LAND.shape[0] - 1)
+    column = np.clip(((lon + 180) // LAND_STEP).astype(int), 0, LAND.shape[1] - 1)
+    return float((w * LAND[row, column]).sum() / max(w.sum(), 1.0))
+
+# An hour of the day: whole numbers from 0 to 24, thirteen different ones or
+# more. Twelve could be the months and fewer could be anything; the days of
+# a month and the weeks of a year go beyond 24. Beside a date such a column
+# is the second part of one moment.
+HOUR1 = Layer(["number", "whole", "inside", "distinct"])   # a column of hours of the day
+HOUR1.ramp("whole", {"whole": 1}, 0.95, 20.0)
+HOUR1.at_least("several", {"distinct": 1}, 13)
+HOUR1.unit("number", {"number": 1})
+HOUR1.unit("inside", {"inside": 1})
+HOUR1.freeze()
+HOUR2 = Layer(HOUR1.names)   # whole numbers, all from 0 to 24, several of them
+HOUR2.unit("hours", merge(r("whole"), r("several"), {"number": 1, "inside": 1}), -3)
+HOUR2.freeze()
+
+# A cross table written wide: the titles of the measure columns are the
+# values of the dimension, as in a table of distances between cities. Then
+# the table is one measure between pairs of the same names, and it is read
+# again in its long form: a row for each pair.
+ACROSS1 = Layer(["measures", "named", "text", "colour", "header"])   # a wide table whose column titles repeat its row names
+ACROSS1.at_least("several", {"measures": 1}, 3)
+ACROSS1.at_least("all", {"named": 1, "measures": -0.85}, 0)    # nearly every title is a value of the dimension
+ACROSS1.unit("text", {"text": 1})
+ACROSS1.unit("no_colour", {"colour": -1}, 1)
+ACROSS1.unit("header", {"header": 1})
+ACROSS1.freeze()
+ACROSS2 = Layer(ACROSS1.names)   # the table is a cross table: read it in its long form
+ACROSS2.unit("across", merge(r("several"), r("all"), {"text": 1, "no_colour": 1, "header": 1}), -4)
+ACROSS2.freeze()
+
 
 def coordinate(text, words):
     """1 if the letters of a header end in one of the words."""
@@ -1132,8 +1205,14 @@ def read(grid, cells, fp, placement=None):
             pairs = count_distinct(np.concatenate([axis_fp, fp[:, c]], axis=1), both)
             full = pairs / max(axis_distinct * distinct[c], 1.0)
             aside.append(ASIDE2(ASIDE1(np.array([code[c], full, pairs, axis_distinct, axis_rows, dim[c]]))).max())
+            # A column that holds the very names of the dimension stands across it, as in a cross table:
+            # like a column with an order it can be the colour beyond ten values, since it will be a second axis.
+            mirror = 0.0
+            if abs(distinct[c] - axis_distinct) < 0.5 and distinct[c] <= MAX_FACET_ROWS and label[c] * axis_categorical > 0.5:    # for speed: else the gate is shut
+                union = count_distinct(np.concatenate([axis_fp, fp[:, c]]), np.concatenate([axis_here, here[:, c]]))
+                mirror = SQUARE(np.array([union, axis_distinct, distinct[c]]))[0] * (1 - dim[c])
             out.append(REL3(REL2(REL1(np.array([pairs, axis_distinct, distinct[c],
-                                                label[c] + aside[c], axis_categorical, dim[c], ordered[c]])))))
+                                                label[c] + aside[c], axis_categorical, dim[c], min(ordered[c] + mirror, 1.0)])))))
         return dict(zip(REL3.names, np.array(out).T), aside=np.array(aside))
 
     # Is a scale a running number? The first other number is read along it.
@@ -1281,6 +1360,33 @@ def read(grid, cells, fp, placement=None):
     lon = np.array([p_header[0] * get("number")[c] * coordinate(grid[0][c], LONGITUDE) * inside(c, 180) * (1 - lat[c]) for c in range(n)])
     position = float(PLACE(np.array([lat.max(initial=0.0), lon.max(initial=0.0)]))[0])
     place = (int(lat.argmax()), int(lon.argmax())) if position > 0.5 else None
+    if place is None:
+        # Or from the numbers alone: two columns side by side, tried both ways round.
+        fine_cells = cells[:, :, CELL_OUT.index("fine")]
+        fine = [(weights * is_number[:, c] * fine_cells[:, c]).sum() / max((weights * is_number[:, c]).sum(), 1.0) for c in range(n)]
+        best = 0.0
+        for a in range(n - 1):
+            if min(fine[a], fine[a + 1]) < 0.5:
+                continue                                # for speed: the gate below would be shut
+            w = weights * is_number[:, a] * is_number[:, a + 1]
+            for k, (la, lo) in enumerate(((a, a + 1), (a + 1, a))):
+                land = on_land(values[:, la], values[:, lo], w)
+                found = float(PLACED2(PLACED1(np.array([fine[la], fine[lo], inside(la, 90) * inside(lo, 180), land,
+                                                        get("number")[la] * get("number")[lo], sum(f >= 0.5 for f in fine),
+                                                        dim[:n] @ get("date")])))[0])
+                score = found * (land + LAT_FIRST * (1 - k))
+                if score > best:
+                    best, position, place = score, found, ((la, lo) if found > 0.5 else None)
+
+    # An hour of the day in the colour, beside a date on the axis: the two are one moment.
+    hourly = np.array([HOUR2(HOUR1(np.array([get("number")[c], whole_share[c], inside(c, 24) * float(not (weights * is_number[:, c] * (values[:, c] < 0)).any()),
+                                             distinct[c]])))[0] for c in range(n)])
+    hours = float((dim[:n] @ get("date")) * (colour[:n] @ hourly))
+
+    # A cross table written wide: the titles of the measures are values of the dimension.
+    wide = [c for c in range(n) if measure_w[c] > 0.5]
+    titled = matches(fp[0, wide], gather(dim)) @ (here @ dim[:n])[:MAX_ROWS] if wide else np.zeros(0)
+    across = float(ACROSS2(ACROSS1(np.array([len(wide), np.minimum(titled, 1).sum(), dim[:n] @ label, 1 - colour[n], p_header[0]])))[0])
 
     x = np.array([
         dim[:n] @ get("date"), dim[:n] @ get("number"), dim[:n] @ (get("text") + get("geo")),
@@ -1310,8 +1416,9 @@ def read(grid, cells, fp, placement=None):
         position,                                          # a latitude and a longitude
         dim[:n] @ get("geo"),                              # the dimension is a place by its name
         floor,                                             # the smallest value of the first measure over its largest
+        hours,                                             # the colour is the hour of the day of a date on the axis
     ])
-    return dict(candidates=candidates, place=place, spread=as_spread, measured=measured, aside=rel["aside"], p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, total=total, inputs=x, rows=rows_total, rough=rough,
+    return dict(candidates=candidates, place=place, across=across, spread=as_spread, measured=measured, aside=rel["aside"], p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, total=total, inputs=x, rows=rows_total, rough=rough,
                 date_order=date_order, measure_slots=[first, second, third],
                 acts=acts, **att)
 
@@ -1647,6 +1754,62 @@ def main():
         wrong += bool(bad)
         print(f"{desc:60s} axis {x[IN("axis_tie")]:.2f} {x[IN("axis2_tie")]:.2f} {x[IN("axis3_tie")]:.2f}, colour {x[IN("colour_tie")]:.2f} {x[IN("colour2_tie")]:.2f}, {'spread' if got['spread'] else 'mean'}, the other {x[IN("spread_tie")]:.2f}" + (f"  <-- MISMATCH, judged {want}" if bad else ""))
     print(f"ties: {len(ties) - wrong}/{len(ties)} agree")
+
+    # What the numbers and the titles say without a name to go by.
+    print("\n== found by value: positions, hours of the day, cross tables written wide ==")
+    towns = ["Vilnius", "Kaunas", "Riga", "Tallinn", "Tartu", "Warsaw", "Gdansk", "Minsk"]
+    north = [54.6872, 54.8985, 56.9496, 59.4370, 58.3780, 52.2297, 54.3520, 53.9006]
+    east = [25.2797, 23.9036, 24.1052, 24.7536, 26.7290, 21.0122, 18.6466, 27.5590]
+    west = [-87.6298, -95.3698, -104.9903, -112.0740, -84.3880, -93.2650, -97.7431, -90.0715]
+    up = [41.8781, 29.7604, 39.7392, 33.4484, 33.7490, 44.9778, 30.2672, 29.9511]
+    days = [f"2025-03-{d:02d}" for d in range(1, 6)]
+    found = [
+        ("towns with two unnamed columns of fine decimals", ["town", "y", "x", "sales"],
+         [[t, north[i], east[i], round(20 + 300 * jig[i])] for i, t in enumerate(towns)], dict(place=(1, 2))),
+        ("the longitude first, where it cannot be a latitude", ["town", "a", "b", "sales"],
+         [[t, west[i], up[i], round(20 + 300 * jig[i])] for i, t in enumerate(towns)], dict(place=(2, 1))),
+        ("fine readings of a laboratory: they fall into the sea", ["sample", "first", "second", "yield"],
+         [[f"S{i + 1}", round(-38.1234 + 3.7 * jig[i], 4), round(-148.5678 + 31 * jig[7 - i], 4), round(20 + 300 * jig[i])]
+          for i in range(8)], dict(place=None)),
+        ("two rates below one", ["sample", "rate", "share", "yield"],
+         [[f"S{i + 1}", round(0.1234 + 0.8 * jig[i], 4), round(0.0567 + 0.9 * jig[7 - i], 4), round(20 + 300 * jig[i])]
+          for i in range(8)], dict(place=None)),
+        ("the same towns, written to two decimals", ["town", "y", "x", "sales"],
+         [[t, round(north[i], 2), round(east[i], 2), round(20 + 300 * jig[i])] for i, t in enumerate(towns)], dict(place=None)),
+        ("three rates of exchange by the month, all on land", ["month", "eur", "pln", "sek"],
+         [[m, round(54.1234 + jig[i] / 10, 4), round(24.5678 + jig[7 - i] / 10, 4), round(25.4321 + jig[(i + 3) % 8] / 10, 4)]
+          for i, m in enumerate(months)], dict(place=None)),
+        ("two rates of exchange by the month", ["month", "eur", "pln"],
+         [[m, round(54.1234 + jig[i] / 10, 4), round(24.5678 + jig[7 - i] / 10, 4)] for i, m in enumerate(months)], dict(place=None)),
+        ("three columns of fine decimals for each town", ["town", "a", "b", "c"],
+         [[t, north[i], east[i], round(east[i] + 1.2345, 4)] for i, t in enumerate(towns)], dict(place=None)),
+        ("a reading for each hour of five days", ["day", "hour", "temperature"],
+         [[d, h, round(5 + 8 * jig[(3 * k + h) % 9] + h / 4, 1)] for k, d in enumerate(days) for h in range(24)], dict(hours=True)),
+        ("twelve months of five years", ["year", "month", "temperature"],
+         [[y, m, round(5 + 8 * jig[(3 * k + m) % 9] + m / 2, 1)] for k, y in enumerate(range(2020, 2025)) for m in range(1, 13)],
+         dict(hours=False)),
+        ("thirty sensors on five days", ["day", "sensor", "temperature"],
+         [[d, h, round(5 + 8 * jig[(3 * k + h) % 9] + h / 4, 1)] for k, d in enumerate(days) for h in range(1, 31)], dict(hours=False)),
+        ("every half hour", ["day", "hour", "temperature"],
+         [[d, h / 2, round(5 + 8 * jig[(3 * k + h) % 9] + h / 4, 1)] for k, d in enumerate(days) for h in range(48)], dict(hours=False)),
+        ("distances between five towns, a column for each", ["town", *towns[:5]],
+         [[a, *[0 if a == b else round(100 + 700 * jig[(3 * i + 5 * k) % 9]) for k, b in enumerate(towns[:5])]]
+          for i, a in enumerate(towns[:5])], dict(across=True)),
+        ("regions against products, a column for each product", ["region", "Pens", "Ink", "Paper", "Glue"],
+         [[a, *[round(100 + 700 * jig[(3 * i + 5 * k) % 9]) for k in range(4)]] for i, a in enumerate(names[:5])], dict(across=False)),
+        ("towns with two measures that are named as towns", ["town", "Vilnius", "Riga"],
+         [[a, round(100 + 700 * jig[i]), round(100 + 700 * jig[7 - i])] for i, a in enumerate(towns[:5])], dict(across=False)),
+    ]
+    wrong = 0
+    for desc, head, rows, want in found:
+        grid = [head] + [[str(v) for v in row] for row in rows]
+        p_orientation, readings = forward(grid)
+        reading = readings[int(p_orientation.argmax())]
+        got = dict(place=reading["place"], hours=reading["inputs"][IN("hours")] > 0.5, across=reading["across"] > 0.5)
+        bad = {k: got[k] for k in want if got[k] != want[k]}
+        wrong += bool(bad)
+        print(f"{desc:54s} " + ", ".join(f"{k} = {got[k]}" for k in want) + (f"  <-- MISMATCH, judged {want}" if bad else ""))
+    print(f"found by value: {len(found) - wrong}/{len(found)} agree")
 
 
 if __name__ == "__main__":

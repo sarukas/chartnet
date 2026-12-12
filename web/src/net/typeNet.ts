@@ -107,7 +107,11 @@ export function countDistinct(fpAll: Vec[], weightsAll: Vec): number {
   const n = Math.min(fpAll.length, K.MAX_ROWS);
   const dims = n ? fpAll[0].length : 0;
   const sq = new Array(n);
-  for (let i = 0; i < n; i++) sq[i] = dot(fpAll[i], fpAll[i]);
+  const length = new Array(n);
+  for (let i = 0; i < n; i++) {
+    sq[i] = dot(fpAll[i], fpAll[i]);
+    length[i] = Math.sqrt(sq[i]);
+  }
   let count = 0;
   for (let i = 0; i < n; i++) {
     if (weightsAll[i] === 0) continue;
@@ -115,6 +119,9 @@ export function countDistinct(fpAll: Vec[], weightsAll: Vec): number {
     let seen = 0;
     for (let j = 0; j < i; j++) {
       if (weightsAll[j] === 0) continue;
+      // Two fingerprints whose lengths differ by 1 or more are at least that far apart: no match, and no need to work it out.
+      const apart = length[i] - length[j];
+      if (apart >= 1 || apart <= -1) continue;
       const b = fpAll[j];
       let ab = 0;
       for (let d = 0; d < dims; d++) ab += a[d] * b[d];
@@ -336,6 +343,19 @@ const attend = (scores: Vec, none: number): Vec => softmax([...scores, none].map
 const LATITUDE = ["lat", "latitude"];
 const LONGITUDE = ["lon", "long", "lng", "longitude"];
 /** 1 if the letters of a header end in one of the words. */
+/** The share of the rows that lie on land: each row looks its cell up in the grid. */
+function onLand(lat: Vec, lon: Vec, w: Vec): number {
+  let on = 0;
+  let all = 0;
+  lat.forEach((y, i) => {
+    const row = Math.min(Math.max(Math.floor((y + 90) / K.LAND_STEP), 0), T.land.length - 1);
+    const cell = Math.min(Math.max(Math.floor((lon[i] + 180) / K.LAND_STEP), 0), T.land[0].length - 1);
+    on += w[i] * Number(T.land[row][cell]);
+    all += w[i];
+  });
+  return on / Math.max(all, 1);
+}
+
 function coordinate(text: string, words: string[]): number {
   const letters = [...text.toLowerCase()].filter((ch) => /\p{L}/u.test(ch)).join("");
   return words.some((w) => letters.endsWith(w)) ? 1 : 0;
@@ -348,6 +368,7 @@ export interface Reading {
   measured: number[]; // the measures before a spread reading took them off: for the roles
   spread: boolean; // the measure is on the axis, in bins, a panel per group
   place: [number, number] | null; // the columns of latitude and longitude
+  across: number; // 1 for a cross table written wide: the titles of the measures are the names of the rows
   groups: number[][]; // the measures in groups that share an axis each
   total: number[]; // 1 for a measure that is the sum of others
   aside: number[]; // 1 for a code: a number that is a key or an attribute, not a measure
@@ -560,7 +581,14 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     // A code that is crossed with the dimension, or an attribute of it, is set aside: no measure.
     const full = pairs / Math.max(axisDistinct * distinct[c], 1);
     aside.push(Math.max(...relu(L.ASIDE2, relu(L.ASIDE1, [code[c], full, pairs, axisDistinct, axisRows, dim[c]]))));
-    const x = [pairs, axisDistinct, distinct[c], label[c] + aside[c], axisCategorical, dim[c], ordered[c]];
+    // A column that holds the very names of the dimension stands across it, as in a cross table:
+    // like a column with an order it can be the colour beyond ten values, since it will be a second axis.
+    let mirror = 0;
+    if (Math.abs(distinct[c] - axisDistinct) < 0.5 && distinct[c] <= WEIGHTS.limits.MAX_FACET_ROWS && label[c] * axisCategorical > 0.5) {
+      const union = countDistinct([...axisFp, ...column(fp, c)], [...axisHere, ...rowsI.map((i) => here[i][c])]);
+      mirror = relu(L.SQUARE, [union, axisDistinct, distinct[c]])[0] * (1 - dim[c]);
+    }
+    const x = [pairs, axisDistinct, distinct[c], label[c] + aside[c], axisCategorical, dim[c], Math.min(ordered[c] + mirror, 1)];
     return named(L.REL3, relu(L.REL3, relu(L.REL2, relu(L.REL1, x))));
   });
   const rel = (key: string) => relations.map((a) => a[key]);
@@ -911,8 +939,77 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     rowsI.some((i) => weights[i] * isNumber[i][c] > 0 && Math.abs(values[i][c]) > limit) ? 0 : 1;
   const lat = cols.map((c) => pHeader[0] * acts[c].number * coordinate(grid[0][c], LATITUDE) * inside(c, 90));
   const lon = cols.map((c) => pHeader[0] * acts[c].number * coordinate(grid[0][c], LONGITUDE) * inside(c, 180) * (1 - lat[c]));
-  const isPlace = relu(L.PLACE, [Math.max(0, ...lat), Math.max(0, ...lon)])[0];
-  const place: [number, number] | null = isPlace > 0.5 ? [argmax(lat), argmax(lon)] : null;
+  let isPlace = relu(L.PLACE, [Math.max(0, ...lat), Math.max(0, ...lon)])[0];
+  let place: [number, number] | null = isPlace > 0.5 ? [argmax(lat), argmax(lon)] : null;
+  if (place === null) {
+    // Or from the numbers alone: two columns side by side, tried both ways round.
+    const fine = cols.map((c) => {
+      let some = 0;
+      let all = 0;
+      for (const i of rowsI) {
+        const w = weights[i] * isNumber[i][c];
+        all += w;
+        some += w * cells[i][c][OUT.fine];
+      }
+      return some / Math.max(all, 1);
+    });
+    let top = 0;
+    for (let a = 0; a + 1 < n; a++) {
+      if (Math.min(fine[a], fine[a + 1]) < 0.5) continue; // for speed: the gate below would be shut
+      const w = rowsI.map((i) => weights[i] * isNumber[i][a] * isNumber[i][a + 1]);
+      [
+        [a, a + 1],
+        [a + 1, a],
+      ].forEach(([la, lo], k) => {
+        const land = onLand(column(values, la), column(values, lo), w);
+        const found = relu(
+          L.PLACED2,
+          relu(L.PLACED1, [
+            fine[la],
+            fine[lo],
+            inside(la, 90) * inside(lo, 180),
+            land,
+            acts[la].number * acts[lo].number,
+            fine.filter((f) => f >= 0.5).length,
+            over(dim, acts.map((x) => x.date)),
+          ]),
+        )[0];
+        const score = found * (land + K.LAT_FIRST * (1 - k));
+        if (score > top) {
+          top = score;
+          isPlace = found;
+          place = found > 0.5 ? [la, lo] : null;
+        }
+      });
+    }
+  }
+
+  // An hour of the day in the colour, beside a date on the axis: the two are one moment.
+  const hourly = cols.map((c) => {
+    let whole = 0;
+    let below = 0;
+    for (const i of rowsI) {
+      whole += weights[i] * cells[i][c][OUT.whole];
+      if (weights[i] * isNumber[i][c] > 0 && values[i][c] < 0) below = 1;
+    }
+    return relu(L.HOUR2, relu(L.HOUR1, [acts[c].number, whole / Math.max(rows[c], 1), inside(c, 24) * (1 - below), distinct[c]]))[0];
+  });
+  const hours = over(dim, acts.map((a) => a.date)) * over(colour, hourly);
+
+  // A cross table written wide: the titles of the measures are values of the dimension.
+  const wide = cols.filter((c) => measureW[c] > 0.5);
+  const rowNames = gather(dim).slice(0, K.MAX_ROWS);
+  const nameW = rowsI.slice(0, K.MAX_ROWS).map((i) => over(dim, here[i]));
+  const titled = wide.reduce((sum, c) => {
+    const a = fp[0][c];
+    const aa = dot(a, a);
+    let found = 0;
+    rowNames.forEach((b, i) => {
+      if (nameW[i] > 0) found += Math.max(1 - (aa + dot(b, b) - 2 * dot(a, b)), 0) * nameW[i];
+    });
+    return sum + Math.min(found, 1);
+  }, 0);
+  const across = relu(L.ACROSS2, relu(L.ACROSS1, [wide.length, titled, over(dim, label), 1 - colour[n], pHeader[0]]))[0];
 
   const inputs = [
     over(dim, acts.map((a) => a.date)),
@@ -949,6 +1046,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     isPlace, // a latitude and a longitude
     over(dim, acts.map((a) => a.geo)), // the dimension is a place by its name
     floor, // the smallest value of the first measure over its largest
+    hours, // the colour is the hour of the day of a date on the axis
   ];
 
   // The measures for the axes and the size of a scatter: each attention is
@@ -961,6 +1059,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     measured,
     spread: asSpread,
     place,
+    across,
     candidates,
     groups,
     total,

@@ -4,7 +4,7 @@ import { Network } from "./Network";
 import type { Recommendation } from "./pipeline";
 import { drawn } from "./pipeline";
 import { SAMPLES } from "./samples";
-import { useRecommendation, useTextTable } from "./useRecommendation";
+import { useCharts } from "./useRecommendation";
 
 const percent = (p: number) => `${Math.round(p * 100)}%`;
 
@@ -15,9 +15,8 @@ export function App() {
   const [chosen, setChosen] = useState("recommended");
   const [info, setInfo] = useState(false);
   const [net, setNet] = useState(false);
-  const table = useTextTable(text);
-  const grid = table.grid;
-  const result = useRecommendation(table);
+  const { table, result, reading, beside } = useCharts(text);
+  const grid = table?.grid ?? [];
 
   const charts = result.status === "ok" ? result.charts : [];
   const found = charts.findIndex((c) => c.name === chosen);
@@ -35,7 +34,7 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const size = grid.length ? `${grid.length} rows × ${grid[0].length} columns` : "empty";
+  const size = reading ? "reading…" : grid.length ? `${grid.length} rows × ${grid[0].length} columns` : "empty";
   const chart = charts[index];
   return (
     <div className="page">
@@ -118,9 +117,9 @@ export function App() {
                 n
               </button>
             </nav>
-            {info && <Reading r={result.recommendation} ms={result.ms} />}
+            {info && <Reading r={result.recommendation} ms={result.ms} beside={beside} />}
             {net && <Network trace={result.trace} />}
-            <Chart spec={chart.spec} />
+            {chart.spec ? <Chart spec={chart.spec} /> : <p className="note">Drawing…</p>}
           </>
         )}
       </section>
@@ -129,7 +128,7 @@ export function App() {
 }
 
 /** What the networks decided, for a person to read. */
-function Reading({ r, ms }: { r: Recommendation; ms: number }) {
+function Reading({ r, ms, beside }: { r: Recommendation; ms: number; beside: boolean }) {
   const pick = (i: number | null) => (i === null ? "none" : r.titles[i]);
   const top = (p: number[]) => percent(Math.max(...p));
   // Every measure is drawn unless no channel was free for its panels; further columns have no slot.
@@ -147,6 +146,7 @@ function Reading({ r, ms }: { r: Recommendation; ms: number }) {
               {r.input.nulls > 0 && `, ${r.input.nulls} cells without a value`}
               {r.input.numbers > 0 && `, ${r.input.numbers} numbers respelled`}
               {r.input.quoted > 0 && `, ${r.input.quoted} quotes removed`}
+              {r.input.lengthened && `, a cross table of ${r.input.lengthened[0]} rows × ${r.input.lengthened[1]} columns read as a row for each pair`}
             </dd>
           </>
         )}
@@ -182,7 +182,9 @@ function Reading({ r, ms }: { r: Recommendation; ms: number }) {
             .join(", ") || "nothing"}
         </dd>
         <dt>Time</dt>
-        <dd>{ms.toFixed(0)} ms for both networks and every spec</dd>
+        <dd>
+          {ms.toFixed(0)} ms for the networks and the recommended chart, {beside ? "in a worker beside the page" : "on the page's own thread"}
+        </dd>
       </dl>
     </section>
   );

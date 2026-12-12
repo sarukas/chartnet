@@ -83,12 +83,13 @@ def sparse(filters):
 
 def input_weights():
     n = input_net
-    names = ["SAME1", "SAME2", "FITS", "FORMAT1", "I1", "I2", "I3", "SIGN1", "LINE1", "LINE2", "TAKE1", "TAKE2"]
+    names = ["SAME1", "SAME2", "FITS", "FORMAT1", "I1", "I2", "I3", "SIGN1", "LINE1", "LINE2", "TAKE1", "TAKE2", "SCALE1", "SCALE2", "APPLY"]
     return {
         "layers": layers(n, names),
         "charEmb": n.CHAR_EMB, "sameAs": {k: ord(v) for k, v in n.SAME_AS.items()},
         "filters": sparse(n.FILTERS), "filterBias": n.FILTER_BIAS, "convPool": n.CONV_POOL,
         "nullMemory": n.NULL_MEMORY, "currencyMemory": n.CURRENCY_MEMORY,
+        "multiplierMemory": n.MULTIPLIER_MEMORY, "multiplierPower": n.MULTIPLIER_POWER, "multiplierSure": n.MULTIPLIER_SURE,
         "keep": n.KEEP, "asPoint": n.AS_POINT, "formatW": n.FORMAT_W, "formatB": n.FORMAT_B,
         "delimiters": n.DELIMITERS, "delimiterNames": n.DELIMITER_NAMES, "delimiterBias": n.DELIMITER_BIAS,
         "channels": n.CHANNELS, "cellOut": n.CELL_OUT, "decimal": n.DECIMAL,
@@ -100,7 +101,7 @@ def input_weights():
 def weights():
     t, c = type_net, chart_net
     type_layers = ["C1", "C2", "C3", "PURITY", "PURE", "HEAD1", "HEAD2", "ROWS2", "R1", "R2", "ORDER1", "MULTI",
-                   "SLOT1", "ANY", "LONE", "SPREAD1", "SPREAD2", "SPAN1", "SPAN2", "PLACE", "REL1", "REL2", "REL3", "KEY", "CLOUD1", "TOGETHER1", "TOGETHER2", "COPY", "OWN", "SQUARE", "FLAT", "ALL", "INVERSE", "ONE", "NAMES", "NAMED", "IDENT", "UNIQUE", "KEYED", "KEY_NUMBER", "ROW_NUMBER", "ROW_NUMBER2", "YEARS1", "YEARS2", "CODE1", "CODE2", "ASIDE1", "ASIDE2"]
+                   "SLOT1", "ANY", "LONE", "SPREAD1", "SPREAD2", "SPAN1", "SPAN2", "PLACE", "PLACED1", "PLACED2", "HOUR1", "HOUR2", "ACROSS1", "ACROSS2", "REL1", "REL2", "REL3", "KEY", "CLOUD1", "TOGETHER1", "TOGETHER2", "COPY", "OWN", "SQUARE", "FLAT", "ALL", "INVERSE", "ONE", "NAMES", "NAMED", "IDENT", "UNIQUE", "KEYED", "KEY_NUMBER", "ROW_NUMBER", "ROW_NUMBER2", "YEARS1", "YEARS2", "CODE1", "CODE2", "ASIDE1", "ASIDE2"]
     filters = sparse(t.FILTERS)
     return {
         "type": {
@@ -109,12 +110,12 @@ def weights():
             "fpChar": t.FP_CHAR, "fpPos": t.FP_POS, "fold": t.FOLD, "placeMemory": t.PLACE_MEMORY, "codeMemory": t.CODE_MEMORY,
             "C4": t.C4, "roleW": t.ROLE_W, "orderW": t.ORDER_W, "orderB": t.ORDER_B,
             "channels": t.CHANNELS, "cellOut": t.CELL_OUT, "roles": t.ROLES, "orientation": t.ORIENTATION,
-            "dateOrder": t.DATE_ORDER,
+            "dateOrder": t.DATE_ORDER, "land": t.LAND_FILE["rows"],
             "const": {"SHARP": t.SHARP, "POSITION": t.POSITION, "NONE_DIMENSION": t.NONE_DIMENSION,
                       "NONE_OTHER": t.NONE_OTHER, "NEXT_SHARP": t.NEXT_SHARP, "EVEN_K": t.EVEN_K,
                       "MAX_ROWS": t.MAX_ROWS, "G": t.G, "W_BODY": t.W_BODY, "W_WHOLE": t.W_WHOLE,
                       "W_DATES": t.W_DATES, "B_TALL": t.B_TALL, "FP_DIM": t.FP_DIM,
-                      "FP_POSITIONS": t.FP_POSITIONS, "TAPS": t.TAPS, "MAX_SUMS": t.MAX_SUMS, "NAMES_GAIN": t.NAMES_GAIN, "BESIDE": t.BESIDE, "TIE": t.TIE, "EXPLAINS": t.EXPLAINS, "FAR": t.FAR, "RUNNERS": t.RUNNERS, "SECOND": t.SECOND},
+                      "FP_POSITIONS": t.FP_POSITIONS, "TAPS": t.TAPS, "MAX_SUMS": t.MAX_SUMS, "NAMES_GAIN": t.NAMES_GAIN, "BESIDE": t.BESIDE, "TIE": t.TIE, "EXPLAINS": t.EXPLAINS, "FAR": t.FAR, "RUNNERS": t.RUNNERS, "SECOND": t.SECOND, "LAND_STEP": t.LAND_STEP, "LAT_FIRST": t.LAT_FIRST},
         },
         "chart": {
             "layers": layers(c, ["L1", "L2", "L3"]),

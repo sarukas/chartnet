@@ -21,7 +21,7 @@ chart      mark = bar (100%); ...; color = series (100%); facet1 = nested row (1
 The **input network** comes first and works out how the text is spelled:
 JSON or delimited text, which delimiter, point or comma as the decimal
 sign, which cells are words for "no value", which labels on numbers are
-units. One cleanup function then rewrites every cell from those decisions,
+units and which are multipliers (`12k`, `3.5M`). One cleanup function then rewrites every cell from those decisions,
 and the other two networks get a clean table.
 
 The **type network** works out what the table is: which way it lies,
@@ -63,7 +63,8 @@ then decides the display:
 - which **alternatives** would also work, each with a score: dots, upright
   columns, a line, stacked bars or bars side by side, an area, a pie, a
   treemap, a map of areas, a heatmap, a scatter, bubbles, every row as a
-  point, a box per group, parallel lines across the measures, a plain
+  point, a box per group, parallel lines across the measures, one line
+  over days and hours where the two stand in two columns, a plain
   table, and the bars or points under a range, a density or a map.
 
 Every chart draws every row it is given. Nothing is cut to the largest
@@ -72,13 +73,18 @@ fall on one mark, and then the rows themselves are one click away. What
 is left out where there is no room is a label, never a mark: on an axis
 of names, labels that would run into each other are skipped.
 
-With one exception, no decision rests on what a column is called.
-Whether values add up, whether they are ratios, which measures share an
-axis, whether two numbers are a start and an end: all of it is read from
-the numbers. The exception is a position. Nothing in the numbers tells a
-latitude from any other number between -90 and 90, so the header is read
-for it, as a cell is looked up among the places. Everywhere else the
-names of the columns end up as titles and nowhere else.
+No decision needs to know what a column is called. Whether values add
+up, whether they are ratios, which measures share an axis, whether two
+numbers are a start and an end, whether a column holds the hour of the
+day: all of it is read from the numbers. A position is read from them
+too: two columns side by side, written to four decimals or more, in the
+range of a latitude and a longitude, whose rows lie on land. A header
+can settle a position where the numbers do not, since `lat` beside
+`lon` is taken at its word. And once the titles are read as data: where
+the titles of the measure columns are the names of the rows, as in a
+table of distances between cities, the table is a cross table written
+wide and is read as one. Everywhere else the names of the columns end
+up as titles and nowhere else.
 
 ![The test cases as rendered](tests/visual/out/contact.png)
 
@@ -89,9 +95,10 @@ the chart below it, drawn again when the data changes, with the
 alternatives one click away, and two buttons beside them: **i** says how
 the networks read the table, **n** shows the networks themselves, a
 square for each unit, filled where it was active for this table, with
-what the unit is for when it is pointed at. The weights are exported from
-Python, never typed a second time, and a test holds the two to the same
-answers.
+what the unit is for when it is pointed at. The networks run in a worker
+beside the page, so a long table does not hold up the typing or the
+chart on show. The weights are exported from Python, never typed a
+second time, and a test holds the two to the same answers.
 
 ## Terms
 
@@ -206,13 +213,16 @@ that several problems in one file are solved together.
 | **No value** | A memory of 22 words (`NULL`, `n/a`, `NaN`, `-`, `None`, `#N/A` ...), read by the same equality attention that finds places: 1 for a cell that is one of them, in any case and inside quotes, else 0. `Unknown` and `missing` are not in it: they are often a category of their own. |
 | **Label on a number** | Filters find where a label meets the digits. After the number any label may stand (`12 kg`, `40 €`, `15 %`, `3 stars`); before it only a currency, from a second memory (`$40`, `EUR 40`), so that `Room 12` and `Q1` stay text. |
 | **Unit** | A label counts as a unit only if its line agrees on it: nearly all cells of the column, or of the row, are numbers, and the equality attention counts exactly one distinct label among them. `12 Main St`, `4 Oak Ave` have three labels and stay text. |
+| **Multiplier** | A third memory holds the words that scale a number: `k`, `thousand`, `mn`, `mio`, `million`, `bn`, `billion`, `tn`, `trillion`, and the single letters `m`, `b` and `t`, in any case, which may also be a unit. The attention that finds the word also reads its power of ten from the memory. A multiplier is no unit, but a label of one kind can be either: `5 m` down a whole column may be metres, and `12k` throughout may as well stay `k` on the axis. So a line is scaled only where every label after its numbers is a multiplier and the line mixes them: two different ones (`$12k`, `$3.5M`, `$1.25bn`), or one that can mean nothing else beside plain numbers (`40`, `1.2k`). Where a column and a row disagree, two different multipliers in a line settle it, and a line of one multiplier beside plain numbers gives way to a crossing line that agrees on a unit. A currency in front stays the unit: `$3.5M` is 3,500,000 with the unit `$`. |
 | **Wrapped in quotes** | Two filters: a quote at the very start and one at the very end. |
 
-The cleanup then does four things, each from a decision above: a cell
+The cleanup then does five things, each from a decision above: a cell
 for "no value" becomes empty; a number keeps its digits, its decimal sign
 becomes a point, and everything else in it goes; if the cell network
 found a minus, in any of its spellings, the number gets one in front;
-wrapping quotes go; and the unit of a line is kept aside and
+in a line that is scaled, the point of a number moves by the power of
+its multiplier, in the text, so that `3.5M` becomes `3500000` without a
+sum being worked out; wrapping quotes go; and the unit of a line is kept aside and
 shows in the title of its column (`Umsatz (€)`, or `value (€)` on the
 axis where several measure columns share it). A column that is empty
 below its name is dropped. Dates, identifiers and plain text pass through
@@ -259,7 +269,10 @@ fingerprint, used only to tell whether two cells hold the same text.
    - the cell opens with a `1`, which with ten, thirteen, sixteen or
      nineteen digits and nothing else makes a timestamp;
    - digits that open a bracket, as in `Europe (31)`: a note, not part
-     of the name.
+     of the name;
+   - a point with four digits or more behind it, as in `54.6872`: the
+     cell reports `fine`, which a position is and a price is not (see
+     "Spans, positions, hours and cross tables").
 3. **Place memory.** Two tables of fingerprints
    ([`python/vocab.py`](python/vocab.py)): the names of every country and
    US state, and their codes, which are the two-letter and three-letter
@@ -444,9 +457,12 @@ of panels (up to 60) and columns of panels (up to 4). The share of a
 column's labels that carry an order (a digit or a month) is an input of
 the gate for colour and moves its limit from 10 to 60: ten hues are all
 that can be told apart, and 24 hours on one scale are still one chart
-when the lines are steps of a gradient. The slot for the colour also
-counts the size of a column against it, and that count is switched off
-by the same input.
+when the lines are steps of a gradient. A column that holds the very
+names of the dimension, as the second column of a cross table does,
+counts as ordered for this gate: it will be a second axis of a matrix,
+not a legend, so 16 cities against the same 16 cities are one chart.
+The slot for the colour also counts the size of a column against it,
+and that count is switched off by the same input.
 
 ### Slots
 
@@ -612,10 +628,10 @@ show, and 0 if any of them is not above zero. That is the first measure,
 or, where the measure columns themselves are the colours, all the
 measures that share its place.
 
-### Spans and positions
+### Spans, positions, hours and cross tables
 
-Two more things are read from the measures, each as one input of the
-chart network.
+Four more things are read from the values, the first three each as one
+input of the chart network.
 
 A **span**: there are exactly two measures, and the first is never above
 the second. Two small layers read three counts: the number of measures,
@@ -627,13 +643,56 @@ low and high of a day, birth and death are spans. Height and weight are
 not: nothing keeps one below the other. The order is that of the
 columns, so `end, start` is no span.
 
-A **position**: a latitude and a longitude. Here the numbers do not
-say enough, so the header does. The letters of a header must end in
-`lat` or `latitude` for one column and in `lon`, `long`, `lng` or
-`longitude` for another, weighted by the probability that the table has
-a header at all; both must be numbers, within ±90 and ±180. One unit is
-the AND of the two. The two columns are then no measures of a chart:
-they are where the point goes.
+A **position**: a latitude and a longitude. The two columns are then
+no measures of a chart: they are where the point goes. It is found in
+one of two ways.
+
+By the header: the letters of a header end in `lat` or `latitude` for
+one column and in `lon`, `long`, `lng` or `longitude` for another,
+weighted by the probability that the table has a header at all; both
+must be numbers, within ±90 and ±180. One unit is the AND of the two.
+
+By the values, where no header says it: `y` and `x`, `a` and `b`, or
+titles in another language. Two small layers read seven numbers for
+each pair of columns that stand side by side, and their unit is the AND
+of all of these:
+
+- most cells of both columns are written to four decimals or more (the
+  `fine` bit of the cell encoder; the share must pass 60%, since one
+  value in ten ends in a zero that is not written);
+- one stays within ±90 and the other within ±180;
+- read as places, at least 80% of the rows lie on land. This is a
+  memory, as the place names are: a grid of 2 by 2 degrees that says
+  where the land is, with the coast one cell wide,
+  [`python/land.json`](python/land.json), made from the outlines by
+  [`tools/land.py`](tools/land.py). Each row looks up its cell;
+- no third column of the table is written so finely, for then no two
+  of them are a pair;
+- the dimension is no date: rows in time are a series, not places.
+
+The last two are there because of rates of exchange, which are fine
+decimals that lie where they fall: a table of them by the month was
+drawn as a map until they were added. Both orders of the pair are
+tried. The latitude is the one that cannot be the longitude, or else
+the order that puts more rows on land, or else the first of the two.
+
+An **hour of the day**: a column of whole numbers from 0 to 24 with 13
+different values or more. Twelve could be the months and fewer could be
+anything; the days of a month and the weeks of a year go beyond 24. The
+input `hours` is on where such a column is the colour beside a date on
+the axis. The two are then one moment in two columns, and the chart
+network offers them as that (see the alternatives).
+
+A **cross table written wide**: the table has three measure columns or
+more, at least 85% of their titles are values of the dimension, the
+dimension is text and no colour was found. Distances between 16 cities
+with a column for each city are such a table. The titles are compared
+with the names of the rows by the same equality attention that counts
+distinct values. This is no input of the chart network: where the unit
+fires, the table is written out as a row for each pair (the name of
+the row, the title of the column, the value) and read again from the
+start, so that everything that holds for a cross table in three columns
+holds for this one.
 
 ### Smoothness: curve or cloud
 
@@ -672,8 +731,8 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 37 inputs → 109 ReLU (ramps)
-→ 26 ReLU (decisions) → 30 ReLU (alternatives and details) → 108 logits. Each layer
+[`python/chart_net.py`](python/chart_net.py): 38 inputs → 110 ReLU (ramps)
+→ 26 ReLU (decisions) → 31 ReLU (alternatives and details) → 110 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
@@ -712,8 +771,9 @@ reads all the layers before it. All counts are raw counts.
 | `position` | a latitude and a longitude were found: the rows are places |
 | `geo` | the dimension is a place by its name: a country or a state |
 | `floor` | the smallest value of the measure that is shown, as a share of the largest; 0 if any value is zero or below |
+| `hours` | the colour column holds the hour of the day, beside a date on the axis |
 
-- **Layer 1** has ramps and flags, 109 units in all. Two units `relu(k(v − t) + ½)`
+- **Layer 1** has ramps and flags, 110 units in all. Two units `relu(k(v − t) + ½)`
   and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
   are steps between two whole numbers, and neighbouring steps on one count
   share a unit: the upper unit of "at least 2 measures" is the lower unit
@@ -853,8 +913,17 @@ currencies or teams against teams, is a matrix, and bars cannot show it:
 49 bars in 7 groups say less than 49 cells. The mark is `rect`: the
 dimension on y, the colour column on x, both in the order of the table,
 and the measure as the colour of the cell. Each cell also says its value,
-and the colours are kept light enough to read it. The bars stay
+and the colours are kept light enough to read it; with more than 12
+columns there is no room for a number in each cell, so the cells are
+small squares in the full range of the colours. The bars stay
 available as an alternative.
+
+The same table may be written wide, with a column for each name: the
+type network sees that the titles of the columns are the names of the
+rows (see "Spans, positions, hours and cross tables"), the table is
+read in its long form, and the matrix is the chart. The **i** button
+says so: "a cross table of 16 rows × 16 columns read as a row for each
+pair".
 
 `measure.scale` picks the colours of a measure shown as colour, here and
 in the heatmap alternative:
@@ -1015,8 +1084,8 @@ with a thin grey outline.
 
 ### Alternatives
 
-Most tables can be shown in more than one way. Twenty-five further heads say
-which other displays would work: nineteen change the mark, five change where
+Most tables can be shown in more than one way. Twenty-six further heads say
+which other displays would work: twenty change the mark, five change where
 the columns are placed, and one is the other reading of a measure in groups. Each is a head of its own with the tokens
 `no` and `yes`, since several can hold at once, and the probability of
 `yes` is the score of the alternative. An alternative is offered if its
@@ -1038,6 +1107,7 @@ degree it is a slow ramp, so the score falls off near the limit:
 | bubbles | bars and lines with exactly 3 measures | at least 5 points; nothing below zero | as scatter |
 | line | bars | the dimension has an order (dates, a scale, labels such as `18-24`) and at least 3 values: the bars joined up | 100% |
 | bars side by side | stacked bars | the bars are stacked because the values add up, one row per bar, or because rows are counted | 100% |
+| one line over days and hours | lines over dates with an hour of the day as the colour | the input `hours`; one row for each day and hour | 100% |
 | columns (upright bars) | lines | at most 4 colours; no loss where there is colour; few enough points | 100% up to 12 points, 90% at 15, 50% at 24, 0% from 36 |
 | pie | bars | names, not dates or a scale; no colour; one row per slice; no value below zero; few slices | 100% up to 5 slices, 95% at 6, 5% at 7 |
 | treemap | bars over names with one measure | one row per name, at least 3 names, nothing below zero, no colour from a crossed column and no second facet | 100% |
@@ -1089,9 +1159,18 @@ laptops are then one picture.
 
 The heatmap had been limited to the 10 values that a colour allows. A
 second dimension with more values becomes panels, and where it is
-crossed with the first the panels are also a grid: a temperature for
-each hour of 14 days is a line per hour in 24 panels, and the heatmap of
-day against hour is the alternative.
+crossed with the first the panels are also a grid, so the heatmap is
+offered for them too.
+
+A temperature for each hour of 14 days has three good pictures, and all
+three are there. The recommendation is one chart with a line for each
+hour, in two hues with a gradient each: how each hour of the day moves
+over the two weeks. The heatmap of day against hour is one alternative.
+The other is **one line over days and hours**: the hour is added to its
+date, the colour has nothing left to say, and the 336 readings are one
+line with a wave for each day. Adding the hour is a respelling of the
+date, done where the spec is written; that the two columns are one
+moment is the network's decision.
 
 #### Mean or spread
 
@@ -1195,7 +1274,10 @@ Before and inside the networks:
 After the networks have decided ([`python/pipeline.py`](python/pipeline.py)):
 
 - **Making the table.** It turns the table and takes off the header as
-  decided, and picks the columns the attention points at.
+  decided, and picks the columns the attention points at. Where the type
+  network says that the table is a cross table written wide, code
+  writes it out as a row for each pair and hands it back to the
+  networks.
 - **Writing the spec.** It adds data and field names to the fragment,
   respells dates as ISO for Vega in the order the network decided, sizes
   the panels, and shows a title that every panel would repeat only once.
@@ -1236,14 +1318,16 @@ start and an end, and, since the last pass, where the measure axis
 starts, how many bins a histogram has, whether dates are counted by the
 month, whether a line marks its points, and whether a colour of many
 ordered values is two gradients. No statistic of the data is computed by code, and no number
-is parsed by it. One thing is read from a header and not from a value:
-that two columns are a latitude and a longitude.
+is parsed by it. A position, which used to be read from two headers
+only, is now also found by the values; and the titles of a cross table
+written wide are compared with the names of its rows as values are.
 
 Three things are done for speed and change no decision: a text that occurs
 again in a table is encoded once, the attention that counts distinct
 values is worked out once per different text where no two texts match in
-part, and a reading of the table whose orientation has a probability
-under 1% is not made. Code also asks for
+part, a reading of the table whose orientation has a probability
+under 1% is not made, and two fingerprints whose lengths differ by 1 or
+more are not compared, since they cannot match. Code also asks for
 the second run of the networks when a placement is shown, and words its
 label ("product on the axis") from the column the type network named.
 
@@ -1308,8 +1392,8 @@ columns themselves, so the types a database reports are not needed.
 
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
-python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures, ties
-python3 python/chart_net.py        # 174 judged tables, and fidelity to the rule on 166,050 more
+python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures, ties, what is found by value
+python3 python/chart_net.py        # 176 judged tables, and fidelity to the rule on 169,371 more
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
@@ -1317,13 +1401,13 @@ cd web && npm test                 # TypeScript against Python, on every visual 
 python3 tests/external/compare.py usage.json ours.json   # against the charts of outside galleries, see below
 ```
 
-The visual suite has 94 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 97 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. 67 come out as expected, and 9 are targets that the networks do not
+chart shows in a diff. 94 come out as expected, and 3 are targets that the networks do not
 reach yet (see below). Every unit of the
 chart network fires in at least one of them.
 
@@ -1416,7 +1500,10 @@ through in the browser, chart by chart and alternative by alternative.
 | `population_us_states` | the 50 states: the names are found among the states and not among the countries, so the map is the United States |
 | `staff_list` | 14 people with role, office and team and no number: the table itself |
 | `county_codes` | 34 counties with a code that rises down the table and a rate: the code is a key, so bars of the rate and no scatter of code against rate |
-| `temperature_day_hour` | a temperature for each hour of 14 days, all on one scale: one chart with a line per hour in two hues with a gradient each, and day against hour as a heatmap one click away |
+| `temperature_day_hour` | a temperature for each hour of 14 days, all on one scale: one chart with a line per hour in two hues with a gradient each; day against hour as a heatmap and one line over days and hours are one click away |
+| `revenue_multipliers` | revenue written as `$12k`, `$3.5M` and `$1.25bn` in one column, staff as `40` and `1.2k`: the multipliers are worked out and the dollar stays the unit |
+| `distances_wide` | the distances between 16 cities with a column for each city: read as a row for each pair and drawn as a matrix, without a number in each of the 256 cells |
+| `shops_unnamed_coordinates` | shops with columns `y` and `x`: no title says latitude, but the numbers do, so the rows are places on a map |
 | `bills_by_day_sex` | restaurant bills by day, sex and smoker, many for each: bars of the mean, and every bill as a point or each group as a box one click away |
 
 ### Targets from the Vega-Lite gallery
@@ -1553,18 +1640,20 @@ measures, and a map of areas for more than one number for each place.
 | `src/net/inputNet.ts`, `src/net/typeNet.ts`, `src/net/chartNet.ts` | the forward passes: the same operations in the same order as the Python files, with no weight of their own |
 | `src/pipeline.ts` | the plumbing: tokens to a Vega-Lite spec, the specs of the alternatives, the layouts of the map and the treemap |
 | `src/net/outlines.json` | the outlines of the countries and the US states, copied from `python/outlines.json` by `python/export.py` |
-| `src/useRecommendation.ts` | the React hooks: text in, a clean table out; a clean table in, charts out |
+| `src/charts.ts` | a text in, a clean table out; a clean table in, the recommended chart and its alternatives out |
+| `src/worker.ts` | the same beside the page: a worker that reads the text and answers with the charts |
+| `src/useRecommendation.ts` | the React hook: the text of the data field in, the table and its charts out, through the worker |
 | `src/App.tsx`, `src/Chart.tsx` | the page, and the fitting of a spec to its width |
 | `src/Network.tsx` | the network view behind the **n** button |
 | `src/samples.json` | every visual case with its trap, for the sample picker of the page, written by `python/export.py` |
-| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 94 visual cases, and what it makes of the 16 messy tables the input network is judged on, written by `python/export.py` |
+| `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 97 visual cases, and what it makes of the 22 messy tables the input network is judged on, written by `python/export.py` |
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 37 inputs and 108 probabilities of the chart network, the tokens,
+slot, the 38 inputs and 110 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
-network. All 110 agree: on a target the two languages must give the same wrong
+network. All 119 agree: on a target the two languages must give the same wrong
 answer. Numbers may differ in the last digits, since the two languages
 add in a different order; nothing else may differ.
 
@@ -1573,28 +1662,37 @@ the judged cases. After a change there, `python3 python/export.py` and
 `npm test` carry it over and check it. The forward passes in TypeScript
 change only when an operation changes, not when a weight does.
 
-The networks and all specs take a few milliseconds for a table of tens
-of rows, about 70 ms for 300 rows and about a second for 3,000, because
-the equality attention compares every row with every other. They run on
-the page's own thread, so the page waits for a quarter of a second
-without a keystroke before it reads the data field again: typing does
-not wait for the networks.
+The networks take a few milliseconds for a table of tens of rows, about
+70 ms for 300 rows and seconds for 3,000, because the equality
+attention compares every row with every other. So they do not run on
+the page's own thread. A worker reads the text: the page sends it a
+quarter of a second after the last keystroke and goes on drawing,
+scrolling and taking keystrokes, with "reading…" beside the data field
+and the last chart still on show. The worker answers in two steps:
+first what the networks decided and the recommended chart, then the
+spec of each alternative, one at a time, so that the first chart does
+not wait for the others; an alternative that is opened before its spec
+has come says "Drawing…". A text that arrives while the worker is busy
+is read next, the alternatives not yet written for the older one are
+dropped, and the page shows no answer to any text but the last. Where a worker cannot start, or does not say within
+four seconds that it is there, the networks run on the page's own
+thread as before; the **i** button says which of the two it was.
 
 The network view is a tool for looking inside, not part of the
 recommendation. While the networks run, the layer code notes for every
 unit in how many of the layer's runs it was above zero and the highest
 value it reached: a layer of the chart network runs once, a layer of the
 cell encoder once for each different cell. The view lists the three
-networks layer by layer with a square for each unit, 556 in all, filled
+networks layer by layer with a square for each unit, 619 in all, filled
 where the unit was active and darker the more often or the more
-strongly; for the chart network it also lists the 37 inputs with their
+strongly; for the chart network it also lists the 38 inputs with their
 values and the token of each head with its probability. Pointing at a
 square, or pressing it on a phone, gives the label of the unit: its
 name, what it is for, the inputs it reads with their weights, and what
 it did for this table. The purposes are not written a second time:
 `python/export.py` takes them from the comment beside the line that
 builds the unit or the layer in the Python source, so a unit without a
-comment there has a name and its weights only (about half of the 386
+comment there has a name and its weights only (195 of the 362
 named units have a comment of their own).
 
 ## Limits of this pass
@@ -1613,7 +1711,13 @@ Input:
   `40 DR` of a ledger, and a minus written as a word, are not read.
 - **A unit needs two cells that agree,** besides the first of the line. A
   single `12 kg` under a name stays text.
-- **Multipliers are not units.** `12k` becomes 12 with the unit `k`.
+- **A multiplier is worked out only where its line mixes it.** `12k`
+  down a whole column stays 12 with the unit `k`, which reads the same
+  on an axis; but a column of `m` only beside a plain column is taken
+  for a unit such as metres, also where millions were meant. The words
+  are English, and `mio`; `lakh`, `crore` and `Mrd` are not
+  among them, and a multiplier in the header (`revenue, $m`) is not
+  applied.
 - **A space can cut one column in two.** Where no other delimiter fits
   and every line has the same number of spaces, the space is taken: a
   single column of first and last names becomes two columns. Columns
@@ -1624,9 +1728,15 @@ Input:
 
 Type detection:
 
-- **A map of points needs coordinates**, and they are found by their
-  headers: `lat`, `latitude`, `lon`, `long`, `lng`, `longitude`, in
-  English only, and not `x` and `y` or a header in another language.
+- **A position without a header that says so needs fine numbers side by
+  side.** Coordinates rounded to fewer than four decimals, in columns
+  that do not stand next to each other, beside a third column of fine
+  decimals, or beside a date, are found only by the headers `lat`,
+  `latitude`, `lon`, `long`, `lng`, `longitude`. Where both columns
+  could be the latitude and both orders lie on land, the first is taken
+  for it. Positions at sea (ships, buoys) are not found by value, and
+  two columns of fine measurements that happen to lie on land, with no
+  third beside them, are taken for places.
 - **A map of areas knows countries and US states**, by the names of the
   lexicon: English names, two-letter and three-letter country codes and
   state abbreviations, the codes in capitals only; no counties, regions
@@ -1658,22 +1768,24 @@ Type detection:
 
 - **A lone scale of many values is measured only beside names.** With no
   text column, or with a date, it stays the dimension.
-- **A date and an hour in two columns are not one moment.** The hour
-  becomes the colour, and hourly readings come out as 24 lines over the
-  days, in two hues, with the heatmap of day against hour as an
-  alternative. One line over the days and hours together is not drawn.
-- **A square matrix is not seen.** Column titles that repeat the row
-  names are measures like any other: distances between 28 cities are
-  bars of 28 measures.
+- **A date and an hour in two columns are one moment only as an
+  alternative.** The recommendation stays a line for each hour in two
+  hues; one line over the days and hours is one click away. The hour
+  must be whole numbers from 0 to 24 with 13 different values or more:
+  half hours, `14:00` in a column of its own, opening hours from 9 to
+  17, and minutes in a third column are not put together.
+- **A cross table written wide is seen by its titles.** At least 85% of
+  the titles of the measure columns must be names of the rows, spelled
+  the same. A matrix without a header and without a column of names,
+  only numbers, is still a table of measures.
 
 - **Equal means equal text, whatever its case and spacing.** `North` and
   `north` are one value; `1` and `1.0` are two, and so are `N. America`
   and `North America`.
 - **Distinct counting is quadratic in rows.** Columns are cut at 4,000
-  rows for the count. In the browser the networks run on the page's own
-  thread: typing is not held up, since the page waits for a pause, but a
-  table of thousands of rows freezes the page for about a second when it
-  is read; a worker would take that away.
+  rows for the count. In the browser a table of thousands of rows takes
+  seconds to read; the page stays usable meanwhile, since the networks
+  run in a worker, but the chart comes late.
 
 Charts:
 

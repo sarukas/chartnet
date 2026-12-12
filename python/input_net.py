@@ -257,13 +257,23 @@ def fingerprint(text, keep):
 ALL = lambda text: [True] * len(text)
 NULL_MEMORY = np.array([fingerprint(w, ALL(w)) for w in vocab.NULLS])
 CURRENCY_MEMORY = np.array([fingerprint(w, ALL(w)) for w in vocab.CURRENCIES])
+# A third memory holds the multipliers, each with a value: the power of ten
+# it stands for. The attention that finds the word also reads its power.
+MULTIPLIER_MEMORY = np.array([fingerprint(w, ALL(w)) for w in vocab.MULTIPLIERS])
+MULTIPLIER_POWER = np.array([float(p) for p in vocab.MULTIPLIERS.values()])
+MULTIPLIER_SURE = np.array([float(w in vocab.SURE_MULTIPLIERS) for w in vocab.MULTIPLIERS])
+
+
+def attend(memory, fp):
+    """The equality score of a fingerprint against each entry of a memory."""
+    return np.maximum(1 - ((memory - fp) ** 2).sum(axis=1), 0)
 
 
 def recall(memory, fp):
-    return float(np.maximum(1 - ((memory - fp) ** 2).sum(axis=1), 0).sum())
+    return float(attend(memory, fp).sum())
 
 
-POOLED = CHANNELS + CONV_OUT + ["null", "currency"]
+POOLED = CHANNELS + CONV_OUT + ["null", "currency", "mult", "sure"]
 I1 = Layer(POOLED)                                         # layer 1: "at least k" detectors
 for name, weights, k in [
         ("any", {c: 1 for c in CHANNELS}, 1), ("digit", {"digit": 1}, 1), ("label", LABEL, 1),
@@ -277,7 +287,7 @@ for name, weights, k in [
         ("after", {"label_after": 1}, 1), ("after2", {"label_after": 1}, 2),
         ("before", {"label_before": 1}, 1), ("before2", {"label_before": 1}, 2),
         ("opens", {"opens_quoted": 1}, 1), ("closes", {"closes_quoted": 1}, 1),
-        ("null", {"null": 1}, 1), ("currency", {"currency": 1}, 1), ("minus", {"lead_minus": 1, "trail_minus": 1, "bracketed": 1}, 1)]:
+        ("null", {"null": 1}, 1), ("currency", {"currency": 1}, 1), ("mult", {"mult": 1}, 1), ("sure", {"sure": 1}, 1), ("minus", {"lead_minus": 1, "trail_minus": 1, "bracketed": 1}, 1)]:
     I1.at_least(name, weights, k)
 I1.freeze()
 
@@ -291,6 +301,10 @@ I2.unit("comma", merge(r("digit"), NOT_A_NUMBER, r("commas2", -1), r("dot_short"
 I2.unit("bare", r("label", -1), 1)                         # digits and signs only
 I2.unit("suffix", merge(r("after"), r("after2", -1), r("before", -1)))               # 12 kg
 I2.unit("prefix", merge(r("before"), r("before2", -1), r("after", -1), r("currency")), -1)   # EUR 40
+# a currency before the number and a multiplier after it:  $3.5M
+I2.unit("both", merge(r("before"), r("before2", -1), r("after"), r("after2", -1), r("currency"), r("mult")), -3)
+I2.unit("mult", r("mult"))
+I2.unit("sure", r("sure"))
 I2.unit("null", r("null"))
 I2.unit("value", merge(r("any"), r("null", -1)))
 I2.unit("wrapped", merge(r("opens"), r("closes")), -1)
@@ -300,10 +314,11 @@ I2.freeze()
 I3 = Layer(I2.names)                                       # layer 3: the readings of the cell
 for sign, other in (("point", "comma"), ("comma", "point")):
     I3.unit(f"bare_{sign}", {sign: 1, "bare": 1}, -1)
-    I3.unit(f"labelled_{sign}", {sign: 1, "suffix": 1, "prefix": 1}, -1)
+    I3.unit(f"labelled_{sign}", {sign: 1, "suffix": 1, "prefix": 1, "both": 1}, -1)
     I3.unit(f"only_{sign}", {sign: 1, other: -1})          # a number under this reading and not under the other
-for name in ["null", "value", "wrapped", "minus"]:
+for name in ["null", "value", "wrapped", "minus", "mult", "sure"]:
     I3.unit(name, {name: 1})
+I3.unit("tail", {"suffix": 1, "both": 1})                  # a label stands after the number
 I3.freeze()
 CELL_OUT = I3.names
 OUT = {name: i for i, name in enumerate(CELL_OUT)}
@@ -313,8 +328,18 @@ def is_label(classes):
     return [CHANNELS[k] in ("letter", "other") for k in classes]
 
 
+def after_digit(classes):
+    """Per character: has a digit come before it? A one-bit state, set by the first digit."""
+    seen, out = False, []
+    for k in classes:
+        out.append(seen)
+        seen = seen or CHANNELS[k] == "digit"
+    return out
+
+
 def encode_cell(text):
-    """Returns the values of CELL_OUT and the fingerprint of the cell's label."""
+    """Returns the values of CELL_OUT, the fingerprint of the cell's label,
+    and the power of ten of a multiplier after the number."""
     emb = CHAR_EMB[[char_index(c) for c in text]].reshape(-1, len(CHANNELS))
     classes = emb.argmax(axis=1)
     x = np.zeros((len(text) + TAPS, len(CHANNELS)))
@@ -326,9 +351,14 @@ def encode_cell(text):
         conv = np.zeros(len(FILTERS))
     label = fingerprint(text, is_label(classes))
     whole = fingerprint(text, [CHANNELS[k] != "quote" for k in classes])
+    # The label is read in two parts, with a state that a digit sets: what
+    # stands before the number may be a currency, what stands after it a multiplier.
+    late = after_digit(classes)
+    front = fingerprint(text, [l and not d for l, d in zip(is_label(classes), late)])
+    back = attend(MULTIPLIER_MEMORY, fingerprint(text, [l and d for l, d in zip(is_label(classes), late)]))
     pooled = np.concatenate([emb.sum(axis=0), CONV_POOL @ conv,
-                             [recall(NULL_MEMORY, whole), recall(CURRENCY_MEMORY, label)]])
-    return I3(I2(I1(pooled))), label
+                             [recall(NULL_MEMORY, whole), recall(CURRENCY_MEMORY, front), back.sum(), MULTIPLIER_SURE @ back]])
+    return I3(I2(I1(pooled))), label, float(MULTIPLIER_POWER @ back)
 
 
 # ---- decimal sign -----------------------------------------------------------
@@ -369,6 +399,49 @@ TAKE2.unit("take", merge(r("either"), {"labelled": 1}), -1)
 TAKE2.freeze()
 
 
+# A multiplier is not a unit: 12k and 3.5M in one column are 12,000 and
+# 3,500,000. All of one kind they can stay a unit, and "5 m" may be metres.
+# So a line is scaled only where the labels after its numbers are all
+# multipliers and the line mixes them: two different ones, or one that has
+# no other meaning beside numbers without any.
+SCALE1 = Layer(["share", "cells", "labels", "tails", "mult", "sure", "bare"])   # a line of numbers with multipliers: what it holds
+SCALE1.ramp("most", {"share": 1}, 0.85, 20.0)
+SCALE1.at_least("several", {"cells": 1}, 2)
+SCALE1.at_least("two", {"labels": 1}, 2)
+SCALE1.at_least("all", {"mult": 1, "tails": -1}, 0)        # every label after a number is a multiplier
+SCALE1.at_least("some", {"mult": 1}, 1)
+SCALE1.at_least("sure", {"sure": 1}, 1)
+SCALE1.at_least("bare", {"bare": 1}, 1)
+SCALE1.freeze()
+SCALE2 = Layer(SCALE1.names)   # the line is scaled: its multipliers are mixed, with each other or with plain numbers
+SCALE2.unit("mixed", merge(r("most"), r("several"), r("all"), r("some"), r("two")), -4)
+SCALE2.unit("beside_plain", merge(r("most"), r("several"), r("all"), r("sure"), r("bare")), -4)
+SCALE2.freeze()
+
+
+# A cell lies in a column and in a row, and the two may disagree. Two
+# different multipliers in a line settle it. One multiplier beside plain
+# numbers gives way where the crossing line agrees on a unit: budgets all
+# in k beside head counts stay "12" with the unit k.
+APPLY = Layer(["column_mixed", "column_beside", "column_agrees", "row_mixed", "row_beside", "row_agrees"])   # which line decides for a cell
+APPLY.unit("column_mixed", {"column_mixed": 1})
+APPLY.unit("column_beside", {"column_beside": 1, "row_agrees": -1})
+APPLY.unit("row_mixed", {"row_mixed": 1})
+APPLY.unit("row_beside", {"row_beside": 1, "column_agrees": -1})
+APPLY.freeze()
+
+
+def line_scales(value, number, labelled, label_fp, tail, mult, sure, bare):
+    """One line of cells: are its numbers written with multipliers that must be
+    worked out? Returns (mixed, beside plain numbers)."""
+    w = np.ones(len(value))
+    if len(value) > 1:
+        w[0] = 0
+    share = (w * number).sum() / max((w * value).sum(), 1.0)
+    labels = count_distinct(label_fp, w * labelled)
+    return SCALE2(SCALE1(np.array([share, (w * value).sum(), labels, w @ tail, w @ mult, w @ sure, w @ bare])))
+
+
 def line_agrees(value, number, labelled, label_fp):
     """One line of cells: does it agree on one label?"""
     w = np.ones(len(value))
@@ -391,9 +464,20 @@ def rewrite_number(text, sign, minus):
     return ("-" if minus > 0.5 else "") + "".join(c if k > 0.5 else "." if p > 0.5 else "" for c, k, p in zip(text, keep, point))
 
 
-def label_of(text):
+def label_of(text, front_only=False):
+    """The label on a number; with front_only, what stands before the number: the currency of a scaled value."""
     classes = CHAR_EMB[[char_index(c) for c in text]].argmax(axis=1)
-    return "".join(c for c, k in zip(text, classes) if CHANNELS[k] in ("letter", "other", "space")).strip()
+    keep = [not (front_only and late) for late in after_digit(classes)]
+    return "".join(c for c, k, f in zip(text, classes, keep) if f and CHANNELS[k] in ("letter", "other", "space")).strip()
+
+
+def shift_point(number, power):
+    """Moves the decimal point of a clean number to the right: 3.5 by 6 is 3500000."""
+    minus, digits = number[:1] == "-", number.lstrip("-")
+    whole, _, fraction = digits.partition(".")
+    fraction = fraction.ljust(power, "0")
+    whole, fraction = (whole + fraction[:power]).lstrip("0") or "0", fraction[power:]
+    return ("-" if minus else "") + whole + ("." + fraction if fraction else "")
 
 
 def clean_grid(raw, p_semicolon=0.0):
@@ -414,30 +498,41 @@ def clean_grid(raw, p_semicolon=0.0):
                 done[t] = encode_cell(t)
     cells = np.array([[done[t][0] for t in row] for row in raw])
     label_fp = np.array([[done[t][1] for t in row] for row in raw])
+    power = [[done[t][2] for t in row] for row in raw]
     p_decimal = decimal_sign(cells, p_semicolon)
     sign = int(p_decimal.argmax())
     bare, labelled = cells[:, :, OUT[f"bare_{DECIMAL[sign]}"]], cells[:, :, OUT[f"labelled_{DECIMAL[sign]}"]]
     value = cells[:, :, OUT["value"]]
     columns = [line_agrees(value[:, c], bare[:, c] + labelled[:, c], labelled[:, c], label_fp[:, c]) for c in range(width)]
     rows = [line_agrees(value[i], bare[i] + labelled[i], labelled[i], label_fp[i]) for i in range(len(raw))]
+    tail, mult, sure = (cells[:, :, OUT[name]] * labelled for name in ("tail", "mult", "sure"))
+    scaled_columns = [line_scales(value[:, c], bare[:, c] + labelled[:, c], labelled[:, c], label_fp[:, c],
+                                  tail[:, c], mult[:, c], sure[:, c], bare[:, c]) for c in range(width)]
+    scaled_rows = [line_scales(value[i], bare[i] + labelled[i], labelled[i], label_fp[i],
+                               tail[i], mult[i], sure[i], bare[i]) for i in range(len(raw))]
 
     out = []
     for i, row in enumerate(raw):
         out.append([])
         for c, text in enumerate(row):
             cell = cells[i, c]
-            take = TAKE2(TAKE1(np.array([labelled[i, c], columns[c], rows[i]])))[0]
+            apply = APPLY(np.array([*scaled_columns[c], columns[c], *scaled_rows[i], rows[i]]))
+            by_column, by_row = min(apply[0] + apply[1], 1.0), min(apply[2] + apply[3], 1.0)
+            scaled = by_column + by_row > 0.5
+            take = TAKE2(TAKE1(np.array([labelled[i, c], columns[c] + by_column, rows[i] + by_row])))[0]
             if cell[OUT["null"]] > 0.5:
                 info["nulls"] += 1
                 text = ""
             elif bare[i, c] > 0.5 or take > 0.5:
                 new = rewrite_number(text, sign, cell[OUT["minus"]])
+                if scaled and mult[i, c] > 0.5:
+                    new = shift_point(new, round(power[i][c]))
                 info["numbers"] += new != text
                 if take > 0.5:
-                    if columns[c] > 0.5 and not info["column_units"][c]:
-                        info["column_units"][c] = label_of(text)
-                    if rows[i] > 0.5 and not info["row_units"][i]:
-                        info["row_units"][i] = label_of(text)
+                    if columns[c] + by_column > 0.5 and not info["column_units"][c]:
+                        info["column_units"][c] = label_of(text, scaled)
+                    if rows[i] + by_row > 0.5 and not info["row_units"][i]:
+                        info["row_units"][i] = label_of(text, scaled)
                 text = new
             elif cell[OUT["wrapped"]] > 0.5:
                 info["quoted"] += 1
@@ -520,7 +615,8 @@ JUDGED_NUMBERS = [    # text, decimal sign, what the cleanup writes (None: not a
 ]
 JUDGED_LABELS = [     # text, is it a number with a label (under the point reading)
     ("12 kg", 1), ("12kg", 1), ("40 EUR", 1), ("40€", 1), ("15%", 1), ("1,204.50 USD", 1), ("-12 kg", 1),
-    ("3 stars", 1), ("24h", 1), ("$40", 1), ("$ 40", 1), ("$-40", 1), ("\u20ac-3.5", 1), ("€1,204", 1), ("EUR 40", 1), ("-$40", 1), ("US$ 40", 1),
+    ("3 stars", 1), ("24h", 1), ("$40", 1), ("$ 40", 1), ("$-40", 1), ("\u20ac-3.5", 1), ("€1,204", 1), ("EUR 40", 1), ("-$40", 1), ("US$ 40", 1), ("$3.5M", 1), ("€12k", 1), ("3.5M", 1),
+    ("$3.5 kg", 0), ("x3.5M", 0),
     ("Room 12", 0), ("Store 7", 0), ("Q1", 0), ("v1.2", 0), ("Mar 2024", 0), ("5 Mar 2024", 0), ("A-12", 0),
     ("ORD-1007", 0), ("2024-Q1", 0), ("Q3 2024", 0), ("12 kg 5", 0), ("(40)", 0), ("#12", 0), ("1234", 0),
     ("north", 0), ("1st of 3", 0),
@@ -573,6 +669,24 @@ JUDGED_TABLES = [
      "json", "point", [["a", "n", "ok"], ["x", "1204", ""], ["y", "2950", "true"]], ["", "", ""]),
     ("text that opens with a brace is not JSON",
      "{draft},n\n{a},1\n{b},2", "comma", "point", [["{draft}", "n"], ["{a}", "1"], ["{b}", "2"]], ["", ""]),
+    ("multipliers of two kinds in one column, some with a currency",
+     "company,revenue,staff\nA,$12k,40\nB,$3.5M,1.2k\nC,$900,15\nD,$1.25bn,30k", "comma", "point",
+     [["company", "revenue", "staff"], ["A", "12000", "40"], ["B", "3500000", "1200"], ["C", "900", "15"], ["D", "1250000000", "30000"]],
+     ["", "$", ""]),
+    ("one multiplier throughout stays a unit",
+     "team,budget\na,12k\nb,15k\nc,9k", "comma", "point", [["team", "budget"], ["a", "12"], ["b", "15"], ["c", "9"]], ["", "k"]),
+    ("one multiplier throughout, beside a plain column: still a unit",
+     "team,budget,staff\na,12k,40\nb,15k,55\nc,9k,31", "comma", "point",
+     [["team", "budget", "staff"], ["a", "12", "40"], ["b", "15", "55"], ["c", "9", "31"]], ["", "k", ""]),
+    ("records in columns: the row is scaled",
+     "company,A,B,C\nrevenue,12k,3.5M,900\nstaff,40,1200,15", "comma", "point",
+     [["company", "A", "B", "C"], ["revenue", "12000", "3500000", "900"], ["staff", "40", "1200", "15"]], ["", "", "", ""]),
+    ("m beside plain numbers may be metres",
+     "x,length\na,5 m\nb,6\nc,7 m\nd,8 m\ne,9 m\nf,10 m\ng,11 m", "comma", "point",
+     [["x", "length"], ["a", "5"], ["b", "6"], ["c", "7"], ["d", "8"], ["e", "9"], ["f", "10"], ["g", "11"]], ["", "m"]),
+    ("a multiplier with a decimal comma and one below one",
+     "land;einwohner\nA;1,5 Mio\nB;830\nC;0,25 Mio\nD;12,75 Mio\nE;4 Mio\nF;2 Mio\nG;3 Mio", "semicolon", "comma",
+     [["land", "einwohner"], ["A", "1500000"], ["B", "830"], ["C", "250000"], ["D", "12750000"], ["E", "4000000"], ["F", "2000000"], ["G", "3000000"]], ["", ""]),
     ("dates and identifiers stay as they are",
      "date;id;v\n05.03.2024;ORD-1007;1,5\n06.03.2024;ORD-1008;2,5", "semicolon", "comma",
      [["date", "id", "v"], ["05.03.2024", "ORD-1007", "1.5"], ["06.03.2024", "ORD-1008", "2.5"]], ["", "", ""]),
@@ -590,7 +704,7 @@ def main():
 
     wrong = 0
     for text, sign, want in JUDGED_NUMBERS:
-        cell, _ = encode_cell(text)
+        cell, *_ = encode_cell(text)
         got = rewrite_number(text, sign, cell[OUT["minus"]]) if cell[OUT[f"bare_{DECIMAL[sign]}"]] > 0.5 else None
         wrong += got != want
         if got != want:

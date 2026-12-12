@@ -33,6 +33,7 @@ export interface Weights {
     roles: string[];
     orientation: string[];
     dateOrder: string[];
+    land: string[];
     const: Record<string, number>;
   };
   input: { layers: Record<string, Layer> };

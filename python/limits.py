@@ -7,3 +7,4 @@ MAX_SHAPES = 6             # point shapes that can still be told apart
 LONG_LEGEND = 12           # from here on a legend is set in two columns
 DENSITY_BINS = 40          # cells along each side of a density chart
 TABLE_ROWS = 15            # rows of a table that are shown
+MATRIX_LABELS = 12         # columns of a cross table up to which each cell also says its value

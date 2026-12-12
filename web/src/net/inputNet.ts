@@ -15,6 +15,9 @@ interface InputWeights {
   convPool: number[][];
   nullMemory: number[][];
   currencyMemory: number[][];
+  multiplierMemory: number[][];
+  multiplierPower: number[];
+  multiplierSure: number[];
   keep: number[][];
   asPoint: number[][];
   formatW: number[][];
@@ -48,6 +51,7 @@ export interface InputInfo {
   quoted: number;
   columnUnits: string[];
   rowUnits: string[];
+  lengthened?: [number, number]; // a cross table written wide was read as a row for each pair: its rows and columns
 }
 
 export interface Table {
@@ -130,6 +134,7 @@ function delimiter(text: string): number[] {
 interface Cell {
   out: number[];
   label: number[]; // the fingerprint of the cell's label
+  power: number; // the power of ten of a multiplier after the number
 }
 
 /** The fingerprint of the kept characters of a text, without case. */
@@ -146,15 +151,28 @@ function fingerprint(chars: string[], keep: boolean[]): number[] {
   return fp;
 }
 
-/** Attention to a memory: 1 for a text that is in it, 0 for any other. */
-function recall(memory: number[][], fp: number[]): number {
-  let sum = 0;
-  for (const m of memory) {
+/** The equality score of a fingerprint against each entry of a memory. */
+function attend(memory: number[][], fp: number[]): number[] {
+  return memory.map((m) => {
     let d2 = 0;
     for (let d = 0; d < fp.length; d++) d2 += (m[d] - fp[d]) ** 2;
-    sum += Math.max(1 - d2, 0);
-  }
-  return sum;
+    return Math.max(1 - d2, 0);
+  });
+}
+
+/** Attention to a memory: 1 for a text that is in it, 0 for any other. */
+function recall(memory: number[][], fp: number[]): number {
+  return attend(memory, fp).reduce((a, b) => a + b, 0);
+}
+
+/** Per character: has a digit come before it? A one-bit state, set by the first digit. */
+function afterDigit(emb: number[][]): boolean[] {
+  let seen = false;
+  return emb.map((e) => {
+    const was = seen;
+    seen = seen || classOf(e) === "digit";
+    return was;
+  });
 }
 
 const classOf = (emb: number[]) => N.channels[argmax(emb)];
@@ -181,8 +199,19 @@ function encodeCell(text: string): Cell {
     chars,
     emb.map((e) => classOf(e) !== "quote"),
   );
-  const pooled = [...counts, ...linear(N.convPool, conv), recall(N.nullMemory, whole), recall(N.currencyMemory, label)];
-  return { out: relu(L.I3, relu(L.I2, relu(L.I1, pooled))), label };
+  // The label in two parts: what stands before the number may be a currency, what stands after it a multiplier.
+  const late = afterDigit(emb);
+  const front = fingerprint(chars, emb.map((e, i) => isLabel(e) && !late[i]));
+  const back = attend(N.multiplierMemory, fingerprint(chars, emb.map((e, i) => isLabel(e) && late[i])));
+  const pooled = [
+    ...counts,
+    ...linear(N.convPool, conv),
+    recall(N.nullMemory, whole),
+    recall(N.currencyMemory, front),
+    back.reduce((a, b) => a + b, 0),
+    dot(N.multiplierSure, back),
+  ];
+  return { out: relu(L.I3, relu(L.I2, relu(L.I1, pooled))), label, power: dot(N.multiplierPower, back) };
 }
 
 // ---- decimal sign and units ------------------------------------------------------
@@ -212,6 +241,27 @@ function lineAgrees(value: number[], number: number[], labelled: number[], label
   return relu(L.LINE2, relu(L.LINE1, [share, labels, cells]))[0];
 }
 
+/** One line of cells: are its numbers written with multipliers that must be
+ *  worked out? Returns [mixed, beside plain numbers]. */
+function lineScales(value: number[], number: number[], labelled: number[], labelFp: number[][], tail: number[], mult: number[], sure: number[], bare: number[]): number[] {
+  const w = value.map((_, i) => (i === 0 && value.length > 1 ? 0 : 1));
+  const cells = dot(w, value);
+  const labels = countDistinct(
+    labelFp,
+    w.map((v, i) => v * labelled[i]),
+  );
+  return relu(L.SCALE2, relu(L.SCALE1, [dot(w, number) / Math.max(cells, 1), cells, labels, dot(w, tail), dot(w, mult), dot(w, sure), dot(w, bare)]));
+}
+
+/** Moves the decimal point of a clean number to the right: 3.5 by 6 is 3500000. */
+function shiftPoint(number: string, power: number): string {
+  const minus = number.startsWith("-");
+  const [first, rest = ""] = number.replace(/^-+/, "").split(".");
+  const fraction = rest.padEnd(power, "0");
+  const whole = (first + fraction.slice(0, power)).replace(/^0+/, "") || "0";
+  return (minus ? "-" : "") + whole + (fraction.length > power ? "." + fraction.slice(power) : "");
+}
+
 // ---- the cleanup --------------------------------------------------------------------
 function rewriteNumber(text: string, sign: number, minus: number): string {
   let out = minus > 0.5 ? "-" : "";
@@ -222,9 +272,12 @@ function rewriteNumber(text: string, sign: number, minus: number): string {
   return out;
 }
 
-function labelOf(text: string): string {
-  return Array.from(text)
-    .filter((c) => ["letter", "other", "space"].includes(classOf(N.charEmb[charIndex(c)])))
+/** The label on a number; with frontOnly, what stands before the number: the currency of a scaled value. */
+function labelOf(text: string, frontOnly = false): string {
+  const chars = Array.from(text);
+  const late = afterDigit(chars.map((c) => N.charEmb[charIndex(c)]));
+  return chars
+    .filter((c, i) => !(frontOnly && late[i]) && ["letter", "other", "space"].includes(classOf(N.charEmb[charIndex(c)])))
     .join("")
     .trim();
 }
@@ -264,21 +317,31 @@ export function cleanGrid(rows: string[][], pSemicolon = 0): Table {
   const fps = cells.map((row) => row.map((cell) => cell.label));
   const columns = [...Array(width).keys()].map((c) => lineAgrees(col(value, c), col(number, c), col(labelled, c), col(fps, c)));
   const lines = raw.map((_, i) => lineAgrees(value[i], number[i], labelled[i], fps[i]));
+  const [tail, mult, sure] = ["tail", "mult", "sure"].map((name) => pick(name).map((row, i) => row.map((v, c) => v * labelled[i][c])));
+  const scaledColumns = [...Array(width).keys()].map((c) =>
+    lineScales(col(value, c), col(number, c), col(labelled, c), col(fps, c), col(tail, c), col(mult, c), col(sure, c), col(bare, c)),
+  );
+  const scaledLines = raw.map((_, i) => lineScales(value[i], number[i], labelled[i], fps[i], tail[i], mult[i], sure[i], bare[i]));
 
   const out = raw.map((row, i) =>
     row.map((text, c) => {
       const cell = cells[i][c].out;
-      const take = relu(L.TAKE2, relu(L.TAKE1, [labelled[i][c], columns[c], lines[i]]))[0];
+      const apply = relu(L.APPLY, [...scaledColumns[c], columns[c], ...scaledLines[i], lines[i]]);
+      const byColumn = Math.min(apply[0] + apply[1], 1);
+      const byRow = Math.min(apply[2] + apply[3], 1);
+      const scaled = byColumn + byRow > 0.5;
+      const take = relu(L.TAKE2, relu(L.TAKE1, [labelled[i][c], columns[c] + byColumn, lines[i] + byRow]))[0];
       if (cell[OUT.null] > 0.5) {
         info.nulls++;
         return "";
       }
       if (bare[i][c] > 0.5 || take > 0.5) {
-        const fresh = rewriteNumber(text, sign, cell[OUT.minus]);
+        let fresh = rewriteNumber(text, sign, cell[OUT.minus]);
+        if (scaled && mult[i][c] > 0.5) fresh = shiftPoint(fresh, Math.round(cells[i][c].power));
         if (fresh !== text) info.numbers++;
         if (take > 0.5) {
-          if (columns[c] > 0.5 && !info.columnUnits[c]) info.columnUnits[c] = labelOf(text);
-          if (lines[i] > 0.5 && !info.rowUnits[i]) info.rowUnits[i] = labelOf(text);
+          if (columns[c] + byColumn > 0.5 && !info.columnUnits[c]) info.columnUnits[c] = labelOf(text, scaled);
+          if (lines[i] + byRow > 0.5 && !info.rowUnits[i]) info.rowUnits[i] = labelOf(text, scaled);
         }
         return fresh;
       }

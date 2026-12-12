@@ -83,6 +83,7 @@ INPUTS = [
     "position",         # a latitude and a longitude were found: the rows are places
     "geo",              # the dimension is a place by its name: a country or a state
     "floor",            # the smallest value of the first measure over its largest; 0 if any is not above zero
+    "hours",            # the colour column holds the hour of the day, beside a date on the axis
 ]
 PLACEMENTS = ["axis", "axis2", "axis3", "colour", "colour2", "spread"]
 CLOSE = 0.2         # a runner-up with 1 chance in 5 is worth showing
@@ -148,6 +149,7 @@ L1.ramp("enough_points", {"distinct": 1}, 4.5, 0.5)         # a cloud: weak at 5
 # The forms that are no bars, lines or points of their own.
 L1.unit("span", {"span": 1})
 L1.unit("position", {"position": 1})
+L1.unit("hours", {"hours": 1})
 L1.at_least("six", {"distinct": 1}, 6)                      # a range needs some rows to show an order
 L1.at_least("three_values", {"distinct": 1}, 3)             # a treemap of two tiles says nothing
 L1.unit("geo", {"geo": 1})
@@ -270,6 +272,8 @@ L3.unit("areas", merge({"areas_ok": 1}, r("many_places")), -1)
 NOT_BARS = {"time": -1, "curve": -1, "scatter_n": -1, "scatter_c": -1, "matrix": -1, "hist": -1}
 # a line where bars stand in an order: three annual totals, a rating from 1 to 5, the months by name
 L3.unit("line_alt", merge(r("in_order"), r("three_values"), NOT_BARS), -1)
+# a date on the axis and its hours as the colour are one moment: one line over days and hours together
+L3.unit("moment", merge({"time": 1, "hours": 1, "has_series": 1}, r("key_repeats", -1)), -2)
 # stacked bars side by side: the same bars, each part from zero. Counted rows stack whether or not they repeat.
 L3.unit("groupable", merge(r("coloured"), r("adds_up"), r("several"), r("some_measures"), r("key_repeats", -1), NOT_BARS), -3)
 L3.unit("groupable_counted", merge(r("coloured"), r("several"), r("some_measures", -1), NOT_BARS), -1)
@@ -331,16 +335,17 @@ HEADS = [
     ("alt.parallel", ["no", "yes"]),
     ("alt.line", ["no", "yes"]),
     ("alt.grouped", ["no", "yes"]),
+    ("alt.moment", ["no", "yes"]),
     # Other placements of the columns: the same table read with another
     # column on the axis, or with the colour and the panels changed over.
     *[(f"alt.{place}", ["no", "yes"]) for place in PLACEMENTS],
 ]
 ALTERNATIVES = ["table", "columns", "dots", "pie", "area", "heatmap", "scatter", "bubble", "grid", "bars", "stacked",
-                "treemap", "plain", "areas", "strip", "boxplot", "parallel", "line", "grouped", *PLACEMENTS]
+                "treemap", "plain", "areas", "strip", "boxplot", "parallel", "line", "grouped", "moment", *PLACEMENTS]
 # Among alternatives that work equally well, the one that changes least
 # comes first. A bias per head keeps that order in the scores. It is small
 # against a gate (12), and larger than the noise a soft header leaves in a count.
-NEAREST = ["plain", "dots", "strip", "boxplot", "stacked", "grouped", "columns", "line", "area", "pie", "treemap", "areas", "heatmap", "grid", "bars", "scatter", "bubble", "parallel", "table"]
+NEAREST = ["plain", "dots", "strip", "boxplot", "stacked", "grouped", "columns", "line", "moment", "area", "pie", "treemap", "areas", "heatmap", "grid", "bars", "scatter", "bubble", "parallel", "table"]
 EDGE = {a: 2.1 * (len(NEAREST) - 1 - i) / (len(NEAREST) - 1) for i, a in enumerate(NEAREST)}
 
 LINE = {"time": G, "curve": G}
@@ -459,6 +464,8 @@ ROWS_OUT = [
     alt("line", {"line_alt": 2 * G}),                   # bars in an order, joined up
     ({}, 0),                                            # alt.grouped = no
     alt("grouped", {"groupable": 2 * G, "groupable_counted": 2 * G}),               # stacked bars side by side
+    ({}, 0),                                            # alt.moment = no
+    alt("moment", {"moment": 2 * G}),                   # a line for each hour as one line over the days and hours
     # A placement is ranked by its probability: a tie of 50% comes before
     # every other alternative, one of 20% near the end.
     ({}, 0),                                            # alt.axis = no
@@ -505,7 +512,7 @@ def decode(p):
 def features(kind, distinct, rows, series=0, keys=None, measures=1,
              facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
              series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False,
-             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False, geo=False, floor=0.0):
+             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False, geo=False, floor=0.0, hours=False):
     """Inputs for a table described by counts, for the judging harness.
     series, facet1, facet2: distinct values of that column, 0 if there is none.
     keys: distinct (dimension, colour, facets) keys; the dimension's own if not given.
@@ -519,14 +526,14 @@ def features(kind, distinct, rows, series=0, keys=None, measures=1,
         distinct, rows - distinct, rows,
         series > 0, series, rows - keys, measures,
         facet1 > 0, facet1, nested, facet2 > 0, ordered, negative, series_ordered, measures_ordered, cloud,
-        together, groups, square, orders, whole, parts, shares, reciprocal, axis_tie, axis2_tie, axis3_tie, colour_tie, colour2_tie, spread_tie, span, position, geo, floor,
+        together, groups, square, orders, whole, parts, shares, reciprocal, axis_tie, axis2_tie, axis3_tie, colour_tie, colour2_tie, spread_tie, span, position, geo, floor, hours,
     ], dtype=float)
 
 
 def reference(kind, distinct, rows, series=0, keys=None, measures=1,
               facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
               series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False,
-             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False, geo=False, floor=0.0):
+             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False, geo=False, floor=0.0, hours=False):
     """The crisp rule the network was compiled from."""
     keys = distinct if keys is None else keys
     together = measures if together is None else together
@@ -619,6 +626,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 and distinct >= 3,                                                 # parallel
                 mark == "bar" and not hist and (kind != "categorical" or bool(ordered)) and distinct >= 3,   # line
                 mark == "bar" and not hist and color != "none" and stacked,        # grouped
+                kind == "temporal" and line and bool(series) and bool(hours) and one_per_mark,     # moment
                 axis_tie >= CLOSE, axis2_tie >= CLOSE, axis3_tie >= CLOSE,         # another column on the axis
                 colour_tie >= CLOSE and not lone and not scatter_c,                # colour and panels changed over
                 colour2_tie >= CLOSE and not lone and not scatter_c,
@@ -920,6 +928,10 @@ JUDGED = [
      dict(measures=0, whole=False), {"dimension.channel": "x", "bin": "binned", "bin.max": "40"}),
     ("60 ages: ten bins are enough", "numeric", 30, 60, B, "quantitative", "count", "none",
      dict(measures=0, whole=False), {"dimension.channel": "x", "bin": "binned", "bin.max": "10"}),
+    ("a reading for each hour of 30 days: 24 lines, or one line over the days and hours", "temporal", 30, 720, L, "temporal", "none", "series",
+     dict(series=24, keys=720, series_ordered=True, hours=True, whole=False), {"color.scale": "two hues", "alt.moment": "yes"}),
+    ("the same without an hour column: 24 stations", "temporal", 30, 720, L, "temporal", "none", "none",
+     dict(facet1=24, keys=720, whole=False), {"alt.moment": "no"}),
     ("a log of 900 events on 300 days, no measure: counted by the month", "temporal", 300, 900, L, "temporal", "count", "none",
      dict(measures=0, whole=False), {"time.unit": "month"}),
     ("events on 20 days: counted by the day", "temporal", 20, 45, L, "temporal", "count", "none",
@@ -1006,6 +1018,7 @@ def main():
                dict(geo=True, negative=True), dict(geo=True, facet1=3, nested=True), dict(geo=True, position=True, measures=3),
                dict(floor=0.8), dict(floor=0.8, cloud=True), dict(floor=0.8, series=3), dict(floor=0.3), dict(floor=0.8, measures=2),
                dict(series=11, series_ordered=True), dict(series=24, series_ordered=True), dict(series=24),
+               dict(series=24, series_ordered=True, hours=True), dict(series=8, hours=True), dict(series=8, hours=True, measures=2),
                dict(geo=True, measures=3), dict(geo=True, measures=5), dict(geo=True, measures=2, series=3),
                dict(whole=False, measures=0, series=3, ordered=True), dict(series=3, ordered=True), dict(measures=3, ordered=True),
                dict(spread_tie=0.3), dict(spread_tie=0.9), dict(spread_tie=0.1), dict(spread_tie=0.3, measures=0, facet1=3)]

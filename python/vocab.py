@@ -71,5 +71,11 @@ PLACES = PLACE_NAMES + PLACE_CODES
 NULLS = """null nil none na n/a nan #n/a #na #null! - -- --- ? . .. (null) <null> [null] \\n undefined""".split() + ["n.a.", "not available"]
 
 # Currency symbols and codes: the only labels that may stand before a number.
+# A letter or a word after a number that multiplies it, with the power of ten it stands for.
+# Those in SURE have no other common meaning; m, b and t may be metres, bytes and tonnes.
+MULTIPLIERS = {"k": 3, "thousand": 3, "m": 6, "mn": 6, "mio": 6, "million": 6, "b": 9, "bn": 9, "billion": 9,
+               "t": 12, "tn": 12, "trillion": 12}
+SURE_MULTIPLIERS = ["k", "thousand", "mn", "mio", "million", "bn", "billion", "tn", "trillion"]
+
 CURRENCIES = """$ € £ ¥ ₹ ₽ ₩ ₺ ₴ ₪ ฿ us$ c$ a$ r$ kr zł kč ft lei chf usd eur gbp jpy cny rmb sek nok dkk pln czk
 huf ron bgn cad aud nzd inr brl mxn rub try zar sgd hkd krw ils aed sar""".split()
