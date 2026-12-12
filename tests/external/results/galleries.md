@@ -20,7 +20,7 @@
 | `5_OneCatSevNumOrdered.csv` | area, connectedscatter, line, stackedarea | line of n, prop by year, colour name | same |
 | `5_OneCatSevNumOrdered_wide.csv` | stackedarea, streamgraph | line of Amanda, Ashley, Betty… by year | theirs is our alternative |
 | `6_SeveralNum.csv` | - | points of mpg, cyl, disp… by column 1 | not drawn there |
-| `7_OneCatOneNum.csv` | beeswarm, circularbarplot | bars of Value by Country | no such chart here |
+| `7_OneCatOneNum.csv` | beeswarm, circularbarplot | map of areas of Value by Country | differs |
 | `7_OneCatOneNum_header.csv` | barplot, lollipop | bars of Value by Country | same |
 | `9_OneNumSevCatSubgroupOneObs.csv` | - | line of Value by TIME, panels Country | not drawn there |
 | `OneCatSeveralNumOrdered.csv` | - | line of United States, Russia, Germany (FRG)… by Country | not drawn there |
@@ -34,11 +34,11 @@
 | `artist_data.csv` | treemap | bars of id by name, panels gender | theirs is our alternative |
 | `artwork.csv` | treemap | density of id, artistId, year… by accession_number, colour artistRole, panels creditLine | differs |
 | `asia.csv` | map | points of Total Population, Surface Area (sq. km) by Country | differs |
-| `asia_population.csv` | - | bars of Total Population by Country | not drawn there |
+| `asia_population.csv` | - | map of areas of Total Population by Country | not drawn there |
 | `barplot_change_data.csv` | barplot, lollipop | bars of var1, var2 by group | same |
 | `belgium-unemployment.csv` | barplot | bars of Werkloosheidsgraad by Gemeente | same |
 | `bike.csv` | line | line of season, holiday, workingday… by datetime | same |
-| `cancer_rate.csv` | map | bars of Cancer by Country | differs |
+| `cancer_rate.csv` | map | map of areas of Cancer by Country | same |
 | `co2PerCapita.csv` | map | line of Total, Coal, Oil… by Year, panels Country | differs |
 | `connectedscatter.csv` | connectedscatter | line of value by date | theirs is our alternative |
 | `connections.csv` | arc | points of from, weights, position by to | no such chart here |
@@ -55,9 +55,9 @@
 | `data_for_density2d.csv` | density2d, histogram | density of y by x | same |
 | `data_gpsLocSurfer.csv` | bubblemap | map of homelon, n by homelat, colour homecontinent | same |
 | `data_hierarchy_1level.csv` | treemap | bars of value by name | theirs is our alternative |
-| `data_hierarchy_2level.csv` | - | bars of count number of rows by name, panels parent | not drawn there |
+| `data_hierarchy_2level.csv` | - | table of count number of rows by name, panels parent | not drawn there |
 | `data_map.csv` | - | points of sample_size1, sample_size2, sample_size2_age44… by survey, colour income, panels sample_char | not drawn there |
-| `data_on_french_states.csv` | map | density of column 1, reg, dep… by dciris | differs |
+| `data_on_french_states.csv` | map | density of reg, dep, depcom… by dciris | differs |
 | `data_sankey.csv` | - | points of n, Lower_CL, Upper_CL by HR, panels Later_disorder | not drawn there |
 | `data_stacked.csv` | barplot | bars of Nitrogen, normal, stress by group | same |
 | `data_stackedXL.csv` | barplot | bars of A, B, C… by group | same |
@@ -93,7 +93,7 @@
 | `mutant_moneyball.csv` | streamgraph | points of column 2, column 3, column 4… by column 1 | no such chart here |
 | `penguins.csv` | - | points of bill_length_mm, bill_depth_mm, flipper_length_mm… by rowid | not drawn there |
 | `polar_data.csv` | - | points of Students_in_mil, Natives_in_mil, Students… by Country, panels Continent | not drawn there |
-| `pop_US.csv` | density2d | bars of pop by state | differs |
+| `pop_US.csv` | density2d | map of areas of pop by state | differs |
 | `rent.csv` | ridgeline | map of price, beds, baths… by descr, colour nhood, panels room_in_apt, and county | no such chart here |
 | `rent_title_words.csv` | ridgeline | line of mean price, beds by year | no such chart here |
 | `resume.csv` | barplot | points of mean_rec, receiving_all, mean_send by country_name | differs |
@@ -118,11 +118,11 @@
 | `tennis-best-players.csv` | table | bars of rank, australian_open, french_open… by player, panels region | theirs is our alternative |
 | `tidyverse-packages.csv` | - | bars of stargazers, tags by hex_sticker | not drawn there |
 | `trentino_temperature.csv` | boxplot, heatmap | line of temp, flag by date, panels hour | differs |
-| `unemployment-rate.csv` | - | density of id, rate by county, panels state | not drawn there |
-| `unemployment-x.csv` | map | density of id, rate by county, panels state | differs |
-| `usa-salary.csv` | histogram | bars of salary by state | differs |
+| `unemployment-rate.csv` | - | bars of rate by county, panels state | not drawn there |
+| `unemployment-x.csv` | map | bars of rate by county, panels state | differs |
+| `usa-salary.csv` | histogram | map of areas of salary by state | differs |
 | `volcano.csv` | 3d | line of mean V2, V3, V4… by V1 | no such chart here |
 | `weather.csv` | - | bars of JAN, FEB, MAR… by Country | not drawn there |
 | `world_population.csv` | map | points of pop, column 4 by name | differs |
 
-{"same": 28, "alternative": 13, "differ": 26, "reach": 17, "unused": 40, "unread": 0, "failed": 0}
+{"same": 29, "alternative": 13, "differ": 26, "reach": 16, "unused": 40, "unread": 0, "failed": 0}

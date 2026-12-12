@@ -43,24 +43,28 @@ plot) and gives each file a verdict. The mapping is by keyword, so each
 ## The galleries
 
 124 files, none failed, all read. 84 of them are read by at least one
-gallery page. The test was run three times: on the networks as they
-stood, after the repairs it led to, and after the charts it showed to be
-missing were added (a range, a density, a map, a treemap).
+gallery page. The test was run four times: on the networks as they
+stood, after the repairs it led to, after the first charts it showed to
+be missing were added (a range, a density, a map of points, a treemap),
+and after the second set (a map of areas by name, a table, every row as
+a point, a box per group, parallel lines, an area under one line).
 
-| Verdict | First run | Second run | Now | Meaning |
-| --- | --- | --- | --- | --- |
-| same | 23 | 26 | 28 | our recommendation is a kind of chart that a gallery draws from the file |
-| theirs is our alternative | 8 | 7 | 13 | the gallery's kind is among the alternatives we offer |
-| differs | 16 | 15 | 26 | we can draw their kind, and neither recommend nor offer it |
-| no such chart here | 32 | 36 | 17 | every chart drawn there is of a kind the networks have no token for |
-| file not read | 5 | 0 | 0 | the reader left the file as one column |
+| Verdict | First run | Second run | Third run | Now | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| same | 23 | 26 | 28 | 29 | our recommendation is a kind of chart that a gallery draws from the file |
+| theirs is our alternative | 8 | 7 | 13 | 13 | the gallery's kind is among the alternatives we offer |
+| differs | 16 | 15 | 26 | 26 | we can draw their kind, and neither recommend nor offer it |
+| no such chart here | 32 | 36 | 17 | 16 | every chart drawn there is of a kind the networks have no token for |
+| file not read | 5 | 0 | 0 | 0 | the reader left the file as one column |
 
-Where a comparison is possible, now 67 files where it was 48, the
-recommendation matches on 28 and the gallery's chart is the
-recommendation or an alternative on 41, where it was 33. The files that
-came into reach did not all turn into agreement: 19 left "no such chart
-here", 7 of them for "same" or "alternative" and 12 for "differs", for
-the reasons under "What the new charts changed". That is a lower bound on agreement of a loose kind: a gallery page
+Where a comparison is possible, now 68 files where it was 48, the
+recommendation matches on 29 and the gallery's chart is the
+recommendation or an alternative on 42, where it was 33. The files that
+came into reach did not all turn into agreement: in the third run 19
+left "no such chart here", 7 of them for "same" or "alternative" and 12
+for "differs", for the reasons under "What the new charts changed". The
+fourth run changed the chart on 44 of the 124 files and the verdict on
+two, for the reasons under "What the fourth run changed". That is a lower bound on agreement of a loose kind: a gallery page
 shows how to draw one kind of chart and picks a file for it, and often
 uses two columns of a file that has ten. It was not asked what suits the
 table.
@@ -126,8 +130,10 @@ what the new charts do not cover:
   `unemployment-x` and `data_on_french_states` hold a country, a state or
   a county and a number, and the gallery draws the areas, filled with a
   colour or as a density over them.
-  The networks know that the column is a place and still draw bars or
-  points: there are no outlines by name, only points by coordinate.
+  In the third run the networks knew that the column is a place and
+  still drew bars or points. The fourth run draws the areas where the
+  table is one number for each country or state; see below for the
+  files where it is not.
 - **A density of the wrong numbers.** `artwork`, `unemployment-x` and
   `data_on_french_states` were scatters of an id against another number
   before, which says nothing, and at 3,000 rows they are now densities of
@@ -138,10 +144,34 @@ what the new charts do not cover:
   longitude and a latitude. Nothing in the header says so, so it is a
   density and not a map.
 
+### What the fourth run changed
+
+The third run pointed at a map of areas, at tables where no chart says
+anything, and at ids drawn as measures. The fourth run has a form for
+the first two, two rules in the type network for the third, and four
+more alternatives.
+
+| What | Files | Now |
+| --- | --- | --- |
+| A country or a state by name and one number | `cancer_rate`, `asia_population`, `pop_US`, `usa-salary`, `7_OneCatOneNum` | the areas filled with a colour by the value, from 26 places up; below that the bars stay and the map is the alternative (`7_OneCatOneNum_header`, 9 countries). `cancer_rate` now agrees with its gallery page. The galleries draw `pop_US` as a density over the map and `usa-salary` as a histogram, so those two still count as "differs" |
+| Names and nothing to measure | `data_hierarchy_2level` (a name and its parent) | the rows as a table, where it was bars that count one row each |
+| A key that was drawn as a measure | `unemployment-x`, `data_on_french_states` | `unemployment-x` was a density of the county id against the rate and is bars of the rate by county. In `data_on_french_states` the running number is gone and the codes that are in no order are still measures |
+| Parallel lines over the measures | 26 files | offered where named rows have three measures or more |
+| A heatmap where a panel column crosses the axis, an area under a single line | 26 and 14 files | offered |
+| Every row as a point, a box per group | 2 files and 1 | offered where one measure has several rows for each name. Most files of that shape have 2 to 20 groups and are already drawn as a histogram per group, which is where the galleries draw a violin or a ridgeline |
+
+The place-name files that are still no map of areas show the limits of
+the rule, which asks for one number and one row for each place:
+`asia`, `WHRreport2024`, `world_population` and `State_mariage_rate`
+have several numbers for each place and stay points or bars;
+`co2PerCapita` has a row for each country and year and stays lines;
+`unemployment-x` and `data_on_french_states` are counties and communes,
+for which there are no outlines here.
+
 ### What still cannot be drawn here
 
-17 files are only drawn as charts for which there is no token:
-distributions as violin, ridgeline or beeswarm, flows (sankey, arc,
+16 files are only drawn as charts for which there is no token:
+distributions as violin or ridgeline, flows (sankey, arc,
 chord), waffle, circular barplot, streamgraph, correlogram, a 3D surface
 and a Venn diagram. In most of these we draw bars or points that are
 true to the table and say less. Where the gallery draws a violin or a
@@ -280,8 +310,13 @@ gallery.
 3 that differ, 2 that need a chart we do not have, 5 files not read.
 Second run: 13 the same, 4 as our alternative, 2 that differ, 5 that need
 a chart we do not have. Now: 16 the same, 4 as our alternative, 2 that
-differ, 2 that need a chart we do not have. The three leaves that moved
-are the three of the map branch.
+differ, 2 that need a chart we do not have; the three leaves that moved
+were the three of the map branch. Fourth run: 16 the same, 4 as our
+alternative, 3 that differ, 1 that needs a chart we do not have. The
+leaf that moved is the tips table with subgroups and several values
+each: the tree asks for a boxplot, which is now a chart we have, and it
+is not offered there because the table has two measures and the box per
+group is for one.
 
 ### Where the two agree
 
@@ -334,7 +369,8 @@ bars for a value per country, a map for coordinates.
   are alternatives only: bars are compared more exactly than areas, so
   they stay the first choice.
 - **Charts without a token here.** Flows and networks (sankey, chord,
-  arc), maps of areas and of connections, and parallel or spider plots.
+  arc), maps of connections, and spider plots. Parallel lines and a map
+  of areas are alternatives or forms since the fourth run.
 - **What the tree has no question for.** Whether values add up, and so
   whether bars may be stacked; whether measures can share an axis; when
   panels serve better than colours. Stacked and grouped barplot are one
@@ -342,10 +378,14 @@ bars for a value per country, a map for coordinates.
 
 ## What is left
 
-1. A map of areas: a country or a state filled with a colour, from its
-   name. It is the largest group of the differences that remain.
+1. A map of areas for a table with several numbers for each place, or a
+   row for each place and year; and outlines below countries and US
+   states.
 2. A square matrix, and a date with its hour as one moment.
-3. The spread where a table has more keys than one.
-4. An area for a single series; a short run of whole numbers as an order.
-5. A table of many text columns and codes, where no pair of columns
-   makes a chart worth drawing.
+3. The spread, as a box or as points, where a table has more measures
+   or more keys than one.
+4. A short run of whole numbers as an order.
+5. Codes in no order and ids that repeat, which are still read as
+   measures. A table is only drawn as a table when no number is left;
+   `artwork` and `data_on_french_states` are still densities of codes.
+6. Violin, ridgeline, flows and maps of connections.
