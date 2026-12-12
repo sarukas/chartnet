@@ -17,12 +17,12 @@
 | Several categoric, one numeric: subgroups, several values each | boxplot, violin | `10_OneNumSevCatSubgroupsSevObs.csv` | bars of mean total_bill, tip by size, colour sex, panels day, and smoker | smoker as the colour, day as the colour, dots, line, sex on the axis, smoker on the axis, time on the axis, scatter | differs |
 | Several categoric, one numeric: nested, one value each | barplot, treemap, sunburst, circularpacking, dendrogram | `11_SevCatOneNumNestedOneObsPerGroup.csv` | bars of mean value by subregion, panels region | region as the colour, key on the axis, region on the axis, dots, strip, boxplot | same |
 | Adjacency: one row for each pair | heatmap, network, chord, arc, sankey | `13_AdjacencyDirectedWeighted_long.csv` | bars of value by from, colour to | to on the axis, dots, stacked, heatmap, grid | theirs is our alternative |
-| Adjacency: square matrix | heatmap, network, chord, arc, sankey | `13_AdjacencyUndirecterWeighted.csv` | bars of Berlin, Buenos Aires, Cairo… by Cities | dots, parallel | differs |
-| Adjacency: square matrix (cut by spaces) | heatmap, network, chord, arc, sankey | `13_AdjacencyDirectedWeighted.csv` | bars of Africa, East Asia, Europe… by column 1 | dots, stacked, parallel, heatmap, grid | theirs is our alternative |
+| Adjacency: square matrix | heatmap, network, chord, arc, sankey | `13_AdjacencyUndirecterWeighted.csv` | heatmap of value by Cities, colour Cities | bars, Cities on the axis, grid | same |
+| Adjacency: square matrix (cut by spaces) | heatmap, network, chord, arc, sankey | `13_AdjacencyDirectedWeighted.csv` | heatmap of value by row, colour column | bars, column on the axis, grid | same |
 | Time: one series | line, area, barplot, lollipop, boxplot, violin, ridgeline | `3_TwoNumOrdered_comma.csv` | line of value by date | dots, area | same |
 | Time: several series | line, stackedarea, streamgraph, heatmap, boxplot, violin, ridgeline | `5_OneCatSevNumOrdered.csv` | line of n, prop by year, colour name | dots, area, scatter | same |
 | Map: places | hexbinmap, map | `17_ListGPSCoordinates.csv` | map of homelat, homelon by column 1 | plain, dots, homecontinent on the axis, heatmap, scatter | same |
 | Map: places with a value | bubblemap | `18_ListGPSCoordinatesWithValue.csv` | map of lat, long, pop by name | plain, parallel | same |
 | Map: connections | connection, map | `19_MapConnection.csv` | map of mean homelat, homelon, travellat… by homecontinent, colour travelcontinent | homename on the axis, homecountry on the axis, plain, dots | same |
 
-{"same": 16, "alternative": 4, "differ": 3, "reach": 1}
+{"same": 18, "alternative": 3, "differ": 2, "reach": 1}

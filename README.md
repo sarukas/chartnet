@@ -1589,7 +1589,9 @@ first choice matches on 29 and the first choice or an alternative on 42.
 The fifth run is a check that a pass of 25 changes broke nothing
 outside the cases written here: the chart and its alternatives are the
 same on 99 of the 124 files, two verdicts moved, one each way, and the
-totals stand.
+totals stand. The sixth run, after the five limits of that pass were
+taken up, changed four files, all matrices written wide that are
+heatmaps now; no gallery draws them as one, so the totals stand again.
 A gallery page teaches one kind of chart and picks a file for it, so
 this measures overlap, not correctness. Of the first 16 differences, 7
 were faults of ours on a second look; the rest were another fair reading
@@ -1611,8 +1613,9 @@ the decisions themselves. Its questions have counterparts here, read
 from the numbers and not asked of the reader: "is it ordered" is the
 date or scale role with smoothness, "one value per group or several" is
 the rows per mark, "subgroups or nested" is the relation head. On 24
-leaves with an example file the answer is the same on 16 and theirs is
-our alternative on 4. On the first run the largest difference was that
+leaves with an example file the answer is the same on 18 and theirs is
+our alternative on 3; the two square matrices of its adjacency branch
+are heatmaps since cross tables written wide are read. On the first run the largest difference was that
 the tree shows the spread of several values per group where the
 networks drew a mean; the spread reading closes it for one measure in
 groups. The tree also switches to a density when points are many, and
@@ -1625,12 +1628,14 @@ names a set of charts without a
 first choice and without saying which column goes where, which is what
 the slots and the placements decide here.
 
-Four of the faults that the first run turned up are repaired, in the
+Five of the faults that the first run turned up are repaired, in the
 networks: files cut by spaces, the mean where a spread is meant, bars
-for named rows with many numbers, and ratings taken for running numbers.
-The ones that are left are under the limits: a square matrix, a date
-with its hour in a second column, codes in no order that are read as
-measures, and a map of areas for more than one number for each place.
+for named rows with many numbers, ratings taken for running numbers,
+and a square matrix taken for a table of measures. A date with its hour
+in a second column is seen and offered as one line, though not as the
+first choice. The ones that are left are under the limits: codes in no
+order that are read as measures, and a map of areas for more than one
+number for each place.
 
 ## The TypeScript version
 

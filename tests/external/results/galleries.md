@@ -2,10 +2,10 @@
 | --- | --- | --- | --- |
 | `10_OneNumSevCatSubgroupsSevObs.csv` | violin | bars of mean total_bill, tip by size, colour sex, panels day, and smoker | no such chart here |
 | `11_SevCatOneNumNestedOneObsPerGroup.csv` | - | bars of mean value by subregion, panels region | not drawn there |
-| `13_AdjacencyDirectedWeighted.csv` | chord | bars of Africa, East Asia, Europe… by column 1 | no such chart here |
+| `13_AdjacencyDirectedWeighted.csv` | chord | heatmap of value by row, colour column | no such chart here |
 | `13_AdjacencyDirectedWeighted_long.csv` | - | bars of value by from, colour to | not drawn there |
 | `13_AdjacencyUndirectedUnweighted.csv` | - | bars of A Bateman, A Besnard, A Breil… by from | not drawn there |
-| `13_AdjacencyUndirecterWeighted.csv` | - | bars of Berlin, Buenos Aires, Cairo… by Cities | not drawn there |
+| `13_AdjacencyUndirecterWeighted.csv` | - | heatmap of value by Cities, colour Cities | not drawn there |
 | `14_SeveralIndepLists.csv` | venn | bars of count number of rows by song | no such chart here |
 | `14_intersection_dataset.csv` | - | bars of mean Value by A, colour D, panels F, and H | not drawn there |
 | `17_ListGPSCoordinates.csv` | density2d | map of homelat, homelon by column 1 | differs |
@@ -50,7 +50,7 @@
 | `data_cleveland.csv` | lollipop | points of value1, value2 by group | differs |
 | `data_connectedscatter.csv` | connectedscatter, line | bars of valueA, valueB, valueC by time | theirs is our alternative |
 | `data_connectionmap.csv` | map | map of mean long2, lat1, lat2 by long1 | same |
-| `data_correlogram.csv` | correlogram | bars of mpg, cyl, disp… by column 1 | no such chart here |
+| `data_correlogram.csv` | correlogram | heatmap of value by row, colour column | no such chart here |
 | `data_doubleHist.csv` | density, histogram | histogram of count number of rows by value, panels type | same |
 | `data_for_density2d.csv` | density2d, histogram | density of y by x | same |
 | `data_gpsLocSurfer.csv` | bubblemap | map of homelon, n by homelat, colour homecontinent | same |
@@ -101,7 +101,7 @@
 | `selling_sunset.csv` | scatter | points of x, y by name | same |
 | `share-cereals.csv` | waffle | bars of percent by lab, colour type | no such chart here |
 | `simple-barplot.csv` | - | bars of value by name | not drawn there |
-| `simple-heatmap.csv` | - | bars of A, B, C… by column 1 | not drawn there |
+| `simple-heatmap.csv` | - | heatmap of value by row, colour column | not drawn there |
 | `simple-piechart.csv` | - | bars of value by name | not drawn there |
 | `simple-scatterplot.csv` | - | points of pop, lifeExp, gdpPercap by country, panels continent | not drawn there |
 | `simple-streamchart.csv` | - | line of groupA, groupB, groupC… by x | not drawn there |

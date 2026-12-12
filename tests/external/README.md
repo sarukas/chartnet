@@ -43,13 +43,15 @@ plot) and gives each file a verdict. The mapping is by keyword, so each
 ## The galleries
 
 124 files, none failed, all read. 84 of them are read by at least one
-gallery page. The test was run five times: on the networks as they
+gallery page. The test was run six times: on the networks as they
 stood, after the repairs it led to, after the first charts it showed to
 be missing were added (a range, a density, a map of points, a treemap),
 after the second set (a map of areas by name, a table, every row as
-a point, a box per group, parallel lines, an area under one line), and
+a point, a box per group, parallel lines, an area under one line),
 after a pass over the networks and the code around them that was not
-aimed at these files (see "What the fifth run changed").
+aimed at these files (see "What the fifth run changed"), and after the
+limits that pass had left were taken up, two of which came from this
+test (see "What the sixth run changed").
 
 | Verdict | First run | Second run | Third run | Fourth run | Now | Meaning |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -68,7 +70,10 @@ for "differs", for the reasons under "What the new charts changed". The
 fourth run changed the chart on 44 of the 124 files and the verdict on
 two, for the reasons under "What the fourth run changed". The fifth
 run changed the chart or its alternatives on 25 files and the verdict on
-two, one each way, so the totals stand. That is a lower bound on agreement of a loose kind: a gallery page
+two, one each way, so the totals stand. The sixth run changed the
+chart on four files, all of them matrices that the galleries draw as a
+chord diagram or a correlogram or not at all, so the totals of the
+galleries stand again and the change shows in the tree. That is a lower bound on agreement of a loose kind: a gallery page
 shows how to draw one kind of chart and picks a file for it, and often
 uses two columns of a file that has ten. It was not asked what suits the
 table.
@@ -90,10 +95,13 @@ Not repaired:
 
 | File | Theirs | Ours | What goes wrong |
 | --- | --- | --- | --- |
-| `trentino_temperature.csv` | heatmap of day by hour, boxplot | a line over the date for each hour: 24 panels until the fifth run, since then one chart with 24 lines in two hues | date and hour are two parts of one moment, and are read as a date and a dimension |
+| `trentino_temperature.csv` | heatmap of day by hour, boxplot | a line over the date for each hour: 24 panels until the fifth run, since then one chart with 24 lines in two hues; since the sixth run one line over the days and hours is offered beside it | date and hour are two parts of one moment: that is seen now, and offered as an alternative, while are read as a date and a dimension |
 | `data_connectedscatter.csv` | lines | bars by `time`; since the fifth run the line is offered beside them | `time` runs 1 to 10; ten evenly spaced values are read as labels, not as an order, so the bars stay the first choice |
 | `japan-population.csv` | area | line | a single series over time offers dots as the alternative and not the area |
-| `13_AdjacencyUndirecterWeighted.csv` | (the tree: heatmap) | bars of 28 measures | a square matrix of distances between 28 cities; nothing reads that the column titles repeat the row names |
+
+A fifth row stood here until the sixth run: the distances between 28
+cities as a square matrix, which was bars of 28 measures and is a
+heatmap now.
 
 The other differences are a different and defensible reading, or the
 same chart under another name. `corruption.csv` holds countries over
@@ -194,6 +202,23 @@ Nothing else moved, which is the point of the run: 25 changes to the
 networks and the code, and the charts of 99 of the 124 files are the
 same as before, alternatives included.
 
+### What the sixth run changed
+
+The sixth run followed the work on five limits: multipliers such as
+`12k`, a position found by its values, a cross table written wide, a
+date with its hour as one moment, and a worker for the page. On these
+files:
+
+| What | Files | Now |
+| --- | --- | --- |
+| A cross table with a column for each name | `13_AdjacencyUndirecterWeighted`, `13_AdjacencyDirectedWeighted`, `data_correlogram`, `simple-heatmap` | read as a row for each pair and drawn as a matrix where it was bars of up to 28 measures. Among the 28 cities one is `Washington` across and `Washington D.C.` down; the two sides of a matrix may differ in one name out of twenty |
+| A date and the hour of the day | `trentino_temperature` | one line over the days and hours is offered beside the 24 lines |
+| A position by its values | none | every file with coordinates names them in its header, and no other file was taken for places |
+| Multipliers | none | no file writes its numbers with them |
+
+The charts of the other 119 files are the same as in the fifth run;
+`storms` lists two of its alternatives in the other order.
+
 ### What still cannot be drawn here
 
 16 files are only drawn as charts for which there is no token:
@@ -209,7 +234,7 @@ which is the same question answered with the marks we have.
 | File | Drawn in the galleries | Ours | Verdict |
 | --- | --- | --- | --- |
 | `10_OneNumSevCatSubgroupsSevObs.csv` | violin | bars of mean total_bill, tip by size, colour sex, panels day, and smoker | no such chart here |
-| `13_AdjacencyDirectedWeighted.csv` | chord | bars of Africa, East Asia, Europe… by column 1 | no such chart here |
+| `13_AdjacencyDirectedWeighted.csv` | chord | heatmap of value by row, colour column | no such chart here |
 | `14_SeveralIndepLists.csv` | venn | bars of count number of rows by song | no such chart here |
 | `17_ListGPSCoordinates.csv` | density2d | map of homelat, homelon by column 1 | differs |
 | `1_OneNum.csv` | density, histogram | histogram of count number of rows by price | same |
@@ -243,7 +268,7 @@ which is the same question answered with the marks we have.
 | `data_cleveland.csv` | lollipop | points of value1, value2 by group | differs |
 | `data_connectedscatter.csv` | connectedscatter, line | bars of valueA, valueB, valueC by time | theirs is our alternative |
 | `data_connectionmap.csv` | map | map of mean long2, lat1, lat2 by long1 | same |
-| `data_correlogram.csv` | correlogram | bars of mpg, cyl, disp… by column 1 | no such chart here |
+| `data_correlogram.csv` | correlogram | heatmap of value by row, colour column | no such chart here |
 | `data_doubleHist.csv` | density, histogram | histogram of count number of rows by value, panels type | same |
 | `data_for_density2d.csv` | density2d, histogram | density of y by x | same |
 | `data_gpsLocSurfer.csv` | bubblemap | map of homelon, n by homelat, colour homecontinent | same |
@@ -324,8 +349,8 @@ gallery.
 | Several categoric, one numeric: subgroups, several values each | boxplot, violin | `10_OneNumSevCatSubgroupsSevObs.csv` | bars of mean total_bill, tip by size, colour sex, panels day, and smoker | smoker as the colour, day as the colour, dots, line, sex on the axis, smoker on the axis, time on the axis, scatter | differs |
 | Several categoric, one numeric: nested, one value each | barplot, treemap, sunburst, circularpacking, dendrogram | `11_SevCatOneNumNestedOneObsPerGroup.csv` | bars of mean value by subregion, panels region | region as the colour, key on the axis, region on the axis, dots, strip, boxplot | same |
 | Adjacency: one row for each pair | heatmap, network, chord, arc, sankey | `13_AdjacencyDirectedWeighted_long.csv` | bars of value by from, colour to | to on the axis, dots, stacked, heatmap, grid | theirs is our alternative |
-| Adjacency: square matrix | heatmap, network, chord, arc, sankey | `13_AdjacencyUndirecterWeighted.csv` | bars of Berlin, Buenos Aires, Cairo… by Cities | dots, parallel | differs |
-| Adjacency: square matrix (cut by spaces) | heatmap, network, chord, arc, sankey | `13_AdjacencyDirectedWeighted.csv` | bars of Africa, East Asia, Europe… by column 1 | dots, stacked, parallel, heatmap, grid | theirs is our alternative |
+| Adjacency: square matrix | heatmap, network, chord, arc, sankey | `13_AdjacencyUndirecterWeighted.csv` | heatmap of value by Cities, colour Cities | bars, Cities on the axis, grid | same |
+| Adjacency: square matrix (cut by spaces) | heatmap, network, chord, arc, sankey | `13_AdjacencyDirectedWeighted.csv` | heatmap of value by row, colour column | bars, column on the axis, grid | same |
 | Time: one series | line, area, barplot, lollipop, boxplot, violin, ridgeline | `3_TwoNumOrdered_comma.csv` | line of value by date | dots, area | same |
 | Time: several series | line, stackedarea, streamgraph, heatmap, boxplot, violin, ridgeline | `5_OneCatSevNumOrdered.csv` | line of n, prop by year, colour name | dots, area, scatter | same |
 | Map: places | hexbinmap, map | `17_ListGPSCoordinates.csv` | map of homelat, homelon by column 1 | plain, dots, homecontinent on the axis, heatmap, scatter | same |
@@ -343,7 +368,10 @@ leaf that moved is the tips table with subgroups and several values
 each: the tree asks for a boxplot, which is now a chart we have, and it
 is not offered there because the table has two measures and the box per
 group is for one. Fifth run: the same four numbers, and three leaves
-gained an alternative.
+gained an alternative. Sixth run: 18 the same, 3 as our alternative, 2
+that differ, 1 that needs a chart we do not have. The two leaves that
+moved are the square matrices, which are heatmaps now, as the tree
+asks.
 
 ### Where the two agree
 
@@ -409,7 +437,8 @@ bars for a value per country, a map for coordinates.
    for each place (it is an alternative since the fifth run), or for a
    row for each place and year; and outlines below countries and US
    states.
-2. A square matrix, and a date with its hour as one moment.
+2. A date with its hour as one moment as the first choice: it is an
+   alternative since the sixth run. A square matrix is read since then.
 3. The spread, as a box or as points, where a table has more measures
    or more keys than one.
 4. A short run of whole numbers as an order.
