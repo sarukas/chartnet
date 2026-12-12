@@ -680,6 +680,8 @@ REL2.unit("few", merge(r("several"), r("over_colours", -1)))
 REL2.unit("fits_rows", r("over_rows", -1), 1)
 REL2.unit("fits_columns", r("over_columns", -1), 1)
 REL2.unit("size", r("size"))
+# one value of it for each value of the dimension, and one of the dimension for each of its own
+REL2.unit("one_to_one", merge(r("axis_repeats", -1), r("value_repeats", -1), {"is_axis": -5}), 1)
 REL2.freeze()
 REL3 = Layer(REL2.names)
 REL3.unit("colour_crossed", {"crossed": 1, "few": 1}, -1)
@@ -690,6 +692,7 @@ REL3.unit("facet_size", {"crossed": 1, "parent": 1, "fits_rows": 1, "size": 1}, 
 REL3.unit("facet2", {"crossed": 1, "fits_columns": 1}, -1)
 REL3.unit("size", {"size": 1})
 REL3.unit("parent", {"parent": 1})
+REL3.unit("one_to_one", {"one_to_one": 1})
 REL3.freeze()
 
 
@@ -697,13 +700,39 @@ def attend(scores, none):
     return softmax(SHARP * np.append(scores, none))
 
 
-TIE = 1.0          # how sharply the two best candidates of a slot are compared: equal scores are 50%
+TIE = 1.0          # how sharply two candidates of a slot are compared: equal scores are 50%
+EXPLAINS = 1.2     # what a column explains of the measure, in units of the slot score
+FAR = 3.0          # a margin that leaves a runner-up under 5%
+RUNNERS = 3        # the candidates for the axis that are followed up
+AXIS_PLACEMENTS = ["axis", "axis2", "axis3"]
+COLOUR_PLACEMENTS = ["colour", "colour2"]
 
 
-def tie(best, other):
-    """The probability of the runner-up of a slot, from the two scores: a
-    softmax over the pair, read at a low sharpness. It is at most 50%."""
-    return float(1 / (1 + np.exp(TIE * max(best - other, 0.0))))
+def tie(margin):
+    """The probability of a runner-up of a slot, from how far its score
+    lies below the winner's: a softmax over the pair, read at a low
+    sharpness. It is at most 50%."""
+    return float(1 / (1 + np.exp(TIE * max(margin, 0.0))))
+
+
+def explains(fp, values, counted, distinct):
+    """What a column explains of a measure: the share of its variance that
+    lies between the values of the column. Equality attention gives every
+    row the mean of the rows with the same value. The share is adjusted for
+    the number of values, so that a column with a value of its own for
+    every row explains nothing."""
+    fp, v, w = fp[:MAX_ROWS], values[:MAX_ROWS], counted[:MAX_ROWS]
+    total = w.sum()
+    if total < 3:
+        return 0.0
+    same = matches(fp, fp)
+    mean = (same @ (w * v)) / np.maximum(same @ w, 1e-9)
+    centre = w @ v / total
+    spread = w @ (v - centre) ** 2
+    if spread <= 1e-12:
+        return 0.0
+    within = w @ (v - mean) ** 2 / spread
+    return float(max(1 - within * (total - 1) / max(total - distinct, 1.0), 0.0))
 
 
 def slots(roles, relate, identifier, named, placement=None):
@@ -713,26 +742,33 @@ def slots(roles, relate, identifier, named, placement=None):
     relate: a function from the dimension attention to the REL3 activations
     of every column, as a dict of arrays.
 
-    placement: None for the reading the network prefers; "axis" puts the
-    runner-up of the dimension on the axis, "colour" lets the colour and
-    the first facet change places.
+    placement: None for the reading the network prefers; "axis", "axis2"
+    and "axis3" put the first, second or third runner-up of the dimension
+    on the axis; "colour" and "colour2" let the colour change places with
+    the first or the second facet.
 
     Returns the attention of each slot over columns + none, the measure
-    weight of each column, the relation activations, and how close the
-    runner-up of the dimension and of the colour came."""
+    weight of each column, the relation activations, and the candidates:
+    the runners-up of the dimension and of the colour, each with how far
+    its score lies below the winner's."""
     n = len(roles)
     m = MULTI(np.array([sum(c["number"] for c in roles)]))
     multi = m[0] - m[1]
     position = POSITION * np.arange(n) / max(n, 1)
     s = np.array([SLOT1(np.array([c["date"], c["geo"], c["text"], c["number"], c["scale"], c["detail"],
                                   multi, c["date_label"], c["long_date"]])).sum() for c in roles]) - position + NAMES_GAIN * named
-    dim = attend(s, NONE_DIMENSION)
-    # The runner-up: the same attention, pushed off the column that won.
-    runner = attend(s - 5 * dim[:n], NONE_DIMENSION)
-    axis_tie = tie(dim[:n] @ s, runner[:n] @ s) * (1 - dim[n]) * (1 - runner[n])
-    if placement == "axis":
-        dim = runner
+    best = attend(s, NONE_DIMENSION)
+    # The runners-up: the same attention, pushed off the columns that came before.
+    runners, taken = [], best[:n].copy()
+    for _ in range(RUNNERS):
+        runners.append(attend(s - 5 * taken, NONE_DIMENSION))
+        taken = taken + runners[-1][:n]
+    dim = runners[AXIS_PLACEMENTS.index(placement)] if placement in AXIS_PLACEMENTS else best
     rel = relate(dim)
+    # A runner-up that has one value for each value of the dimension, and the
+    # other way round, is the same axis under other labels: no candidate.
+    axis = [dict(column=a, margin=best[:n] @ s - a[:n] @ s,
+                 open=(1 - best[n]) * (1 - a[n]) * (1 - a[:n] @ rel["one_to_one"])) for a in runners]
 
     # Colour: the crossed column with the fewest values, 2 to 10.
     colour1 = attend(3 * rel["colour_crossed"] - 9 * rel["size"] - position, NONE_OTHER)
@@ -746,15 +782,17 @@ def slots(roles, relate, identifier, named, placement=None):
     colour2 = attend(3 * rel["colour_parent"] - 5 * facet1[:n] - 5 * (1 - colour1[n]) - position, NONE_OTHER)
     colour = colour1 + colour2
     colour[n] = colour1[n] + colour2[n] - 1
-    # How good a colour would the first facet be? As good as the column
-    # that has the colour, or as leaving the colour empty, is a tie.
+    # How good a colour would a facet be? As good as the column that has
+    # the colour, or as leaving the colour empty, is a tie.
     as_colour = np.append(3 * np.maximum(rel["colour_crossed"], rel["colour_parent"]) - 9 * rel["size"] - position, NONE_OTHER)
-    colour_tie = tie(colour @ as_colour, facet1[:n] @ as_colour[:n]) * (1 - facet1[n])
+    colours = [dict(column=f, margin=colour @ as_colour - f[:n] @ as_colour[:n], open=1 - f[n]) for f in (facet1, facet2)]
     if placement == "colour":
         colour, facet1 = facet1, colour
+    if placement == "colour2":
+        colour, facet2 = facet2, colour
 
     measures = np.maximum(np.array([c["number"] for c in roles]) - dim[:n] - identifier - rel["aside"], 0)
-    return dict(dim=dim, colour=colour, facet1=facet1, facet2=facet2, axis_tie=axis_tie, colour_tie=colour_tie), measures, rel
+    return dict(dim=dim, colour=colour, facet1=facet1, facet2=facet2, best=best, axis=axis, colours=colours), measures, rel
 
 
 # Measures that can share an axis. The first measure sets an axis. Another
@@ -886,6 +924,11 @@ KEY.unit("all", {"dimension": 1, "colour": 1, "facet1": 1, "facet2": 1}, -3)   #
 KEY.freeze()
 
 
+def pointed(attention, n):
+    """The column an attention points at, or None if it points at "none"."""
+    return int(attention.argmax()) if attention.argmax() < n else None
+
+
 def read(grid, cells, fp, placement=None):
     """Reads the table as it lies: header, roles, relations, slots, and the
     inputs of the chart network. Nothing is cut: the header is a soft mask
@@ -950,6 +993,7 @@ def read(grid, cells, fp, placement=None):
         for b in range(c):
             match = np.maximum(1 - ((fp[:, c] - fp[:, b]) ** 2).sum(axis=1), 0)
             same[c] = max(same[c], (here[:, c] * match).sum() / max(here[:, c].sum(), 1.0))
+    on_show = np.minimum(measure_w + same, 1)     # a measure, or a column that repeats one: on show already
     measure_w = OWN(COPY(np.stack([same, measure_w], axis=1)))[:, 0]
     dim, colour, facet1, facet2 = att["dim"], att["colour"], att["facet1"], att["facet2"]
 
@@ -961,6 +1005,23 @@ def read(grid, cells, fp, placement=None):
 
     # Smoothness of the first measure along the dimension.
     first = attend(measure_w - POSITION * np.arange(n) / max(n, 1), 0.5)
+
+    # The ties: how likely each runner-up is, against the column that won.
+    # A candidate for the axis gains by what it explains of the first
+    # measure, and loses by what the winner explains: the column that the
+    # numbers differ along most is the one a reader wants to compare.
+    # A column that is a measure of the chart is no candidate: set against
+    # another measure it is a scatter, which is an alternative of its own.
+    # One that lies too far back to reach 5%, whatever it explains, is not followed up.
+    for c in att["axis"]:
+        c["open"] *= (1 - c["column"][:n] @ on_show) * (c["margin"] - EXPLAINS <= FAR)
+    told = lambda a: explains(gather(a), values @ first[:n], weights * (is_number @ first[:n]) * (here @ a[:n]), a[:n] @ distinct)
+    told_best = told(att["best"]) if any(c["open"] > 0.5 for c in att["axis"]) else 0.0
+    axis_ties = [c["open"] * tie(c["margin"] - EXPLAINS * (told(c["column"]) - told_best)) if c["open"] > 0.5 else 0.0
+                 for c in att["axis"]]
+    colour_ties = [c["open"] * tie(c["margin"]) for c in att["colours"]]
+    candidates = {name: (pointed(c["column"], n) if t >= 0.01 else None)
+                  for name, c, t in zip(AXIS_PLACEMENTS + COLOUR_PLACEMENTS, att["axis"] + att["colours"], axis_ties + colour_ties)}
     both = weights * (is_number @ dim[:n]) * (is_number @ first[:n])
     rough = roughness(values @ dim[:n], values @ first[:n], both)
     cloud = jumps(rough)
@@ -1023,8 +1084,8 @@ def read(grid, cells, fp, placement=None):
         total.max(initial=0.0),                            # a measure is the sum of others
         shares,                                            # the values add up to the same total everywhere
         reciprocal,                                        # a cross table of ratios: there times back is 1
-        att["axis_tie"],                                   # how close another column came to being the dimension
-        att["colour_tie"],                                 # how close the first facet came to being the colour
+        *axis_ties,                                        # how likely each runner-up for the dimension is
+        *colour_ties,                                      # how likely the first and the second facet are as the colour
     ])
     # The measures for the axes and the size of a scatter: each attention is
     # pushed off the columns the ones before it took, and leans away from
@@ -1033,7 +1094,7 @@ def read(grid, cells, fp, placement=None):
     second = attend(measure_w - 5 * first[:n] - BESIDE * beside(first) - POSITION * np.arange(n) / max(n, 1), 0.5)
     third = attend(measure_w - 5 * first[:n] - 5 * second[:n] - BESIDE * (beside(first) + beside(second))
                    - POSITION * np.arange(n) / max(n, 1), 0.5)
-    return dict(aside=rel["aside"], p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, total=total, inputs=x, rows=rows_total, rough=rough,
+    return dict(candidates=candidates, aside=rel["aside"], p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, total=total, inputs=x, rows=rows_total, rough=rough,
                 date_order=date_order, measure_slots=[first, second, third],
                 acts=acts, **att)
 
@@ -1294,8 +1355,8 @@ def main():
         x = rd["inputs"]
         got = dict(groups=[[c for c in range(len(head)) if g[c] > 0.5] for g in rd["groups"]],
                    total=[c for c in range(len(head)) if rd["total"][c] > 0.5],
-                   ordered=x[14] > 0.5, square=x[-8] > 0.5, wide=x[-7] >= 2, whole=x[-6] > 0.95, parts=x[-5] > 0.5,
-                   shares=x[-4] > 0.5, reciprocal=x[-3] > 0.8)
+                   ordered=x[14] > 0.5, square=x[-11] > 0.5, wide=x[-10] >= 2, whole=x[-9] > 0.95, parts=x[-8] > 0.5,
+                   shares=x[-7] > 0.5, reciprocal=x[-6] > 0.8)
         bad = {k: got[k] for k in want if got[k] != want[k]}
         wrong += bool(bad)
         print(f"{desc:36s} " + ", ".join(f"{k} = {got[k]}" for k in want) + (f"  <-- MISMATCH, judged {want}" if bad else ""))
@@ -1317,6 +1378,16 @@ def main():
          dict(axis=False, colour=False)),
         ("8 areas within 3 countries: the country could be the colour", ["country", "area", "staff"],
          [[["Aland", "Borland", "Corland"][i % 3], n, val(i)] for i, n in enumerate(names)], dict(colour=True)),
+        ("4 regions x 5 products, revenue set by the product", ["region", "product", "revenue"],
+         [[a, b, 100 * (prods.index(b) + 1) + jig[i % 9]] for i, (a, b) in enumerate(cross(names[:4], prods))],
+         dict(axis=True, strong=True)),
+        ("5 products x 4 regions, revenue set by the product", ["product", "region", "revenue"],
+         [[a, b, 100 * (prods.index(a) + 1) + jig[i % 9]] for i, (a, b) in enumerate(cross(prods, names[:4]))],
+         dict(axis=True, strong=False)),
+        ("8 months, each with the day its period closed", ["month", "closed", "revenue"],
+         [[m, f"{m}-28", val(i)] for i, m in enumerate(months)], dict(axis=False)),
+        ("4 regions x 5 products x 4 channels: three candidates", ["region", "product", "channel", "revenue"],
+         [[a, b, c, val(i)] for i, (a, b, c) in enumerate(cross(names[:4], prods, chans))], dict(axis=True, third=True)),
         ("months and nothing else", ["month", "revenue"], [[m, val(i)] for i, m in enumerate(months)],
          dict(axis=False, colour=False)),
     ]
@@ -1325,10 +1396,10 @@ def main():
         grid = [head] + [[str(v) for v in row] for row in rows]
         p_orientation, readings = forward(grid)
         x = readings[int(p_orientation.argmax())]["inputs"]
-        got = dict(axis=x[-2] >= 0.2, colour=x[-1] >= 0.2)
+        got = dict(axis=x[-5] >= 0.2, colour=x[-2] >= 0.2, strong=x[-5] >= 0.4, third=x[-4] >= 0.2)
         bad = {k: got[k] for k in want if got[k] != want[k]}
         wrong += bool(bad)
-        print(f"{desc:60s} axis {x[-2]:.2f}, colour {x[-1]:.2f}" + (f"  <-- MISMATCH, judged {want}" if bad else ""))
+        print(f"{desc:60s} axis {x[-5]:.2f} {x[-4]:.2f} {x[-3]:.2f}, colour {x[-2]:.2f} {x[-1]:.2f}" + (f"  <-- MISMATCH, judged {want}" if bad else ""))
     print(f"ties: {len(ties) - wrong}/{len(ties)} agree")
 
 

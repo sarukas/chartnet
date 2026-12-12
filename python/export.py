@@ -75,7 +75,7 @@ def weights():
                       "NONE_OTHER": t.NONE_OTHER, "NEXT_SHARP": t.NEXT_SHARP, "EVEN_K": t.EVEN_K,
                       "MAX_ROWS": t.MAX_ROWS, "G": t.G, "W_BODY": t.W_BODY, "W_WHOLE": t.W_WHOLE,
                       "W_DATES": t.W_DATES, "B_TALL": t.B_TALL, "FP_DIM": t.FP_DIM,
-                      "FP_POSITIONS": t.FP_POSITIONS, "TAPS": t.TAPS, "MAX_SUMS": t.MAX_SUMS, "NAMES_GAIN": t.NAMES_GAIN, "BESIDE": t.BESIDE, "TIE": t.TIE},
+                      "FP_POSITIONS": t.FP_POSITIONS, "TAPS": t.TAPS, "MAX_SUMS": t.MAX_SUMS, "NAMES_GAIN": t.NAMES_GAIN, "BESIDE": t.BESIDE, "TIE": t.TIE, "EXPLAINS": t.EXPLAINS, "FAR": t.FAR, "RUNNERS": t.RUNNERS},
         },
         "chart": {
             "layers": {name: layer(getattr(c, name)) for name in ["L1", "L2", "L3"]},

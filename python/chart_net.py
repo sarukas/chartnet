@@ -74,8 +74,12 @@ INPUTS = [
     "shares",           # the values add up to the same total for every dimension value, or in every row
     "reciprocal",       # a cross table of ratios: the value from A to B times the value from B to A is 1
     "axis_tie",         # the probability of the runner-up for the dimension: 0.5 if two columns are as good
-    "colour_tie",       # the same for the first facet as the colour
+    "axis2_tie",        # the same for the second runner-up
+    "axis3_tie",        # and for the third
+    "colour_tie",       # the probability of the first facet as the colour
+    "colour2_tie",      # and of the second facet
 ]
+PLACEMENTS = ["axis", "axis2", "axis3", "colour", "colour2"]
 CLOSE = 0.2         # a runner-up with 1 chance in 5 is worth showing
 TOLERANCE = 0.005   # 1 repeat per 200 rows is not yet "values repeat"
 
@@ -133,10 +137,9 @@ L1.ramp("enough_points", {"distinct": 1}, 4.5, 0.5)         # a cloud: weak at 5
 # Another placement of the columns is offered where the runner-up of a slot
 # has a probability of 20% or more. The probability itself is carried
 # forward: it ranks the placement among the alternatives.
-L1.ramp("axis_close", {"axis_tie": 1}, CLOSE, 20.0)
-L1.ramp("colour_close", {"colour_tie": 1}, CLOSE, 20.0)
-L1.unit("axis_tie", {"axis_tie": 1})
-L1.unit("colour_tie", {"colour_tie": 1})
+for place in PLACEMENTS:
+    L1.ramp(f"{place}_close", {f"{place}_tie": 1}, CLOSE, 20.0)
+    L1.unit(f"{place}_tie", {f"{place}_tie": 1})
 L1.freeze()
 
 # Layer 2 (ReLU): the decisions. Soft AND gates, relu(sum of n terms - (n-1)).
@@ -205,6 +208,7 @@ L3.unit("bubble", merge(r("over2_measures"), r("over3_measures", -1), r("enough_
 L3.unit("panels", merge({"apart_axes": 1, "apart_series": 1}, r("several"), {"scatter_n": -1, "scatter_c": -1}), -1)
 # colour and panels change places; points over names show a parent as colour already
 L3.unit("recolour", merge(r("colour_close"), r("several"), {"scatter_c": -1}), -1)
+L3.unit("recolour2", merge(r("colour2_close"), r("several"), {"scatter_c": -1}), -1)
 L3.unit("rows_taken", {"facet1": 1, "facet1_column": -1})          # the first facet runs down the page
 L3.unit("ordered_series", merge({"has_series": 1}, r("series_ordered")), -1)
 L3.unit("ordered_measures", merge({"wide": 1, "has_series": -1}, r("measures_ordered")), -1)
@@ -243,12 +247,10 @@ HEADS = [
     ("alt.stacked", ["no", "yes"]),
     # Other placements of the columns: the same table read with another
     # column on the axis, or with the colour and the panels changed over.
-    ("alt.axis", ["no", "yes"]),
-    ("alt.colour", ["no", "yes"]),
+    *[(f"alt.{place}", ["no", "yes"]) for place in PLACEMENTS],
 ]
 ALTERNATIVES = ["table", "columns", "dots", "pie", "area", "heatmap", "scatter", "bubble", "grid", "bars", "stacked",
-                "axis", "colour"]
-PLACEMENTS = ["axis", "colour"]
+                *PLACEMENTS]
 # Among alternatives that work equally well, the one that changes least
 # comes first. A bias per head keeps that order in the scores. It is small
 # against a gate (12), and larger than the noise a soft header leaves in a count.
@@ -343,8 +345,14 @@ ROWS_OUT = [
     # every other alternative, one of 20% near the end.
     ({}, 0),                                            # alt.axis = no
     (merge(r("axis_close", 2 * G), {"axis_tie": RANK}), -G),
+    ({}, 0),                                            # alt.axis2 = no
+    (merge(r("axis2_close", 2 * G), {"axis2_tie": RANK}), -G),
+    ({}, 0),                                            # alt.axis3 = no
+    (merge(r("axis3_close", 2 * G), {"axis3_tie": RANK}), -G),
     ({}, 0),                                            # alt.colour = no
     ({"recolour": 2 * G, "colour_tie": RANK}, -G),
+    ({}, 0),                                            # alt.colour2 = no
+    ({"recolour2": 2 * G, "colour2_tie": RANK}, -G),
 ]
 W_OUT = read_out(join(L1, L2, L3), [w for w, _ in ROWS_OUT])
 B_OUT = np.array([b for _, b in ROWS_OUT])
@@ -377,7 +385,7 @@ def decode(p):
 def features(kind, distinct, rows, series=0, keys=None, measures=1,
              facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
              series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False,
-             axis_tie=0.0, colour_tie=0.0):
+             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0):
     """Inputs for a table described by counts, for the judging harness.
     series, facet1, facet2: distinct values of that column, 0 if there is none.
     keys: distinct (dimension, colour, facets) keys; the dimension's own if not given.
@@ -391,14 +399,14 @@ def features(kind, distinct, rows, series=0, keys=None, measures=1,
         distinct, rows - distinct, rows,
         series > 0, series, rows - keys, measures,
         facet1 > 0, facet1, nested, facet2 > 0, ordered, negative, series_ordered, measures_ordered, cloud,
-        together, groups, square, orders, whole, parts, shares, reciprocal, axis_tie, colour_tie,
+        together, groups, square, orders, whole, parts, shares, reciprocal, axis_tie, axis2_tie, axis3_tie, colour_tie, colour2_tie,
     ], dtype=float)
 
 
 def reference(kind, distinct, rows, series=0, keys=None, measures=1,
               facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
               series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False,
-             axis_tie=0.0, colour_tie=0.0):
+             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0):
     """The crisp rule the network was compiled from."""
     keys = distinct if keys is None else keys
     together = measures if together is None else together
@@ -466,8 +474,9 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 color != "none" and not scatter and not (facet1 and nested) and not panels and not negative,   # grid
                 matrix and not lone,                                               # bars
                 mark == "bar" and color != "none" and not adds_up and one_per_mark and not negative,   # stacked
-                axis_tie >= CLOSE,                                                 # another column on the axis
-                colour_tie >= CLOSE and not lone and not scatter_c)))              # colour and panels changed over
+                axis_tie >= CLOSE, axis2_tie >= CLOSE, axis3_tie >= CLOSE,         # another column on the axis
+                colour_tie >= CLOSE and not lone and not scatter_c,                # colour and panels changed over
+                colour2_tie >= CLOSE and not lone and not scatter_c)))
 
 
 # Cases labelled by judgement, not by the rule:
@@ -690,6 +699,11 @@ JUDGED = [
      dict(facet1=3, nested=True, colour_tie=0.5), {"facet1": "nested row", "alt.colour": "yes"}),
     ("190 countries as points, grouped by region: the colour already", "categorical", 190, 190, P, "nominal", "none", "none",
      dict(measures=3, together=1, facet1=6, nested=True, colour_tie=0.5), {"alt.colour": "no"}),
+    ("4 regions x 5 products x 4 channels: three columns of names", "categorical", 4, 80, B, "nominal", "none", "series",
+     dict(series=4, facet1=5, keys=80, axis_tie=0.48, axis2_tie=0.46, colour_tie=0.45),
+     {"alt.axis": "yes", "alt.axis2": "yes", "alt.axis3": "no", "alt.colour": "yes", "alt.colour2": "no"}),
+    ("2 years x 3 regions x 3 products x 2 channels: either facet could be the colour", "temporal", 2, 36, B, "ordinal", "none", "series",
+     dict(series=2, facet1=3, facet2=3, keys=36, colour_tie=0.47, colour2_tie=0.47), {"alt.colour": "yes", "alt.colour2": "yes"}),
     ("one number",                        "categorical", 1,   1, T, "nominal", "none", "none", dict(),
      {"alt.table": "no", "alt.dots": "no", "alt.pie": "no", "alt.columns": "no"}),
 ]
@@ -749,7 +763,10 @@ def main():
                dict(axis_tie=0.5), dict(axis_tie=0.3, series=3), dict(axis_tie=0.1, series=3), dict(axis_tie=0.45, measures=3),
                dict(colour_tie=0.5, facet1=3, nested=True), dict(colour_tie=0.4, facet1=4, series=3),
                dict(colour_tie=0.05, facet1=40, series=3), dict(colour_tie=0.5, facet1=6, nested=True, measures=3, together=1),
-               dict(axis_tie=0.5, colour_tie=0.5, facet1=4, series=3), dict(axis_tie=0.26, cloud=True, measures=2)]
+               dict(axis_tie=0.5, colour_tie=0.5, facet1=4, series=3), dict(axis_tie=0.26, cloud=True, measures=2),
+               dict(axis_tie=0.5, axis2_tie=0.4, axis3_tie=0.3, series=3), dict(axis_tie=0.5, axis2_tie=0.1),
+               dict(colour_tie=0.4, colour2_tie=0.45, facet1=3, facet2=3, series=3),
+               dict(colour2_tie=0.45, facet1=40, facet2=3, series=3, colour_tie=0.02)]
     for f1, nested, f2, ordered in itertools.product((0, 3, 4, 5, 40), (False, True), (0, 3), (False, True)):
         splits.append(dict(facet1=f1, nested=nested and f1 > 0, facet2=f2 if f1 else 0, ordered=ordered,
                            series=3 if f2 else 0))

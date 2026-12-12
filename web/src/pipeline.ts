@@ -112,6 +112,7 @@ export interface Recommendation {
   stack: string;
   altScores: Record<string, number>;
   source: Grid; // the table as it came, for another placement of its columns
+  candidates: Record<string, number | null>; // the column each other placement would move
   rough: number;
   input: InputInfo | null;
 }
@@ -220,6 +221,7 @@ export function recommend(input: Grid, info: InputInfo | null = null, placement:
     bin: tokens["bin"],
     altScores,
     source: input,
+    candidates: rd.candidates,
     rough: rd.rough,
     input: info,
   };
@@ -572,11 +574,11 @@ export function placed(r: Recommendation, name: string): Recommendation {
   return recommend(r.source, r.input, name as typeNet.Placement);
 }
 
-/** What a placement changes, in words: "product on the axis". */
+/** What a placement changes, in words: "product on the axis". The column
+ *  is the candidate that the type network named for it. */
 export function placementLabel(r: Recommendation, name: string): string {
-  const other = placed(r, name);
-  if (name === "axis") return other.di !== null ? `${other.titles[other.di]} on the axis` : "no axis";
-  return other.si !== null ? `${other.titles[other.si]} as the colour` : "no colour";
+  const title = r.titles[r.candidates[name]!];
+  return name.startsWith("axis") ? `${title} on the axis` : `${title} as the colour`;
 }
 
 /** The spec of one alternative. Each is the recommended spec with one thing
@@ -682,5 +684,16 @@ export function alternatives(r: Recommendation, threshold = 0.5): Alternative[] 
   return Object.entries(r.altScores)
     .sort((a, b) => b[1] - a[1])
     .filter(([, p]) => p > threshold)
-    .map(([name, score]) => ({ name, score, spec: alternativeSpec(r, name) }));
+    .map(([name, score]) => {
+      // The spec is written when it is first read: another placement runs
+      // the networks again, and only for a chart that is looked at.
+      let spec: Spec | undefined;
+      return {
+        name,
+        score,
+        get spec() {
+          return (spec ??= alternativeSpec(r, name));
+        },
+      };
+    });
 }

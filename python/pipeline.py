@@ -156,6 +156,7 @@ def recommend(grid, info=None, placement=None):
                 roles=[role_of(rd, c) for c in range(n)], p_roles=rd["p_roles"],
                 orientation=type_net.ORIENTATION[k], p_orientation=p_orientation,
                 header="header" if has_header else "no header", p_header=rd["p_header"],
+                candidates=rd["candidates"],                 # the columns that other placements would move
                 di=pointed(rd["dim"]), si=pointed(rd["colour"]),
                 f1=pointed(rd["facet1"]), f2=pointed(rd["facet2"]),
                 measures=measures,
@@ -489,11 +490,10 @@ def placed(r, name):
 
 
 def placement_label(r, name):
-    """What a placement changes, in words: "product on the axis"."""
-    other = placed(r, name)
-    if name == "axis":
-        return f"{other['titles'][other['di']]} on the axis" if other["di"] is not None else "no axis"
-    return f"{other['titles'][other['si']]} as the colour" if other["si"] is not None else "no colour"
+    """What a placement changes, in words: "product on the axis". The
+    column is the candidate that the type network named for it."""
+    title = r["titles"][r["candidates"][name]]
+    return f"{title} on the axis" if name.startswith("axis") else f"{title} as the colour"
 
 
 def alternative_spec(r, name):

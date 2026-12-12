@@ -25,13 +25,13 @@ export function recommendCharts(table: Table | null): Result {
     const r = recommend(table.grid, table.info);
     const charts: ChartOption[] = [
       { name: "recommended", label: MARK_NAMES[r.mark] ?? r.mark, score: null, spec: fullSpec(r) },
-      ...alternatives(r).map((a) => ({
+      ...alternatives(r).map((a) => lazy({
         name: a.name,
         // another placement of the columns says what it moves: "product on the axis"
         label: PLACEMENTS.includes(a.name) ? placementLabel(r, a.name) : a.name === "grid" ? "bubble grid" : a.name === "stacked" ? "stacked bars" : a.name,
         // a placement is ranked by its head, and shown with the probability the type network gave it
         score: PLACEMENTS.includes(a.name) ? r.inputs[INPUTS.indexOf(`${a.name}_tie`)] : a.score,
-        spec: { ...SCHEMA, ...a.spec },
+        make: () => ({ ...SCHEMA, ...a.spec }),
       })),
     ];
     return { status: "ok", recommendation: r, charts, ms: performance.now() - start };
@@ -39,6 +39,18 @@ export function recommendCharts(table: Table | null): Result {
     if (e instanceof NoChart) return { status: "none", message: e.message };
     throw e;
   }
+}
+
+/** A chart whose spec is written when it is first shown, and then kept. */
+function lazy(option: Omit<ChartOption, "spec"> & { make: () => Spec }): ChartOption {
+  const { make, ...rest } = option;
+  let spec: Spec | undefined;
+  return {
+    ...rest,
+    get spec() {
+      return (spec ??= make());
+    },
+  };
 }
 
 const SCHEMA = { $schema: "https://vega.github.io/schema/vega-lite/v5.json" };

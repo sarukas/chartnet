@@ -334,6 +334,7 @@ export interface Reading {
   groups: number[][]; // the measures in groups that share an axis each
   total: number[]; // 1 for a measure that is the sum of others
   aside: number[]; // 1 for a code: a number that is a key or an attribute, not a measure
+  candidates: Record<string, number | null>; // the column each other placement would move
   inputs: number[];
   rough: number;
   dateOrder: number[][];
@@ -349,9 +350,45 @@ export interface Reading {
  *  on row 0. */
 /** The probability of the runner-up of a slot, from the two scores: a
  *  softmax over the pair at a low sharpness. It is at most 50%. */
-const tie = (best: number, other: number): number => 1 / (1 + Math.exp(K.TIE * Math.max(best - other, 0)));
+const tie = (margin: number): number => 1 / (1 + Math.exp(K.TIE * Math.max(margin, 0)));
 
-export type Placement = "axis" | "colour" | null;
+export const AXIS_PLACEMENTS = ["axis", "axis2", "axis3"];
+export const COLOUR_PLACEMENTS = ["colour", "colour2"];
+export type Placement = string | null;
+
+/** What a column explains of a measure: the share of its variance that
+ *  lies between the values of the column. Equality attention gives every
+ *  row the mean of the rows with the same value; the share is adjusted for
+ *  the number of values. */
+function explains(fpAll: Vec[], vAll: Vec, wAll: Vec, distinct: number): number {
+  const m = Math.min(fpAll.length, K.MAX_ROWS);
+  const rows: number[] = [];
+  for (let i = 0; i < m; i++) if (wAll[i] !== 0) rows.push(i);
+  const total = rows.reduce((a, i) => a + wAll[i], 0);
+  if (total < 3) return 0;
+  const centre = rows.reduce((a, i) => a + wAll[i] * vAll[i], 0) / total;
+  const spread = rows.reduce((a, i) => a + wAll[i] * (vAll[i] - centre) ** 2, 0);
+  if (spread <= 1e-12) return 0;
+  const sq = rows.map((i) => fpAll[i].reduce((a, x) => a + x * x, 0));
+  let within = 0;
+  rows.forEach((i, a) => {
+    let sum = 0;
+    let weight = 0;
+    const fi = fpAll[i];
+    rows.forEach((j, b) => {
+      const fj = fpAll[j];
+      let dot = 0;
+      for (let d = 0; d < FP_DIM; d++) dot += fi[d] * fj[d];
+      const same = 1 - (sq[a] + sq[b] - 2 * dot);
+      if (same > 0) {
+        sum += same * wAll[j] * vAll[j];
+        weight += same * wAll[j];
+      }
+    });
+    within += wAll[i] * (vAll[i] - sum / Math.max(weight, 1e-9)) ** 2;
+  });
+  return Math.max(1 - ((within / spread) * (total - 1)) / Math.max(total - distinct, 1), 0);
+}
 
 function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null): Reading {
   const nRows = cells.length;
@@ -438,13 +475,18 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
       position[c] +
       K.NAMES_GAIN * names[c],
   );
-  let dim = attend(dimScore, K.NONE_DIMENSION);
-  const runner = attend(
-    dimScore.map((v, c) => v - 5 * dim[c]),
-    K.NONE_DIMENSION,
-  );
-  const axisTie = tie(over(dim, dimScore), over(runner, dimScore)) * (1 - dim[n]) * (1 - runner[n]);
-  if (placement === "axis") dim = runner;
+  const best = attend(dimScore, K.NONE_DIMENSION);
+  const runners: number[][] = [];
+  const taken = best.slice(0, n);
+  for (let k = 0; k < K.RUNNERS; k++) {
+    const runner = attend(
+      dimScore.map((v, c) => v - 5 * taken[c]),
+      K.NONE_DIMENSION,
+    );
+    runners.push(runner);
+    cols.forEach((c) => (taken[c] += runner[c]));
+  }
+  const dim = placement !== null && AXIS_PLACEMENTS.includes(placement) ? runners[AXIS_PLACEMENTS.indexOf(placement)] : best;
 
   // How every column lies to the dimension: distinct pairs by equality
   // attention on the joined fingerprints, then the relation layers.
@@ -486,7 +528,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     K.NONE_OTHER,
   );
   // Second facet: another crossed column, of at most 4 values, for the columns.
-  const facet2 = attend(
+  let facet2 = attend(
     cols.map((c) => 3 * relations[c].facet2 - 5 * colour1[c] - 5 * facet1[c] - position[c]),
     K.NONE_OTHER,
   );
@@ -497,19 +539,23 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
   );
   let colour = colour1.map((v, i) => v + colour2[i]);
   colour[n] = colour1[n] + colour2[n] - 1;
-  // How good a colour would the first facet be? As good as the column that
-  // has the colour, or as leaving the colour empty, is a tie.
+  // A runner-up that has one value for each value of the dimension, and
+  // the other way round, is the same axis under other labels: no candidate.
+  const axisCandidates = runners.map((a) => ({
+    column: a,
+    margin: over(best, dimScore) - over(a, dimScore),
+    open: (1 - best[n]) * (1 - a[n]) * (1 - over(a, rel("one_to_one"))),
+  }));
+  // How good a colour would a facet be? As good as the column that has the
+  // colour, or as leaving the colour empty, is a tie.
   const asColour = [
     ...cols.map((c) => 3 * Math.max(relations[c].colour_crossed, relations[c].colour_parent) - 9 * relations[c].size - position[c]),
     K.NONE_OTHER,
   ];
-  const colourTie =
-    tie(
-      colour.reduce((s, v, i) => s + v * asColour[i], 0),
-      over(facet1, asColour),
-    ) *
-    (1 - facet1[n]);
+  const colourScore = colour.reduce((t, v, i) => t + v * asColour[i], 0);
+  const colourCandidates = [facet1, facet2].map((f) => ({ column: f, margin: colourScore - over(f, asColour), open: 1 - f[n] }));
   if (placement === "colour") [colour, facet1] = [facet1, colour];
+  if (placement === "colour2") [colour, facet2] = [facet2, colour];
 
   // A measure that repeats an earlier column cell for cell is not a second
   // measure: equality attention compares the two cells of every row.
@@ -527,7 +573,9 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     }
     return best;
   });
-  const measureW = cols.map((c) => relu(L.OWN, relu(L.COPY, [same[c], Math.max(acts[c].number - dim[c] - identifier[c] - aside[c], 0)]))[0]);
+  const measureRaw = cols.map((c) => Math.max(acts[c].number - dim[c] - identifier[c] - aside[c], 0));
+  const onShow = cols.map((c) => Math.min(measureRaw[c] + same[c], 1)); // a measure, or a column that repeats one
+  const measureW = cols.map((c) => relu(L.OWN, relu(L.COPY, [same[c], measureRaw[c]]))[0]);
   const measureTotal = measureW.reduce((a, b) => a + b, 0);
 
   // Rows per mark: the slots gather the fingerprints of their columns for
@@ -544,6 +592,28 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     cols.map((c) => measureW[c] - position[c]),
     0.5,
   );
+  // The ties: how likely each runner-up is, against the column that won. A
+  // candidate for the axis gains by what it explains of the first measure,
+  // and loses by what the winner explains. A measure of the chart is no
+  // candidate, and neither is one too far back to reach 5%.
+  for (const c of axisCandidates) c.open *= (1 - over(c.column, onShow)) * (c.margin - K.EXPLAINS <= K.FAR ? 1 : 0);
+  const firstValues = values.map((row) => over(first, row));
+  const told = (a: Vec): number =>
+    explains(
+      gather(a),
+      firstValues,
+      rowsI.map((i) => weights[i] * over(first, isNumber[i]) * over(a, here[i])),
+      over(a, distinct),
+    );
+  const toldBest = axisCandidates.some((c) => c.open > 0.5) ? told(best) : 0;
+  const axisTies = axisCandidates.map((c) => (c.open > 0.5 ? c.open * tie(c.margin - K.EXPLAINS * (told(c.column) - toldBest)) : 0));
+  const colourTies = colourCandidates.map((c) => c.open * tie(c.margin));
+  const candidates: Record<string, number | null> = {};
+  [...AXIS_PLACEMENTS, ...COLOUR_PLACEMENTS].forEach((name, k) => {
+    const c = [...axisCandidates, ...colourCandidates][k];
+    const t = [...axisTies, ...colourTies][k];
+    candidates[name] = t >= 0.01 && argmax(c.column) < n ? argmax(c.column) : null;
+  });
   const both = rowsI.map((i) => weights[i] * over(dim, isNumber[i]) * over(first, isNumber[i]));
   const rough = roughness(
     values.map((row) => over(dim, row)),
@@ -738,8 +808,8 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     Math.max(0, ...total), // a measure is the sum of others
     shares, // the values add up to the same total everywhere
     reciprocal, // a cross table of ratios: there times back is 1
-    axisTie, // how close another column came to being the dimension
-    colourTie, // how close the first facet came to being the colour
+    ...axisTies, // how likely each runner-up for the dimension is
+    ...colourTies, // how likely the first and the second facet are as the colour
   ];
 
   // The measures for the axes and the size of a scatter: each attention is
@@ -760,6 +830,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     pHeader,
     pRoles: col.map((x) => x.p),
     measureW,
+    candidates,
     groups,
     total,
     aside,
