@@ -87,7 +87,9 @@ typed a second time, and a test holds the two to the same answers.
 3. **Judge.** Each network file runs its network against cases labelled by
    judgement, not by the rule, and prints every disagreement.
    `tests/visual/run.py` renders real CSV files, so the charts themselves
-   can be looked at.
+   can be looked at. Cases written here show what was thought of;
+   `tests/external/` runs the networks on files that other people chose
+   and drew, to find what was not.
 4. **Tweak the weights by hand** and repeat from 3.
 5. **Export, do not port, the weights.** The TypeScript version reads the
    layers that Python built from a file, and a parity test compares the
@@ -1020,6 +1022,7 @@ pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
 cd web && npm test                 # TypeScript against Python, on every visual case
+python3 tests/external/compare.py usage.json ours.json   # against the charts of outside galleries, see below
 ```
 
 The visual suite has 76 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
@@ -1164,6 +1167,52 @@ alone and then drawn over measures that hold zeros; a measure whose
 values lie between 1 and 2 was left without an axis, and the chart could
 not be written; and a table without a measure stopped the whole run.
 
+### Against charts that other people drew
+
+The Vega-Lite targets are still files picked here, with an answer judged
+here. [`tests/external/`](tests/external/README.md) goes one step
+further out: every data file of the Python, R and D3 Graph Galleries and
+of From Data to Viz, all by Yan Holtz, is run through the networks as
+they stand, and the chart is set beside what those sites draw from the
+same file. Nothing is judged in advance, the files are not kept here, and
+no weight was changed for this test.
+
+| | Files |
+| --- | --- |
+| Run, none failed | 124 |
+| Drawn by a gallery page | 84 |
+| Our recommendation is a kind of chart drawn there | 23 |
+| Their kind is one of our alternatives | 8 |
+| We could draw their kind and do not offer it | 16 |
+| Their charts need a mark we do not have (map, treemap, violin, sankey) | 32 |
+| The reader left the file as one column | 5 |
+
+So where a comparison is possible, on 47 files, the first choice matches
+on 23 and the first choice or an alternative on 31. A gallery page
+teaches one kind of chart and picks a file for it, so this measures
+overlap, not correctness; of the 16 that differ, 7 are faults of ours on
+a second look, 6 are another fair reading and 3 are the same chart under
+another name or a matter of taste.
+
+From Data to Viz is a decision tree, and the comparison with it is of
+the decisions themselves. Its questions have counterparts here, read
+from the numbers and not asked of the reader: "is it ordered" is the
+date or scale role with smoothness, "one value per group or several" is
+the rows per mark, "subgroups or nested" is the relation head. On 24
+leaves with an example file the answer is the same on 11 and theirs is
+our alternative on 3. The two part in four places: the tree shows the
+spread of several values per group (boxplot, violin, histogram) where
+the networks draw a mean; it switches to a density when points are many;
+it compares the variables of a wide numeric table where the networks
+compare the rows; and it names a set of charts without a first choice
+and without saying which column goes where, which is what the slots and
+the placements decide here.
+
+The faults this turned up, none repaired yet, are listed under the
+limits: files cut by spaces, the mean where a spread is meant, small
+whole numbers taken for codes, a square matrix, and a date with its hour
+in a second column.
+
 ## The TypeScript version
 
 `web/` holds the networks a second time, for the browser:
@@ -1213,6 +1262,10 @@ Input:
   single `12 kg` under a name stays text.
 - **Multipliers are not units.** `12k` becomes 12 with the unit `k`.
 - **Apostrophes as thousands** (`1'204`) are not read.
+- **A space is no delimiter.** A file cut by spaces, as R writes them,
+  stays one column, and so does a file whose header is one cell shorter
+  than its rows because the first column holds row names without a
+  title. Seven of the 124 gallery files are lost this way.
 - **A line break inside a quoted cell** is counted as two lines by the
   format head, and JSON keys that look like whole numbers come out in
   numeric order in the browser.
@@ -1238,6 +1291,16 @@ Type detection:
   is taken for a column of years.
 - **An evenly spaced measure of 5 or more values looks like a scale.** It
   only matters when the table has no date, place or text column.
+
+- **Small whole numbers that repeat can pass for codes.** Among five
+  columns of titles won per tennis player, two are read as dimensions,
+  and a value from 6 to 99 in each cell of a 10 by 10 crossing is counted
+  instead of drawn.
+- **A date and an hour in two columns are not one moment.** The hour
+  becomes a dimension, and hourly readings come out as 24 panels.
+- **A square matrix is not seen.** Column titles that repeat the row
+  names are measures like any other: distances between 28 cities are
+  bars of 28 measures.
 
 - **Equal means equal text.** `1` and `1.0` are two distinct values, and
   so are `North` and `north`.
@@ -1302,6 +1365,19 @@ Charts:
   measure is then not aggregated.
 - Where rows share a mark, the aggregate is the mean; whether a sum is
   meant cannot be seen from the shape.
+- The spread within a group is never drawn. A thousand values for each of
+  two groups become two bars of means; only a lone column of numbers gets
+  a histogram. From Data to Viz answers this shape with a boxplot, a
+  violin or a histogram per group, and that is the better answer.
+- Many points are drawn as points. There is no reading of overplotting
+  and no density.
+- A row per named thing with many numbers is not always points. Countries
+  with 8 measures and car models with 11 come out as bars of the first
+  measures per name.
+- A single series over time offers dots as the other choice, not an area.
+- There is no mark for a map, a range from start to end, a hierarchy
+  (treemap) or a flow (sankey). Of 84 gallery files, 32 are drawn there
+  only with such charts.
 
 Placements:
 

@@ -1,0 +1,28 @@
+| Leaf of their tree | Their charts | File | Ours | Our alternatives | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Numeric: one variable | histogram, density | `1_OneNum.csv` | histogram of count number of rows by price | dots | same |
+| Numeric: two, not ordered, many points | scatter, density2d, density, violin | `2_TwoNum.csv` | points of SalePrice by GrLivArea | - | same |
+| Numeric: two, ordered | line, area, connectedscatter | `3_TwoNumOrdered_comma.csv` | line of value by date | dots | same |
+| Numeric: two, ordered (cut by spaces) | line, area, connectedscatter | `3_TwoNumOrdered.csv` | - | - | file not read |
+| Numeric: three, not ordered | bubble, boxplot, violin, 3d | `4_ThreeNum.csv` | points of lifeExp, pop, gdpPercap by country, panels continent | - | same |
+| Numeric: several, ordered | line, area, stackedarea, streamgraph | `5_OneCatSevNumOrdered_wide.csv` | line of Amanda, Ashley, Betty… by year | dots, area, heatmap, grid | same |
+| Numeric: several, not ordered | heatmap, correlogram, dendrogram, boxplot, violin, ridgeline, pca | `6_SeveralNum.csv` | bars of mpg, cyl, disp… by column 1 | dots, stacked | differs |
+| Categoric: independent lists | venn | `14_SeveralIndepLists.csv` | - | - | file not read |
+| One numeric, one categoric: one value per group | barplot, lollipop, pie, donut, treemap, circularpacking, wordcloud, waffle | `7_OneCatOneNum_header.csv` | bars of Value by Country | dots | same |
+| One numeric, one categoric: several values per group | boxplot, violin, ridgeline, density, histogram | `probly_long.csv` | bars of mean value by text | dots | differs |
+| One categoric, several numeric: no order | scatter, density2d, boxplot, violin, correlogram, pca | `iris.csv` | points of Sepal_Width, Petal_Length, Petal_Width by Sepal_Length, colour Species | bubble | same |
+| One categoric, several numeric: one is ordered | line, area, stackedarea, streamgraph, connectedscatter | `5_OneCatSevNumOrdered.csv` | line of n, prop by year, colour name | dots, area, scatter | same |
+| One categoric, several numeric: one value per group | groupedbar, stackedbar, lollipop, heatmap, scatter, parallel, spider, sankey | `weather.csv` | bars of JAN, FEB, MAR… by Country | dots | theirs is our alternative |
+| Several categoric, one numeric: subgroups, one value each | groupedbar, stackedbar, lollipop, heatmap, scatter, parallel, spider, sankey | `9_OneNumSevCatSubgroupOneObs.csv` | line of Value by TIME, panels Country | Country on the axis, dots, columns | theirs is our alternative |
+| Several categoric, one numeric: subgroups, several values each | boxplot, violin | `10_OneNumSevCatSubgroupsSevObs.csv` | bars of mean total_bill, tip by size, colour sex, panels day, and smoker | smoker as the colour, dots, day as the colour, sex on the axis, smoker on the axis, time on the axis, scatter | no such chart here |
+| Several categoric, one numeric: nested, one value each | barplot, treemap, sunburst, circularpacking, dendrogram | `11_SevCatOneNumNestedOneObsPerGroup.csv` | bars of mean value by subregion, panels region | region as the colour, key on the axis, dots, region on the axis | same |
+| Adjacency: one row for each pair | heatmap, network, chord, arc, sankey | `13_AdjacencyDirectedWeighted_long.csv` | bars of value by from, colour to | to on the axis, dots, stacked, heatmap, grid | theirs is our alternative |
+| Adjacency: square matrix | heatmap, network, chord, arc, sankey | `13_AdjacencyUndirecterWeighted.csv` | bars of Berlin, Buenos Aires, Cairo… by Cities | dots | differs |
+| Adjacency: square matrix (cut by spaces) | heatmap, network, chord, arc, sankey | `13_AdjacencyDirectedWeighted.csv` | - | - | file not read |
+| Time: one series | line, area, barplot, lollipop, boxplot, violin, ridgeline | `3_TwoNumOrdered_comma.csv` | line of value by date | dots | same |
+| Time: several series | line, stackedarea, streamgraph, heatmap, boxplot, violin, ridgeline | `5_OneCatSevNumOrdered.csv` | line of n, prop by year, colour name | dots, area, scatter | same |
+| Map: places | hexbinmap, map | `17_ListGPSCoordinates.csv` | - | - | file not read |
+| Map: places with a value | bubblemap | `18_ListGPSCoordinatesWithValue.csv` | - | - | file not read |
+| Map: connections | connection, map | `19_MapConnection.csv` | bars of mean homelat, homelon, travellat… by homecontinent, colour travelcontinent | homename on the axis, homecountry on the axis, dots | no such chart here |
+
+{"same": 11, "alternative": 3, "differ": 3, "reach": 2, "unread": 5}
