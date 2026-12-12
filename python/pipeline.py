@@ -139,6 +139,7 @@ def recommend(grid, info=None, placement=None):
             [f"column {i + 1}" for i in range(len(grid[0]))]
     if has_header:
         grid = grid[1:]
+    grid = one_spelling(grid)
     # A unit that the input network took off the numbers goes into the title of its column.
     units = ((info or {}).get("row_units" if k == 1 else "column_units") or []) + [""] * len(names)
     titles = [f"{name} ({unit})" if unit and unit.lower() not in name.lower() else name
@@ -173,6 +174,19 @@ def recommend(grid, info=None, placement=None):
                 color_scale=color_scale, measure_scale=measure_scale, measure_facet=measure_facet, stack=stack, bin=bins, form=form, place=rd["place"],
                 zero=zero, bin_max=int(bin_max), time_unit=time_unit, points=points,
                 rough=rd["rough"], input=info)
+
+
+def one_spelling(grid):
+    """The networks compare cells without regard to case or to runs of
+    spaces: North, north and NORTH  are one value. Each is written here as
+    the column first spelled it, so that the chart has one mark for it."""
+    first = [{} for _ in grid[0]] if grid else []
+    key = lambda s: "".join(ch.lower() if ch < "\x80" else ch for ch in s)
+    out = []
+    for row in grid:
+        cells = [" ".join(cell.split()) for cell in row]
+        out.append([first[c].setdefault(key(cell), cell) for c, cell in enumerate(cells)])
+    return out
 
 
 COUNTED = "number of rows"       # the name of the measure where the rows are counted

@@ -41,10 +41,10 @@ from type_net import FOLD, FP_CHAR, FP_DIM, FP_POSITIONS, FP_POS, count_distinct
 G = 6.0
 
 # ---- characters -----------------------------------------------------------
-CHANNELS = ["digit", "letter", "dot", "comma", "space", "dash", "plus", "slash", "colon", "quote", "other"]
+CHANNELS = ["digit", "letter", "dot", "comma", "space", "dash", "plus", "slash", "colon", "quote", "other", "paren"]
 CH = {c: i for i, c in enumerate(CHANNELS)}
 SIGNS = {".": "dot", ",": "comma", " ": "space", "\t": "space", "-": "dash", "+": "plus", "/": "slash",
-         ":": "colon", '"': "quote", "'": "quote", "`": "quote"}
+         ":": "colon", '"': "quote", "'": "quote", "`": "quote", "(": "paren", ")": "paren"}
 CHAR_EMB = np.zeros((128, len(CHANNELS)))
 for code in range(1, 128):
     ch = chr(code)
@@ -210,6 +210,14 @@ conv_filter("groups", {0: ND, 1: D}, 0)                     # a run of digits st
 conv_filter("lead_minus", {0: {"digit": -1, "letter": -1, "other": -1}, 1: {"dash": 1}, 2: D}, -1)
 conv_filter("lead_minus", {0: {"digit": -1, "letter": -1, "other": -1}, 1: {"dash": 1}, 2: {"other": 1}, 3: D}, -2)
 conv_filter("late_sign", {1: D, 2: {"dash": 1, "plus": 1}}, -1)           # 65+  18-24
+# Three more ways to write a number below zero: a minus after the currency sign, a minus at the end, and
+# brackets around the number, as accounts have them.                       $-40   40-   (40)   ($40)
+conv_filter("lead_minus", {0: EDGE, 1: {"other": 1}, 2: {"dash": 1}, 3: D}, -2)
+conv_filter("trail_minus", {1: D, 2: {"dash": 1}, 3: EDGE}, -1)
+conv_filter("bracketed", {0: EDGE, 1: {"paren": 1}, 2: D}, -1)
+conv_filter("bracketed", {0: EDGE, 1: {"paren": 1}, 2: {"other": 1}, 3: D}, -2)
+# an apostrophe between digits with exactly three after it separates thousands   1'204
+conv_filter("tick", {1: D, 2: {"quote": 1}, 3: D, 4: D, 5: D, 6: ND}, -4)
 # A separator of thousands has three digits after it. One with 1, 2 or 4
 # digits after it is a decimal sign, or no number at all.
 for sep in ("comma", "dot", "space"):
@@ -225,6 +233,7 @@ conv_filter("label_after", {1: D, 2: LABEL}, -1)
 conv_filter("label_after", {1: D, 2: {"space": 1}, 3: LABEL}, -2)
 conv_filter("label_before", {1: LABEL, 2: D}, -1)
 conv_filter("label_before", {1: LABEL, 2: {"space": 1}, 3: D}, -2)
+conv_filter("label_before", {1: {"other": 1}, 2: {"dash": 1}, 3: D}, -2)       # $-40
 conv_filter("opens_quoted", {0: EDGE, 1: {"quote": 1}}, 0)
 conv_filter("closes_quoted", {1: {"quote": 1}, 2: EDGE}, 0)
 FILTERS, FILTER_BIAS = np.array(FILTERS), np.array(FILTER_BIAS)
@@ -259,16 +268,16 @@ I1 = Layer(POOLED)                                         # layer 1: "at least 
 for name, weights, k in [
         ("any", {c: 1 for c in CHANNELS}, 1), ("digit", {"digit": 1}, 1), ("label", LABEL, 1),
         ("dots2", {"dot": 1}, 2), ("commas2", {"comma": 1}, 2), ("dashes2", {"dash": 1}, 2),
-        ("slash", {"slash": 1}, 1), ("colon", {"colon": 1}, 1), ("late_sign", {"late_sign": 1}, 1),
+        ("slash", {"slash": 1}, 1), ("colon", {"colon": 1}, 1), ("late_sign", {"late_sign": 1, "trail_minus": -1}, 1),
         # digit groups that a point, a comma or a space between digits does not explain
-        ("loose_groups2", {"groups": 1, "dot": -1, "comma": -1, "inner_space": -1}, 2),
+        ("loose_groups2", {"groups": 1, "dot": -1, "comma": -1, "inner_space": -1, "tick": -1}, 2),
         ("comma_short", {"comma_short": 1}, 1), ("comma_open", {"comma_open": 1}, 1),
         ("dot_short", {"dot_short": 1}, 1), ("dot_open", {"dot_open": 1}, 1),
         ("space_short", {"space_short": 1}, 1),
         ("after", {"label_after": 1}, 1), ("after2", {"label_after": 1}, 2),
         ("before", {"label_before": 1}, 1), ("before2", {"label_before": 1}, 2),
         ("opens", {"opens_quoted": 1}, 1), ("closes", {"closes_quoted": 1}, 1),
-        ("null", {"null": 1}, 1), ("currency", {"currency": 1}, 1), ("minus", {"lead_minus": 1}, 1)]:
+        ("null", {"null": 1}, 1), ("currency", {"currency": 1}, 1), ("minus", {"lead_minus": 1, "trail_minus": 1, "bracketed": 1}, 1)]:
     I1.at_least(name, weights, k)
 I1.freeze()
 
@@ -500,6 +509,8 @@ JUDGED_NUMBERS = [    # text, decimal sign, what the cleanup writes (None: not a
     ("1234", P, "1234"), ("1,204", P, "1204"), ("1,204,500.25", P, "1204500.25"), ("3.5", P, "3.5"),
     ("-12", P, "-12"), ("+5", P, "5"), (".5", P, ".5"), ("1 204.5", P, "1204.5"), ("1\u00a0204", P, "1204"),
     ("\u221212.5", P, "-12.5"), ("007", P, "007"),
+    ("(40)", P, "-40"), ("(1,204.50)", P, "-1204.50"), ("40-", P, "-40"), ("1'204", P, "1204"), ("2'300'000.5", P, "2300000.5"),
+    ("5'11", P, None), ("18-24", P, None), ("65+", P, None),
     ("1.204,50", C, "1204.50"), ("12,5", C, "12.5"), ("1.204.500", C, "1204500"), ("-0,25", C, "-0.25"),
     ("1 204,50", C, "1204.50"), ("1.204", C, "1204"), ("1204", C, "1204"),
     ("12,5", P, None), ("1.204,50", P, None), ("1,204.50", C, None), ("1.204.500", P, None),
@@ -509,7 +520,7 @@ JUDGED_NUMBERS = [    # text, decimal sign, what the cleanup writes (None: not a
 ]
 JUDGED_LABELS = [     # text, is it a number with a label (under the point reading)
     ("12 kg", 1), ("12kg", 1), ("40 EUR", 1), ("40€", 1), ("15%", 1), ("1,204.50 USD", 1), ("-12 kg", 1),
-    ("3 stars", 1), ("24h", 1), ("$40", 1), ("$ 40", 1), ("€1,204", 1), ("EUR 40", 1), ("-$40", 1), ("US$ 40", 1),
+    ("3 stars", 1), ("24h", 1), ("$40", 1), ("$ 40", 1), ("$-40", 1), ("\u20ac-3.5", 1), ("€1,204", 1), ("EUR 40", 1), ("-$40", 1), ("US$ 40", 1),
     ("Room 12", 0), ("Store 7", 0), ("Q1", 0), ("v1.2", 0), ("Mar 2024", 0), ("5 Mar 2024", 0), ("A-12", 0),
     ("ORD-1007", 0), ("2024-Q1", 0), ("Q3 2024", 0), ("12 kg 5", 0), ("(40)", 0), ("#12", 0), ("1234", 0),
     ("north", 0), ("1st of 3", 0),

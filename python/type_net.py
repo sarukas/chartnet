@@ -93,6 +93,13 @@ for a, b in (("one", "nine"), ("two", "zero")):
 # The three digits must all be there, so they weigh 10 each against a value of at most 9.
 conv_filter("old_years", {0: {"digit": -10}, 1: {"one": 10}, 2: {"value": 1}, 3: {"digit": 10}, 4: {"digit": 10},
                           5: {"digit": -10}}, -34)
+# A date that no calendar has: after a year, a month above 12, or a day above 31.   2024-13-05  2024-02-45
+YEAR4 = {i: {"digit": 200} for i in (1, 2, 3, 4)}
+conv_filter("bad_date", {**YEAR4, 5: {"dash": 200, "slash": 200, "dot": 200}, 6: {"value": 10, "digit": 200},
+                         7: {"value": 1, "digit": 200}, 8: {"dash": 200, "slash": 200, "dot": 200}}, -1612)
+conv_filter("bad_date", {**YEAR4, 5: {"dash": 200, "slash": 200, "dot": 200}, 6: {"digit": 200}, 7: {"digit": 200},
+                         8: {"dash": 200, "slash": 200, "dot": 200}, 9: {"value": 10, "digit": 200},
+                         10: {"value": 1, "digit": 200}}, -2031)
 # a sign after a digit: 65+ and 18-24 are not numbers, +5 and -12 are
 conv_filter("late_sign", {1: DIGIT, 2: {"dash": 1, "plus": 1}}, -1)
 # a minus that opens a number: -12, but not 18-24 or 2024-03
@@ -117,7 +124,7 @@ conv_filter("lead_one", {0: START, 1: {"one": 1}}, 0)
 conv_filter("bracketed", {1: {"open": 1}, 2: DIGIT}, -1)
 FILTERS, FILTER_BIAS = np.array(FILTERS), np.array(FILTER_BIAS)
 CONV_OUT = ["groups", "years", "old_years", "late_sign", "period_word", "lead_minus", "first_big", "second_big", "lead_one",
-            "bracketed"]
+            "bracketed", "bad_date"]
 CONV_POOL = np.array([[out == name for out in FILTER_OUT] for name in CONV_OUT], dtype=float)
 
 
@@ -184,6 +191,7 @@ C1.at_least("groups4", {"groups": 1}, 4)
 C1.at_least("loose_groups2", {"groups": 1, "dot": -1, "comma": -1}, 2)
 C1.at_least("year", {"years": 1}, 1)
 C1.at_least("old_year", {"old_years": 1}, 1)
+C1.at_least("bad_date", {"bad_date": 1}, 1)
 C1.at_least("period_word", {"period_word": 1}, 1)
 C1.at_least("place", {"place": 1}, 1)
 C1.at_least("lead_minus", {"lead_minus": 1}, 1)
@@ -202,16 +210,19 @@ C2.unit("number", merge(r("digit"), r("letter", -1), r("slash", -1), r("colon", 
                         r("dots2", -1), r("loose_groups2", -1), r("space", -1), r("others2", -1),
                         r("late_sign", -1)))
 # date A: a year, a date separator, a second group of digits         2024-03-05  5.3.2024  2024-Q1
-C2.unit("date_a", merge(r("year"), r("date_sep"), r("groups2"), r("letters3", -1)), -2)
+C2.unit("date_a", merge(r("year"), r("date_sep"), r("groups2"), r("letters3", -1), r("bad_date", -1)), -2)
 # date B: a year and a month or quarter word                         Mar 2024  Q1 2024
 C2.unit("date_b", merge(r("year"), r("period_word")), -1)
 # the same two with a year before 1900                               1854-04-01  Mar 1854
-C2.unit("date_a_old", merge(r("old_year"), r("date_sep"), r("groups2"), r("letters3", -1)), -2)
+C2.unit("date_a_old", merge(r("old_year"), r("date_sep"), r("groups2"), r("letters3", -1), r("bad_date", -1)), -2)
 C2.unit("date_b_old", merge(r("old_year"), r("period_word")), -1)
 # date C: three groups of digits around two slashes                  3/5/24
 C2.unit("date_c", merge(r("slashes2"), r("groups3"), r("letter", -1), r("slashes3", -1), r("groups4", -1)), -1)
 # year: a year and nothing else                                      2024
 C2.unit("year", merge(r("year"), r("groups2", -1), r("non_digit", -1)))
+# a candidate year: 1500 to 1899 and nothing else. Alone it may be any number;
+# whether a column of them is a time axis is read from the column.       1565
+C2.unit("old", merge(r("old_year"), r("groups2", -1), r("non_digit", -1)))
 C2.unit("geo", r("place"))
 C2.unit("digit", r("free_groups"))                 # a label with a digit or a month in it;  not  Europe (31)
 C2.unit("word", r("period_word"))                  # carries an order of its own: 18-24, Jan
@@ -230,7 +241,7 @@ C2.unit("epoch_ns", merge(r("digits19"), r("lead_one"), r("digits20", -1), r("no
 C2.freeze()
 
 C3 = Layer(C2.names)                               # layer 3: OR of the dates, clamped to 1
-for name in ["nonempty", "year", "geo", "digit", "word", "day_first", "month_first", "slashed", "epoch_s", "epoch_ms", "epoch_us",
+for name in ["nonempty", "year", "old", "geo", "digit", "word", "day_first", "month_first", "slashed", "epoch_s", "epoch_ms", "epoch_us",
              "epoch_ns"]:
     C3.unit(name, {name: 1})
 C3.unit("number", {"number": 1, "epoch_s": -1, "epoch_ms": -1, "epoch_us": -1, "epoch_ns": -1})     # a timestamp is a date, not a number
@@ -241,11 +252,11 @@ C3.unit("date+", DATES)
 C3.unit("date-", DATES, -1)
 C3.freeze()
 CELL_OUT = ["nonempty", "number", "date", "year", "geo", "digit", "word", "negative",
-            "day_first", "month_first", "slashed", "whole", "epoch_s", "epoch_ms", "epoch_us", "epoch_ns"]
+            "day_first", "month_first", "slashed", "whole", "epoch_s", "epoch_ms", "epoch_us", "epoch_ns", "old"]
 C4 = read_out(C3, [{"nonempty": 1}, {"number": 1}, r("date"), {"year": 1}, {"geo": 1},
                    {"digit": 1}, {"word": 1}, {"negative": 1},
                    {"day_first": 1}, {"month_first": 1}, {"slashed": 1}, {"whole": 1},
-                   {"epoch_s": 1}, {"epoch_ms": 1}, {"epoch_us": 1}, {"epoch_ns": 1}])                          # layer 4: linear
+                   {"epoch_s": 1}, {"epoch_ms": 1}, {"epoch_us": 1}, {"epoch_ns": 1}, {"old": 1}])                          # layer 4: linear
 
 
 def encode_cell(text):
@@ -261,7 +272,8 @@ def encode_cell(text):
     else:
         conv = np.zeros(len(FILTERS))
     pooled = np.concatenate([x.sum(axis=0)[:10], CONV_POOL @ conv, [place_bit(text)]])
-    return C4 @ C3(C2(C1(pooled))), fingerprint(text)
+    # The fingerprint for comparing cells does not see case or runs of spaces: North, north and NORTH are one value.
+    return C4 @ C3(C2(C1(pooled))), fingerprint(" ".join(text.split()), fold=True)
 
 
 def encode(grid):
@@ -346,8 +358,9 @@ def epoch_seconds(text):
     else None. The number reader reads the digits; the cell encoder says
     whether they count seconds, or thousandths, millionths or billionths."""
     cell, _ = encode_cell(text)
-    unit = cell[CELL_OUT.index("epoch_s"):] @ np.array([1, 1e-3, 1e-6, 1e-9])
-    return read_number(text) * unit if cell[CELL_OUT.index("epoch_s"):].sum() > 0.5 else None
+    stamp = cell[CELL_OUT.index("epoch_s"):CELL_OUT.index("epoch_s") + 4]
+    unit = stamp @ np.array([1, 1e-3, 1e-6, 1e-9])
+    return read_number(text) * unit if stamp.sum() > 0.5 else None
 
 
 def read_values(grid, cells):
@@ -527,11 +540,22 @@ def header(cells):
 # ---- column roles -------------------------------------------------------
 # Inputs per column: the pooled cell fractions, the distinct count from the
 # attention layer, and how evenly the values are spaced.
-COLUMN_IN = ["number", "date", "year", "geo", "distinct", "grid"]
+# Years by the column. A cell of four digits between 1500 and 1899 may be a
+# year or any number. A column of them is a time axis if its values lie
+# on an even grid: every year, every fifth, every decade. Prices of 1,200
+# to 1,900 do not.
+YEARS1 = Layer(["years", "grid"])
+YEARS1.ramp("mostly", {"years": 1}, 0.85, 20.0)
+YEARS1.ramp("grid", {"grid": 1}, 0.85, 20.0)
+YEARS1.freeze()
+YEARS2 = Layer(YEARS1.names)
+YEARS2.unit("old_dates", merge(r("mostly"), r("grid")), -1)
+YEARS2.freeze()
+COLUMN_IN = ["number", "date", "year", "geo", "distinct", "grid", "old_dates"]
 SHARE, K = 0.85, 20.0      # "nearly all cells": the ramp runs from 0.825 to 0.875
 R1 = Layer(COLUMN_IN)
 R1.ramp("numbers", {"number": 1}, SHARE, K)
-R1.ramp("dates", {"date": 1, "year": 1}, SHARE, K)
+R1.ramp("dates", {"date": 1, "year": 1, "old_dates": 1}, SHARE, K)
 R1.ramp("places", {"geo": 1}, SHARE, K)
 R1.ramp("grid", {"grid": 1}, SHARE, K)                       # evenly spaced values
 R1.at_least("five", {"distinct": 1}, 5)
@@ -583,7 +607,8 @@ def column_role(cells, fp, weights, grid):
     probabilities) for one column, given a weight per row."""
     rows, f = pool(cells, weights)
     distinct = count_distinct(fp, cells[:, 0] * weights)
-    h = R2(R1(np.concatenate([f[:4], [distinct, grid]])))
+    old_dates = YEARS2(YEARS1(np.array([f[1] + f[2] + f[-1], grid])))[0]
+    h = R2(R1(np.concatenate([f[:4], [distinct, grid, old_dates]])))
     return softmax(ROLE_W @ h), dict(zip(R2.names, h)), rows, distinct, f[4] + f[5], f[6], \
         softmax(ORDER_W @ ORDER1(f[7:10]) + ORDER_B)
 
@@ -1310,6 +1335,9 @@ JUDGED_COLUMNS = [
     ("ratings, raw", list("3451245533214455"), "dimension"),
     ("doses", [str(d) for d in range(5, 105, 5)], "dimension"),
     ("store numbers", [str(1001 + i) for i in range(15)], "dimension"),
+    ("every fifth year from 1565: years before 1900 on an even grid", [str(1565 + 5 * i) for i in range(20)], "date"),
+    ("prices between 1,500 and 1,900 in no order", ["1520", "1875", "1610", "1790", "1555", "1699", "1831"], "measure"),
+    ("years with months that no calendar has", ["2024-13-05", "2024-14-01", "2024-02-45", "2024-15-20"], "dimension"),
     ("ages with one missing", [str(a) for a in range(18, 71) if a != 40], "dimension"),
     ("regions", ["North", "South", "East", "West"], "dimension"),
     ("age bands", ["0-17", "18-24", "25-34", "65+"], "dimension"),

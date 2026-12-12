@@ -173,6 +173,7 @@ export function recommend(input: Grid, info: InputInfo | null = null, placement:
     units[i] && !name.toLowerCase().includes(units[i].toLowerCase()) ? `${name} (${units[i]})` : name,
   );
   if (hasHeader) grid = grid.slice(1);
+  grid = oneSpelling(grid);
   const n = names.length;
   const pointed = (attention: number[]) => (argmax(attention) < n ? argmax(attention) : null);
   let groups = rd.groups.map((g) => [...Array(n).keys()].filter((c) => g[c] > 0.5));
@@ -255,6 +256,22 @@ export function recommend(input: Grid, info: InputInfo | null = null, placement:
 const ROW_SORT = { op: "mean", order: "descending" }; // panels down the page: largest first
 
 // Names as colours: a set of hues, or for names with an order, Vega's ramp of one hue.
+/** The networks compare cells without regard to case or to runs of spaces:
+ * North, north and NORTH are one value. Each is written here as the column
+ * first spelled it, so that the chart has one mark for it. */
+function oneSpelling(grid: string[][]): string[][] {
+  const first: Map<string, string>[] = (grid[0] ?? []).map(() => new Map());
+  const key = (s: string) => s.replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+  return grid.map((row) =>
+    row.map((raw, c) => {
+      const cell = raw.split(/\s+/).filter((part) => part).join(" ");
+      const k = key(cell);
+      if (!first[c].has(k)) first[c].set(k, cell);
+      return first[c].get(k)!;
+    }),
+  );
+}
+
 const COLOUR_TYPE: Record<string, string> = { categorical: "nominal", ordinal: "ordinal", "two hues": "ordinal" };
 
 /** The values of the colour field in the order of the table. Written into

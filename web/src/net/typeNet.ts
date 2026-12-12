@@ -76,7 +76,8 @@ export function encodeCell(raw: string): Cell {
   });
   const pooled = [...counts, ...linear(T.convPool, conv), placeBit(points)];
   const out = linear(T.C4, relu(L.C3, relu(L.C2, relu(L.C1, pooled))));
-  const cell = { out, fp: fingerprint(points, false) };
+  // The fingerprint for comparing cells does not see case or runs of spaces: North, north and NORTH are one value.
+  const cell = { out, fp: fingerprint(codePoints(text.split(/\s+/).filter((part) => part).join(" ")), true) };
   if (cellCache.size > 200000) cellCache.clear();
   cellCache.set(text, cell);
   return cell;
@@ -312,7 +313,9 @@ function columnRole(cells: Vec[], fp: Vec[], weights: Vec, grid: number) {
     fp,
     cells.map((cell, i) => cell[0] * weights[i]),
   );
-  const h = relu(L.R2, relu(L.R1, [f[0], f[1], f[2], f[3], distinct, grid]));
+  // years by the column: candidate years that lie on an even grid are a time axis
+  const oldDates = relu(L.YEARS2, relu(L.YEARS1, [f[1] + f[2] + f[OUT.old - 1], grid]))[0];
+  const h = relu(L.R2, relu(L.R1, [f[0], f[1], f[2], f[3], distinct, grid, oldDates]));
   return {
     p: softmax(linear(T.roleW, h)),
     acts: named(L.R2, h),
