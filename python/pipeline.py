@@ -915,7 +915,15 @@ def rows_spec(r, name):
     narrow = r["facet1"] == "column" or len(ms) > 2
     spec = {"data": {"values": values}, "encoding": enc, "width": 140 if narrow else 300 if not several else 220,
             "height": {"step": 12 * max(len(enc["color"]["scale"]["domain"]), 2) if group is not None else 20}}
-    if name == "boxplot":
+    if name == "errorbars":                      # the mean of each group, and one standard deviation of its rows to either side
+        facets = {k: enc.pop(k) for k in ("row", "column") if k in enc}
+        inner = {"layer": [{"mark": {"type": "errorbar", "extent": "stdev", "ticks": True}},
+                           {"mark": {"type": "point", "filled": True, "size": 40},
+                            "encoding": {"x": {"field": "value", "aggregate": "mean", "type": "quantitative"}}}],
+                 "encoding": enc, "width": spec["width"], "height": spec["height"]}
+        spec = {"data": spec["data"], "title": {"text": "mean and standard deviation", "anchor": "start", "fontSize": 11},
+                **({"facet": facets, "spec": inner} if facets else inner)}
+    elif name == "boxplot":
         spec["mark"] = {"type": "boxplot", "extent": 1.5}
         if by_mean:                              # the boxes in the order of the bars and of the points: by their mean
             spec["transform"] = [{"joinaggregate": [{"op": "mean", "field": "value", "as": "mean"}], "groupby": ["dim"]}]
@@ -999,6 +1007,84 @@ def placement_label(r, name):
     return f"{title} on the axis" if name.startswith("axis") else f"{title} as the colour"
 
 
+def curves_spec(r):
+    """The curve of the distribution of one measure in each group: a row for
+    each group on one axis, the colour of the bars as overlaid curves."""
+    names, di, m = r["titles"], r["di"], r["measures"][0]
+    group = r["si"] if r["color"] == "series" else None
+    values = []
+    for row in r["grid"]:
+        v = {"dim": row[di], "value": parse_number(row[m])}
+        if group is not None:
+            v["series"] = row[group]
+        if all(x is not None and x != "" for x in v.values()):
+            values.append(v)
+    enc = {"x": {"field": "value", "type": "quantitative", "title": names[m]},
+           "y": {"field": "density", "type": "quantitative", "title": None, "axis": None, "stack": None},
+           "row": {"field": "dim", "type": "nominal", "title": names[di], "sort": None}}
+    if group is not None:
+        enc["color"] = colour_of(r, group)
+    return {"data": {"values": values},
+            "transform": [{"density": "value", "groupby": ["dim", *(["series"] if group is not None else [])], "steps": 100}],
+            "mark": {"type": "area", "line": True, "opacity": 0.6}, "encoding": enc, "width": 300, "height": 50}
+
+
+def path_spec(r):
+    """Two measures against each other, joined in the order of the axis: the
+    path they take. The first and the last point say where it starts and ends."""
+    names, di, (a, b) = r["titles"], r["di"], r["measures"][:2]
+    values = []
+    for row in r["grid"]:
+        dv = to_iso(row[di], r["day_first"][di]) if r["type"] == "temporal" else parse_number(row[di])
+        v = {"dim": dv, "label": row[di], "a": parse_number(row[a]), "b": parse_number(row[b])}
+        if all(x is not None and x != "" for x in v.values()):
+            values.append(v)
+    ends = [{**v, "end": v["label"]} for v in (values[:1] + values[-1:] if len(values) > 1 else values)]
+    kind = "temporal" if r["type"] == "temporal" else "quantitative"
+    enc = {"x": {"field": "a", "type": "quantitative", "title": names[a], "scale": {"zero": False}},
+           "y": {"field": "b", "type": "quantitative", "title": names[b], "scale": {"zero": False}}}
+    return {"data": {"values": values}, "encoding": enc, "width": 300, "height": 220,
+            "layer": [{"mark": {"type": "line", "point": True, "opacity": 0.8},
+                       "encoding": {"order": {"field": "dim", "type": kind},
+                                    "tooltip": [{"field": "label", "title": names[di]}, {"field": "a", "title": names[a]},
+                                                {"field": "b", "title": names[b]}]}},
+                      {"data": {"values": ends}, "mark": {"type": "text", "dy": -9, "fontSize": 10},
+                       "encoding": {"text": {"field": "end"}}}]}
+
+
+def dumbbell_spec(r):
+    """A range as its two ends: a point for the start, a point for the end, and a rule between them."""
+    names, (a, b) = r["titles"], r["measures"][:2]
+    spec = range_spec(r)
+    enc = spec["encoding"]
+    enc.pop("x2"), enc.pop("color", None)
+    end = lambda field, name: {"mark": {"type": "point", "filled": True, "size": 50},
+                               "encoding": {"x": {"field": field, "type": "quantitative"},
+                                            "color": {"datum": name, "type": "nominal", "title": None,
+                                                      "scale": {"domain": [names[a], names[b]]}}}}
+    return {"data": spec["data"], "encoding": enc, "width": spec["width"], "height": spec["height"],
+            "layer": [{"mark": {"type": "rule", "color": "#9aa5b1"}, "encoding": {"x2": {"field": "end"}}},
+                      end("start", names[a]), end("end", names[b])]}
+
+
+def smooth_spec(r):
+    """A histogram as a smooth curve: the density of the numbers in place of their bins, in the same panels."""
+    spec = undress({k: v for k, v in full_spec(r).items() if k != "$schema"})
+    enc = spec["encoding"]
+    d = r["channel"]
+    m = "x" if d == "y" else "y"
+    by = [f for f in ("series", "facet1", "facet2") if any(isinstance(e, dict) and e.get("field") == f for e in enc.values())]
+    spec["transform"] = [{"density": "dim", "groupby": by, "steps": 100, "as": ["dim", "density"]}]
+    enc[d].pop("bin", None)
+    enc[m] = {"field": "density", "type": "quantitative", "title": None, "axis": None, "stack": None}
+    for channel in ("row", "column"):
+        if channel in enc:
+            enc[channel]["sort"] = None
+    spec["mark"] = {"type": "area", "line": True, "opacity": 0.6}
+    spec.pop("title", None)
+    return spec
+
+
 def alternative_spec(r, name):
     """The spec of one alternative. Each is the recommended spec with one
     thing changed, so that it shows the same columns in the same slots."""
@@ -1010,8 +1096,14 @@ def alternative_spec(r, name):
         return treemap_spec(r)
     if name == "areas":
         return areas_spec(r)
-    if name in ("strip", "boxplot"):
+    if name in ("strip", "boxplot", "errorbars"):
         return rows_spec(r, name)
+    if name == "smooth":
+        return smooth_spec(r) if r["bin"] == "binned" else curves_spec(r)
+    if name == "path":
+        return path_spec(r)
+    if name == "dumbbell":
+        return dumbbell_spec(r)
     if name == "parallel":
         return parallel_spec(r)
     if name == "moment":
@@ -1024,11 +1116,15 @@ def alternative_spec(r, name):
         return scatter_spec(r, *r["scatter_measures"][:3 if name == "bubble" else 2], label=r["di"])
     if r["mark"] == "rect":                      # a matrix is drawn from its bars, and so are its alternatives
         r = {**r, "mark": "bar"}
-    if name in ("stacked", "grouped"):           # the bars on top of each other, or side by side
-        r = {**r, "stack": name}
+    if name in ("stacked", "grouped", "share"):  # the bars on top of each other, or side by side
+        r = {**r, "stack": "grouped" if name == "grouped" else "stacked"}
     if name != "dots":                           # bars, areas and colours are read from zero
         r = {**r, "zero": "zero"}
     spec = undress({k: v for k, v in full_spec(r).items() if k != "$schema"})    # dressed again as what it becomes
+    if name == "share":                          # each bar as shares of its own total
+        m = "x" if r["channel"] == "y" else "y"
+        spec["encoding"][m].update(stack="normalize", axis={"format": "%"}, title="share of " + (spec["encoding"][m].get("title") or "the total"))
+        return spec
     if name in ("bars", "stacked", "grouped"):
         return spec
     enc = spec["encoding"]

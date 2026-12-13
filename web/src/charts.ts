@@ -86,4 +86,8 @@ const ALTERNATIVE_NAMES: Record<string, string> = {
   areas: "map",
   strip: "every row",
   parallel: "parallel lines",
+  errorbars: "mean and spread",
+  smooth: "density curve",
+  path: "connected scatter",
+  share: "shares of each bar",
 };

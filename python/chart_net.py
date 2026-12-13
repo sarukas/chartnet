@@ -155,6 +155,7 @@ L1.at_least("three_values", {"distinct": 1}, 3)             # a treemap of two t
 L1.unit("geo", {"geo": 1})
 L1.at_least("many_places", {"distinct": 1}, 26)             # bars of 25 places read well; beyond that the map shows more
 L1.at_least("five_each", {"key_repeats": 5, "rows": -4}, 0)  # 5 rows or more for each mark: enough for a box
+L1.at_least("eight_each", {"key_repeats": 8, "rows": -7}, 0)  # 8 rows or more: enough for the curve of a distribution
 L1.ramp("crowded", {"rows": 1}, 1000, 1 / 500)              # points start to hide each other: none at 750, all at 1,250
 # What the spec is told beyond its marks: where the axis starts, how fine the bins are, and so on.
 L1.ramp("high_floor", {"floor": 1}, 0.5, 20.0)              # the values keep to the upper half of an axis from zero
@@ -274,6 +275,16 @@ L3.unit("treemap", merge({"categorical": 1, "has_series": -1, "facet2": -1}, r("
 L3.unit("areas", merge({"areas_ok": 1}, r("many_places")), -1)
 # a line where bars stand in an order: three annual totals, a rating from 1 to 5, the months by name
 L3.unit("line_alt", merge(r("in_order"), r("three_values"), NOT_BARS), -1)
+# the curve of the distribution in each group: one measure, 8 rows or more for a bar, and no panels, since each group is a panel
+L3.unit("curve_groups", merge(r("several"), r("key_repeats", 2), r("some_measures"), r("several_measures", -1), r("eight_each"),
+                              {"facet1": -1}, NOT_BARS), -4)
+# two measures along an order, set against each other and joined in that order: the path they take
+L3.unit("path", merge(LINE_HERE, r("several_measures"), r("over2_measures", -1), {"has_series": -1, "facet1": -1},
+                      r("key_repeats", -1)), -1)
+# bars split by a colour, each as shares of its own total: where the totals differ, the shares are hard to compare otherwise;
+# not in a hierarchy, where the colour is a parent and every bar has one colour
+L3.unit("share", merge({"has_series": 1, "facet1_nested": -1}, r("several"), r("some_measures"), r("key_repeats", -1), r("negative", -1),
+                       r("shares", -1), NOT_BARS), -2)
 # a date on the axis and its hours as the colour are one moment: one line over days and hours together
 L3.unit("moment", merge({"time": 1, "hours": 1, "has_series": 1}, r("key_repeats", -1)), -2)
 # and with one measure they are a grid of day against hour: 24 lines cross where a grid shows the rhythm of the day
@@ -340,16 +351,23 @@ HEADS = [
     ("alt.line", ["no", "yes"]),
     ("alt.grouped", ["no", "yes"]),
     ("alt.moment", ["no", "yes"]),
+    ("alt.errorbars", ["no", "yes"]),
+    ("alt.smooth", ["no", "yes"]),
+    ("alt.path", ["no", "yes"]),
+    ("alt.share", ["no", "yes"]),
+    ("alt.dumbbell", ["no", "yes"]),
     # Other placements of the columns: the same table read with another
     # column on the axis, or with the colour and the panels changed over.
     *[(f"alt.{place}", ["no", "yes"]) for place in PLACEMENTS],
 ]
 ALTERNATIVES = ["table", "columns", "dots", "pie", "area", "heatmap", "scatter", "bubble", "grid", "bars", "stacked",
-                "treemap", "plain", "areas", "strip", "boxplot", "parallel", "line", "grouped", "moment", *PLACEMENTS]
+                "treemap", "plain", "areas", "strip", "boxplot", "parallel", "line", "grouped", "moment",
+                "errorbars", "smooth", "path", "share", "dumbbell", *PLACEMENTS]
 # Among alternatives that work equally well, the one that changes least
 # comes first. A bias per head keeps that order in the scores. It is small
 # against a gate (12), and larger than the noise a soft header leaves in a count.
-NEAREST = ["plain", "dots", "strip", "boxplot", "stacked", "grouped", "columns", "line", "moment", "area", "pie", "treemap", "areas", "heatmap", "grid", "bars", "scatter", "bubble", "parallel", "table"]
+NEAREST = ["plain", "dots", "dumbbell", "strip", "boxplot", "errorbars", "smooth", "stacked", "grouped", "share", "columns", "line", "moment", "area", "pie", "treemap",
+           "areas", "heatmap", "grid", "bars", "scatter", "path", "bubble", "parallel", "table"]
 EDGE = {a: 2.1 * (len(NEAREST) - 1 - i) / (len(NEAREST) - 1) for i, a in enumerate(NEAREST)}
 
 LINE = {"time": G, "curve": G}
@@ -471,6 +489,16 @@ ROWS_OUT = [
     alt("grouped", {"groupable": 2 * G, "groupable_counted": 2 * G}),               # stacked bars side by side
     ({}, 0),                                            # alt.moment = no
     alt("moment", {"moment": 2 * G}),                   # a line for each hour as one line over the days and hours
+    ({}, 0),                                            # alt.errorbars = no
+    alt("errorbars", {"strip": 2 * G}),                 # the mean of each bar with the spread of its rows
+    ({}, 0),                                            # alt.smooth = no
+    alt("smooth", {"curve_groups": 2 * G, "hist": 2 * G}),   # the curve of a distribution: of each group, or in place of the bins
+    ({}, 0),                                            # alt.path = no
+    alt("path", {"path": 2 * G}),                       # two measures against each other, joined in the order of the axis
+    ({}, 0),                                            # alt.share = no
+    alt("share", {"share": 2 * G}),                     # every bar as shares of its own total
+    ({}, 0),                                            # alt.dumbbell = no
+    alt("dumbbell", {"range": 2 * G, "position": -2 * G}),   # a range as its two ends, joined
     # A placement is ranked by its probability: a tie of 50% comes before
     # every other alternative, one of 20% near the end.
     ({}, 0),                                            # alt.axis = no
@@ -633,6 +661,13 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 mark == "bar" and not hist and (kind != "categorical" or bool(ordered)) and distinct >= 3,   # line
                 mark == "bar" and not hist and color != "none" and stacked,        # grouped
                 kind == "temporal" and line and bool(series) and bool(hours) and one_per_mark,     # moment
+                mark == "bar" and not hist and measures >= 1 and not one_per_mark and not lone,     # errorbars
+                hist or (mark == "bar" and measures == 1 and not one_per_mark and not lone and not facet1
+                         and 8 * (rows - keys) - 7 * rows >= -0.5),                # smooth
+                line and measures == 2 and not series and not facet1 and one_per_mark,             # path
+                mark == "bar" and not hist and bool(series) and measures >= 1 and one_per_mark and not negative
+                and not shares and not lone and not (facet1 and nested),           # share
+                kind == "categorical" and bool(span) and distinct >= 6 and one_per_mark and not position,   # dumbbell
                 axis_tie >= CLOSE, axis2_tie >= CLOSE, axis3_tie >= CLOSE,         # another column on the axis
                 colour_tie >= CLOSE and not lone and not scatter_c,                # colour and panels changed over
                 colour2_tie >= CLOSE and not lone and not scatter_c,
@@ -918,6 +953,28 @@ JUDGED = [
      dict(whole=False, series=2, keys=8), {"alt.strip": "yes", "alt.boxplot": "yes"}),
     ("244 bills and their tips by 4 days: two means per day, and the rows or boxes of each number", "categorical", 4, 244, B, "nominal", "mean", "measures",
      dict(whole=False, measures=2, together=2), {"alt.strip": "yes", "alt.boxplot": "yes"}),
+    ("12 teams, 2 or 3 results each: the mean with the spread of its rows, and no curve of 2 points", "categorical", 12, 30, B, "nominal", "mean", "none",
+     dict(whole=False), {"alt.errorbars": "yes", "alt.smooth": "no"}),
+    ("2 groups of 150 reaction times as means: the curve of each group is one click away", "categorical", 2, 300, B, "nominal", "mean", "none",
+     dict(whole=False), {"alt.smooth": "yes", "alt.errorbars": "yes", "alt.boxplot": "yes"}),
+    ("115 ratings in bins: the same as a smooth curve", "numeric", 40, 115, B, "quantitative", "count", "none",
+     dict(measures=0, whole=False), {"dimension.channel": "x", "bin": "binned", "alt.smooth": "yes", "alt.errorbars": "no"}),
+    ("price and demand by month, 24 months: the path the two take against each other", "temporal", 24, 24, L, "temporal", "none", "none",
+     dict(measures=2, together=1), {"alt.path": "yes", "alt.scatter": "yes"}),
+    ("three measures by month: a path has two axes only", "temporal", 24, 24, L, "temporal", "none", "none",
+     dict(measures=3, together=1), {"alt.path": "no"}),
+    ("price and demand by region: no order, no path", "categorical", 8, 8, B, "nominal", "none", "none",
+     dict(measures=2, together=1), {"alt.path": "no"}),
+    ("revenue by 6 regions and 3 products, totals that differ: each region as shares of its own total", "categorical", 6, 18, B, "nominal", "none", "series",
+     dict(series=3, keys=18), {"alt.share": "yes"}),
+    ("shares of 3 parties in 6 regions that sum to 100 already: nothing to gain", "categorical", 6, 18, B, "nominal", "none", "series",
+     dict(series=3, keys=18, shares=True, whole=False), {"alt.share": "no"}),
+    ("profit by region and product with losses: no shares of a total below zero", "categorical", 6, 18, B, "nominal", "none", "series",
+     dict(series=3, keys=18, negative=True), {"alt.share": "no"}),
+    ("12 projects with a start and an end: bars from one to the other, or the two ends joined", "categorical", 12, 12, B, "nominal", "none", "measures",
+     dict(measures=2, together=2, span=True), {"form": "range", "alt.dumbbell": "yes"}),
+    ("12 regions with revenue and cost, neither always the larger: no ends to join", "categorical", 12, 12, P, "nominal", "none", "none",
+     dict(measures=2, together=2), {"alt.dumbbell": "no"}),
     ("12 teams, 2 or 3 results each: points, and too few for a box", "categorical", 12, 30, B, "nominal", "mean", "none",
      dict(whole=False), {"alt.strip": "yes", "alt.boxplot": "no"}),
     ("revenue by 5 regions, one row each: nothing to spread", "categorical", 5, 5, B, "nominal", "none", "none",

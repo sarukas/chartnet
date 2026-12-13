@@ -1059,6 +1059,35 @@ function rowsSpec(r: Recommendation, name: string): Spec {
     width: narrow ? 140 : !several ? 300 : 220,
     height: { step: group !== null ? 12 * Math.max(enc.color.scale.domain.length, 2) : 20 },
   };
+  if (name === "errorbars") {
+    // the mean of each group, and one standard deviation of its rows to either side
+    const facets: Spec = {};
+    for (const k of ["row", "column"]) {
+      if (k in enc) {
+        facets[k] = enc[k];
+        delete enc[k];
+      }
+    }
+    const inner: Spec = {
+      layer: [
+        { mark: { type: "errorbar", extent: "stdev", ticks: true } },
+        { mark: { type: "point", filled: true, size: 40 }, encoding: { x: { field: "value", aggregate: "mean", type: "quantitative" } } },
+      ],
+      encoding: enc,
+      width: spec.width,
+      height: spec.height,
+    };
+    const out: Spec = {
+      data: spec.data,
+      title: { text: "mean and standard deviation", anchor: "start", fontSize: 11 },
+      ...(Object.keys(facets).length ? { facet: facets, spec: inner } : inner),
+    };
+    const resolveE: Spec = {};
+    if (r.facet1 === "nested row") resolveE.y = "independent";
+    if (several) resolveE.x = "independent";
+    if (Object.keys(resolveE).length) out.resolve = { scale: resolveE };
+    return out;
+  }
   if (name === "boxplot") {
     spec.mark = { type: "boxplot", extent: 1.5 };
     if (byMean) {
@@ -1200,6 +1229,115 @@ export function placementLabel(r: Recommendation, name: string): string {
   return name.startsWith("axis") ? `${title} on the axis` : `${title} as the colour`;
 }
 
+/** The curve of the distribution of one measure in each group: a row for each group on one axis,
+ *  the colour of the bars as overlaid curves. */
+function curvesSpec(r: Recommendation): Spec {
+  const names = r.titles;
+  const di = r.di!;
+  const m = r.measures[0];
+  const group = r.color === "series" ? r.si : null;
+  const values: Spec[] = [];
+  for (const row of r.grid) {
+    const v: Spec = { dim: row[di], value: parseNumber(row[m]) };
+    if (group !== null) v.series = row[group];
+    if (complete(v)) values.push(v);
+  }
+  const enc: Spec = {
+    x: { field: "value", type: "quantitative", title: names[m] },
+    y: { field: "density", type: "quantitative", title: null, axis: null, stack: null },
+    row: { field: "dim", type: "nominal", title: names[di], sort: null },
+  };
+  if (group !== null) enc.color = colourOf(r, group);
+  return {
+    data: { values },
+    transform: [{ density: "value", groupby: ["dim", ...(group !== null ? ["series"] : [])], steps: 100 }],
+    mark: { type: "area", line: true, opacity: 0.6 },
+    encoding: enc,
+    width: 300,
+    height: 50,
+  };
+}
+
+/** Two measures against each other, joined in the order of the axis: the path they take.
+ *  The first and the last point say where it starts and ends. */
+function pathSpec(r: Recommendation): Spec {
+  const names = r.titles;
+  const di = r.di!;
+  const [a, b] = r.measures;
+  const values: Spec[] = [];
+  for (const row of r.grid) {
+    const dv = r.type === "temporal" ? toIso(row[di], r.dayFirst[di]) : parseNumber(row[di]);
+    const v: Spec = { dim: dv, label: row[di], a: parseNumber(row[a]), b: parseNumber(row[b]) };
+    if (complete(v)) values.push(v);
+  }
+  const ends = (values.length > 1 ? [values[0], values[values.length - 1]] : values).map((v) => ({ ...v, end: v.label }));
+  const kind = r.type === "temporal" ? "temporal" : "quantitative";
+  return {
+    data: { values },
+    encoding: {
+      x: { field: "a", type: "quantitative", title: names[a], scale: { zero: false } },
+      y: { field: "b", type: "quantitative", title: names[b], scale: { zero: false } },
+    },
+    width: 300,
+    height: 220,
+    layer: [
+      {
+        mark: { type: "line", point: true, opacity: 0.8 },
+        encoding: {
+          order: { field: "dim", type: kind },
+          tooltip: [
+            { field: "label", title: names[di] },
+            { field: "a", title: names[a] },
+            { field: "b", title: names[b] },
+          ],
+        },
+      },
+      { data: { values: ends }, mark: { type: "text", dy: -9, fontSize: 10 }, encoding: { text: { field: "end" } } },
+    ],
+  };
+}
+
+/** A range as its two ends: a point for the start, a point for the end, and a rule between them. */
+function dumbbellSpec(r: Recommendation): Spec {
+  const names = r.titles;
+  const [a, b] = r.measures;
+  const spec = rangeSpec(r);
+  const enc = spec.encoding;
+  delete enc.x2;
+  delete enc.color;
+  const end = (field: string, name: string): Spec => ({
+    mark: { type: "point", filled: true, size: 50 },
+    encoding: {
+      x: { field, type: "quantitative" },
+      color: { datum: name, type: "nominal", title: null, scale: { domain: [names[a], names[b]] } },
+    },
+  });
+  return {
+    data: spec.data,
+    encoding: enc,
+    width: spec.width,
+    height: spec.height,
+    layer: [{ mark: { type: "rule", color: "#9aa5b1" }, encoding: { x2: { field: "end" } } }, end("start", names[a]), end("end", names[b])],
+  };
+}
+
+/** A histogram as a smooth curve: the density of the numbers in place of their bins, in the same panels. */
+function smoothSpec(r: Recommendation): Spec {
+  const { $schema: _, ...spec } = fullSpec(r);
+  undress(spec);
+  const enc = spec.encoding;
+  const d = r.channel;
+  const m = d === "y" ? "x" : "y";
+  const by = ["series", "facet1", "facet2"].filter((f) => Object.values(enc).some((e: any) => e && typeof e === "object" && e.field === f));
+  spec.transform = [{ density: "dim", groupby: by, steps: 100, as: ["dim", "density"] }];
+  delete enc[d].bin;
+  enc[m] = { field: "density", type: "quantitative", title: null, axis: null, stack: null };
+  for (const channel of ["row", "column"]) if (channel in enc) enc[channel].sort = null;
+  spec.mark = { type: "area", line: true, opacity: 0.6 };
+  delete spec.title;
+  return spec;
+}
+
 /** The spec of one alternative. Each is the recommended spec with one thing
  *  changed, so that it shows the same columns in the same slots. */
 export function alternativeSpec(r: Recommendation, name: string): Spec {
@@ -1211,7 +1349,10 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
   }
   if (name === "treemap") return treemapSpec(r);
   if (name === "areas") return areasSpec(r);
-  if (name === "strip" || name === "boxplot") return rowsSpec(r, name);
+  if (name === "strip" || name === "boxplot" || name === "errorbars") return rowsSpec(r, name);
+  if (name === "smooth") return r.bin === "binned" ? smoothSpec(r) : curvesSpec(r);
+  if (name === "path") return pathSpec(r);
+  if (name === "dumbbell") return dumbbellSpec(r);
   if (name === "parallel") return parallelSpec(r);
   if (name === "moment") return momentSpec(r);
   if (r.form !== "plain") r = { ...r, form: "plain" }; // every other alternative is drawn from the bars or points under the form
@@ -1225,10 +1366,16 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
     return scatterSpec(r, sm[0], sm[1], name === "bubble" ? sm[2] ?? null : null, r.di);
   }
   if (r.mark === "rect") r = { ...r, mark: "bar" }; // a matrix is drawn from its bars, and so are its alternatives
-  if (name === "stacked" || name === "grouped") r = { ...r, stack: name }; // the bars on top of each other, or side by side
+  if (name === "stacked" || name === "grouped" || name === "share") r = { ...r, stack: name === "grouped" ? "grouped" : "stacked" }; // the bars on top of each other, or side by side
   if (name !== "dots") r = { ...r, zero: "zero" }; // bars, areas and colours are read from zero
   const { $schema: _, ...spec } = fullSpec(r);
   undress(spec); // dressed again as what it becomes
+  if (name === "share") {
+    // each bar as shares of its own total
+    const m = r.channel === "y" ? "x" : "y";
+    Object.assign(spec.encoding[m], { stack: "normalize", axis: { format: "%" }, title: "share of " + (spec.encoding[m].title || "the total") });
+    return spec;
+  }
   if (name === "bars" || name === "stacked" || name === "grouped") return spec;
   const enc = spec.encoding;
   const faceted = "row" in enc || "column" in enc;
