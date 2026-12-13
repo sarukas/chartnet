@@ -1660,18 +1660,18 @@ missing were added, a fourth time after the second set, a fifth time
 after a pass over the networks that was not aimed at these files, and
 twice more after the limits and gaps that were left were taken up.
 
-| | First run | Second run | Third run | Fourth run | Sixth run | Now |
-| --- | --- | --- | --- | --- | --- | --- |
-| Files run, none failed | 124 | 124 | 124 | 124 | 124 | 124 |
-| Drawn by a gallery page | 84 | 84 | 84 | 84 | 84 | 84 |
-| Our recommendation is a kind of chart drawn there | 23 | 26 | 28 | 29 | 29 | 29 |
-| Their kind is one of our alternatives | 8 | 7 | 13 | 13 | 13 | 17 |
-| We could draw their kind and do not offer it | 16 | 15 | 26 | 26 | 26 | 22 |
-| Their charts need a chart we do not have (violin, sankey; until the third run also map and treemap, until the fourth also boxplot and parallel lines) | 32 | 36 | 17 | 16 | 16 | 16 |
-| The reader left the file as one column | 5 | 0 | 0 | 0 | 0 | 0 |
+| | First run | Second run | Third run | Fourth run | Sixth run | Seventh run | Now |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Files run, none failed | 124 | 124 | 124 | 124 | 124 | 124 | 124 |
+| Drawn by a gallery page | 84 | 84 | 84 | 84 | 84 | 84 | 84 |
+| Our recommendation is a kind of chart drawn there | 23 | 26 | 28 | 29 | 29 | 29 | 29 |
+| Their kind is one of our alternatives | 8 | 7 | 13 | 13 | 13 | 17 | 18 |
+| We could draw their kind and do not offer it | 16 | 15 | 26 | 26 | 26 | 22 | 26 |
+| Their charts need a chart we do not have (sankey, chord; until the eighth run also violin and ridgeline, until the third run also map and treemap, until the fourth also boxplot and parallel lines) | 32 | 36 | 17 | 16 | 16 | 16 | 11 |
+| The reader left the file as one column | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-Where a comparison is possible, now on 68 files where it was 48, the
-first choice matches on 29 and the first choice or an alternative on 46.
+Where a comparison is possible, now on 73 files where it was 48, the
+first choice matches on 29 and the first choice or an alternative on 47.
 The fifth run is a check that a pass of 25 changes broke nothing
 outside the cases written here: the chart and its alternatives are the
 same on 99 of the 124 files, two verdicts moved, one each way, and the
@@ -1682,7 +1682,11 @@ The seventh run, after the gaps of this test were taken up, moved four
 files from the third row to the second: three tables of countries that
 a gallery draws as a map and that now offer one, their names known
 under the official spellings, and a single line below zero that now
-offers its area.
+offers its area. The eighth run, after seven charts were added that the
+shape of a table can ask for, brought five files into reach: a violin
+and a ridgeline are drawn now as the curve of a distribution. One of
+the five offers that curve; the other four are read as something else
+than one measure in groups, and count as differing.
 A gallery page teaches one kind of chart and picks a file for it, so
 this measures overlap, not correctness. Of the first 16 differences, 7
 were faults of ours on a second look; the rest were another fair reading
@@ -1962,8 +1966,10 @@ Charts:
 - The spread is read for one measure in one set of groups. With a second
   key (group and sex), with two measures, or with more than about 20
   groups, the mean is drawn and the histograms are not offered; the rows
-  as points and the boxes are. The panels share Vega-Lite's default
-  bins; there is no violin.
+  as points, the mean with its spread and the boxes are, and the curve
+  of each group where no panels are in use. The panels share Vega-Lite's
+  default bins. The curves stand in rows on one axis; there is no
+  mirrored violin.
 - The density starts at about 1,000 rows, whatever the points look like.
   It is not read from the points whether they hide each other: 1,000
   points spread thin would be clearer as points, which are one click
@@ -2000,8 +2006,7 @@ Charts:
 - A row per named thing with many numbers is a point with two measures
   as its axes and a third as its size. The other measures are only in
   the parallel lines; there is no heatmap of names by measures.
-- There is no chart for a flow (sankey, chord), a network, or a
-  distribution as a violin or a ridgeline.
+- There is no chart for a flow (sankey, chord) or a network.
 
 Placements:
 

@@ -1,13 +1,13 @@
 | File | Drawn in the galleries | Ours | Verdict |
 | --- | --- | --- | --- |
-| `10_OneNumSevCatSubgroupsSevObs.csv` | violin | bars of mean total_bill, tip by size, colour sex, panels day, and smoker | no such chart here |
-| `11_SevCatOneNumNestedOneObsPerGroup.csv` | - | bars of mean value by subregion, panels region | not drawn there |
+| `10_OneNumSevCatSubgroupsSevObs.csv` | violin | bars of mean total_bill, tip by size, colour sex, panels day, and smoker | differs |
+| `11_SevCatOneNumNestedOneObsPerGroup.csv` | - | bars of median value by subregion, panels region | not drawn there |
 | `13_AdjacencyDirectedWeighted.csv` | chord | heatmap of value by row, colour column | no such chart here |
 | `13_AdjacencyDirectedWeighted_long.csv` | - | bars of value by from, colour to | not drawn there |
 | `13_AdjacencyUndirectedUnweighted.csv` | - | bars of A Bateman, A Besnard, A Breil… by from | not drawn there |
 | `13_AdjacencyUndirecterWeighted.csv` | - | heatmap of value by Cities, colour Cities | not drawn there |
 | `14_SeveralIndepLists.csv` | venn | bars of count number of rows by song | no such chart here |
-| `14_intersection_dataset.csv` | - | bars of mean Value by A, colour D, panels F, and H | not drawn there |
+| `14_intersection_dataset.csv` | - | bars of median Value by A, colour D, panels F, and H | not drawn there |
 | `17_ListGPSCoordinates.csv` | density2d | map of homelat, homelon by column 1 | differs |
 | `18_ListGPSCoordinatesWithValue.csv` | - | map of lat, long, pop by name | not drawn there |
 | `19_MapConnection.csv` | - | map of mean homelat, homelon, travellat… by homecontinent, colour travelcontinent | not drawn there |
@@ -62,7 +62,7 @@
 | `data_stacked.csv` | barplot | bars of Nitrogen, normal, stress by group | same |
 | `data_stackedXL.csv` | barplot | bars of A, B, C… by group | same |
 | `democrats-and-republicans.csv` | line | line of advantage by year | same |
-| `df_plot.csv` | ridgeline | density of mean_price, mean_beds by post_id, panels beds | no such chart here |
+| `df_plot.csv` | ridgeline | density of mean_price, mean_beds by post_id, panels beds | differs |
 | `disaster-events.csv` | stackedarea | line of Disasters by Year, panels Entity | differs |
 | `earthquakes.csv` | bubblemap, map | map of Magnitude, Depth (km), Latitude… by Time (utc), colour Mode | same |
 | `eclipse_annular_2023.csv` | scatter | map of lat, lon, duration by name, colour state | theirs is our alternative |
@@ -70,10 +70,10 @@
 | `economic_data.csv` | - | line of manufacturing pmi, services pmi, consumer confidence… by date, colour country, panels ticker | not drawn there |
 | `email_campaign_funnel.csv` | - | bars of mean Users by Stage, colour Gender | not drawn there |
 | `erasmus.csv` | barplot | line of participants_x, participants_y, receiving_all… by academic_year, panels sending_country_code | theirs is our alternative |
-| `fiscal_sponsor_directory.csv` | barplot | line of mean n_sponsored by year_501c3 | differs |
+| `fiscal_sponsor_directory.csv` | barplot | line of median n_sponsored by year_501c3 | differs |
 | `flare.csv` | - | bars of value by id | not drawn there |
 | `footprint.csv` | scatter | points of lifexp, gdpCapita, populationMillions… by country, panels region | same |
-| `gapminderData.csv` | bubble, histogram, line, scatter | line of mean pop, lifeExp, gdpPercap by year, colour continent | same |
+| `gapminderData.csv` | bubble, histogram, line, scatter | line of median pop, lifeExp, gdpPercap by year, colour continent | same |
 | `gini-coefficient.csv` | - | line of mean Gini by Year | not drawn there |
 | `happiness.csv` | - | points of Ladder score, upperwhisker, lowerwhisker… by geometry | not drawn there |
 | `heatmap_data.csv` | heatmap | bars of value by group, colour variable | theirs is our alternative |
@@ -94,8 +94,8 @@
 | `penguins.csv` | - | points of bill_length_mm, bill_depth_mm, flipper_length_mm… by rowid | not drawn there |
 | `polar_data.csv` | - | points of Students_in_mil, Natives_in_mil, Students… by Country, panels Continent | not drawn there |
 | `pop_US.csv` | density2d | map of areas of pop by state | differs |
-| `rent.csv` | ridgeline | map of price, beds, baths… by descr, colour nhood, panels room_in_apt, and county | no such chart here |
-| `rent_title_words.csv` | ridgeline | line of mean price, beds by year | no such chart here |
+| `rent.csv` | ridgeline | map of price, beds, baths… by descr, colour nhood, panels room_in_apt, and county | differs |
+| `rent_title_words.csv` | ridgeline | line of median price, beds by year | differs |
 | `resume.csv` | barplot | points of mean_rec, receiving_all, mean_send by country_name | differs |
 | `rolling_stone.csv` | lollipop | points of rank_2003, rank_2012, differential… by album, colour type, panels years_between | differs |
 | `selling_sunset.csv` | scatter | points of x, y by name | same |
@@ -106,8 +106,8 @@
 | `simple-scatterplot.csv` | - | points of pop, lifeExp, gdpPercap by country, panels continent | not drawn there |
 | `simple-streamchart.csv` | - | line of groupA, groupB, groupC… by x | not drawn there |
 | `simple-treemap.csv` | treemap | bars of value by name, panels parent | theirs is our alternative |
-| `space_objects.csv` | line | line of mean num_objects by Year | same |
-| `sqa_data.csv` | violin | histogram of count number of rows by dist, panels name | no such chart here |
+| `space_objects.csv` | line | line of median num_objects by Year | same |
+| `sqa_data.csv` | violin | histogram of count number of rows by dist, panels name | theirs is our alternative |
 | `stacked_barplot_negative_values.csv` | stackedbar | bars of groupA, groupB, groupC… by x | same |
 | `state_categories.csv` | - | points of DEMOCRAT, REPUBLICAN, margin by state, colour dominant_party, panels category | not drawn there |
 | `storms.csv` | line | line of n by year, colour status | same |
@@ -125,4 +125,4 @@
 | `weather.csv` | - | bars of JAN, FEB, MAR… by Country | not drawn there |
 | `world_population.csv` | map | points of pop, column 4 by name | theirs is our alternative |
 
-{"same": 29, "alternative": 17, "differ": 22, "reach": 16, "unused": 40, "unread": 0, "failed": 0}
+{"same": 29, "alternative": 18, "differ": 26, "reach": 11, "unused": 40, "unread": 0, "failed": 0}

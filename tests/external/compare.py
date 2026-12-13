@@ -65,7 +65,7 @@ def said(r):
     form = {"map": "map", "density": "density", "range": "ranges", "areas": "map of areas", "table": "table", "heatmap": "heatmap"}.get(r.get("form"))
     what = form or ("histogram" if r["bin"] == "binned" else {"bar": "bars", "line": "line", "point": "points", "rect": "heatmap", "text": "number"}[r["mark"]])
     by = f" by {r['dim']}" if r["dim"] else ""
-    agg = {"mean": "mean ", "count": "count ", "none": ""}[r["aggregate"]]
+    agg = {"mean": "mean ", "median": "median ", "count": "count ", "none": ""}[r["aggregate"]]
     of = ", ".join(r["measures"][:3]) + ("…" if len(r["measures"]) > 3 else "")
     return f"{what} of {agg}{of}{by}{place('colour', 'colour')}{place('f1', 'panels')}{place('f2', 'and')}"
 
