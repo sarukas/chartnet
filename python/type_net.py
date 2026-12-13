@@ -1363,6 +1363,14 @@ def read(grid, cells, fp, placement=None):
     span = values[weights[:, None] * is_number * shown[None, :] > 0.5]
     orders = float(np.log10(span.max() / span.min())) if len(span) and span.min() > 0 else 0.0
     floor = float(span.min() / span.max()) if len(span) and span.min() > 0 else 0.0
+    # The same span where some value is not above zero: how far the sizes of the values lie apart, zeros left
+    # out. The largest is set against the size that one value in ten lies below, not against the smallest:
+    # a single profit of 0.1 among profits of 10 and 20 is no wide range.
+    sizes = np.sort(np.abs(span[span != 0]))
+    reach = float(np.log10(sizes[-1] / sizes[(len(sizes) - 1) // 10])) if len(span) and span.min() <= 0 and len(sizes) else 0.0
+    # How lopsided the first measure is: the mean of its cubed, layer-normalised values. 0 for a bell, 2 for incomes.
+    lone_w = weights * (is_number @ first[:n] > 0.5)
+    skew = abs(float(lone_w @ layer_norm(values @ first[:n], lone_w) ** 3)) / lone_w.sum() if lone_w.sum() >= 8 else 0.0
     together = max((g.sum() for g in groups), default=0.0)
 
     # Do the values add up, or are they ratios? Answered from the numbers.
@@ -1466,6 +1474,8 @@ def read(grid, cells, fp, placement=None):
         dim[:n] @ get("geo"),                              # the dimension is a place by its name
         floor,                                             # the smallest value of the first measure over its largest
         hours,                                             # the colour is the hour of the day of a date on the axis
+        skew,                                              # how lopsided the first measure is
+        reach,                                             # powers of ten between the sizes of the values, where some are not above zero
     ])
     return dict(candidates=candidates, place=place, across=across, spread=as_spread, measured=measured, aside=rel["aside"], p_header=p_header, p_roles=p_roles, measure_w=measure_w, groups=groups, total=total, inputs=x, rows=rows_total, rough=rough,
                 date_order=date_order, measure_slots=[first, second, third],

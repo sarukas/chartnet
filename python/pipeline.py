@@ -214,7 +214,7 @@ COUNTED = "number of rows"       # the name of the measure where the rows are co
 
 def said(r):
     """The aggregate as the first words of a title: "mean of ". A count says it in its name."""
-    return f"{r['aggregate']} of " if r["aggregate"] in ("mean",) else ""
+    return f"{r['aggregate']} of " if r["aggregate"] in ("mean", "median") else ""
 
 
 ROW_SORT = {"op": "mean", "order": "descending"}     # panels down the page: largest first
@@ -775,6 +775,8 @@ def areas_spec(r):
               **({} if several else {"title": names[shown[0]]})}
     if several:
         colour["scale"] = {"range": AREA_RAMP}
+    elif r["measure_scale"] == "symlog":                     # a wide range with zero in it: equal steps for equal factors, down to zero
+        colour["scale"] = {"type": "symlog", **({"scheme": "redblue", "domainMid": 0} if any((v["value"] or 0) < 0 for v in values) else {"range": AREA_RAMP})}
     elif r["measure_scale"] == "diverging":                  # two hues that meet at zero
         colour["scale"] = {"scheme": "redblue", "domainMid": 0}
     elif r["measure_scale"] == "log" and all(v["value"] is not None and v["value"] > 0 for v in values):
@@ -1168,7 +1170,10 @@ def alternative_spec(r, name):
         spec.pop("resolve", None)
         enc[m] = {"field": colour["field"], "type": "nominal", "title": colour.get("title"), "sort": None}
         enc["color"] = {**measure, "type": "quantitative"}
-        if r["measure_scale"] == "diverging":                    # two hues that meet at zero
+        if r["measure_scale"] == "symlog":                       # a wide range with zero in it: equal steps for equal factors, down to zero
+            below = any((v.get("value") or 0) < 0 for v in spec["data"]["values"])
+            enc["color"]["scale"] = {"type": "symlog", **({"scheme": "redblue", "domainMid": 0} if below else {})}
+        elif r["measure_scale"] == "diverging":                  # two hues that meet at zero
             enc["color"]["scale"] = {"scheme": "redblue", "domainMid": 0}
         elif r["measure_scale"] == "log":                        # values over a wide range: equal steps for equal factors
             enc["color"]["scale"] = {"type": "log"}

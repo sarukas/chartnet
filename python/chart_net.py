@@ -84,6 +84,8 @@ INPUTS = [
     "geo",              # the dimension is a place by its name: a country or a state
     "floor",            # the smallest value of the first measure over its largest; 0 if any is not above zero
     "hours",            # the colour column holds the hour of the day, beside a date on the axis
+    "skew",             # how lopsided the first measure is: 0 for a bell, 2 and more for incomes or waiting times
+    "reach",            # powers of ten between the largest size of a value of the first measure and the size one value in ten lies below, zeros left out; 0 if all are above zero
 ]
 PLACEMENTS = ["axis", "axis2", "axis3", "colour", "colour2", "spread"]
 CLOSE = 0.2         # a runner-up with 1 chance in 5 is worth showing
@@ -130,6 +132,8 @@ L1.ramp("ordered_labels", {"ordered_labels": 1}, 0.5, 20.0)     # 18-24, 65+, Ja
 L1.ramp("series_ordered", {"series_ordered": 1}, 0.5, 20.0)     # the colours have an order: 18-24, Q1, 2023
 L1.ramp("measures_ordered", {"measures_ordered": 1}, 0.5, 20.0)
 L1.ramp("square", {"square": 1}, 0.5, 20.0)
+L1.ramp("wide_reach", {"reach": 1}, 2.0, 5.0)              # the same where zero or values below it rule a log scale out
+L1.ramp("skewed", {"skew": 1}, 1.5, 5.0)                    # a long tail: a few rows pull the mean away from where most rows lie
 L1.ramp("wide_range", {"orders": 1}, 2.0, 5.0)              # a factor of 100 or more: a linear colour would show one cell
 # Evidence in the numbers that the values are parts of a whole, or ratios.
 L1.ramp("whole", {"whole": 1}, 0.95, 20.0)                  # all whole numbers: counts
@@ -275,6 +279,8 @@ L3.unit("treemap", merge({"categorical": 1, "has_series": -1, "facet2": -1}, r("
 L3.unit("areas", merge({"areas_ok": 1}, r("many_places")), -1)
 # a line where bars stand in an order: three annual totals, a rating from 1 to 5, the months by name
 L3.unit("line_alt", merge(r("in_order"), r("three_values"), NOT_BARS), -1)
+# the median in place of the mean: several rows fall on a mark, and the measure has a long tail
+L3.unit("median", merge(r("skewed", 2), r("key_repeats"), {"lone_repeats": 1.5, "scatter_n": -2, "scatter_c": -2}), -2)
 # the curve of the distribution in each group: one measure, 8 rows or more for a bar, and no panels, since each group is a panel
 L3.unit("curve_groups", merge(r("several"), r("key_repeats", 2), r("some_measures"), r("several_measures", -1), r("eight_each"),
                               {"facet1": -1}, NOT_BARS), -4)
@@ -311,14 +317,14 @@ HEADS = [
     ("mark", ["bar", "line", "text", "point", "rect"]),
     ("dimension.channel", ["y", "x", "detail"]),
     ("dimension.type", ["nominal", "ordinal", "temporal", "quantitative"]),
-    ("measure.aggregate", ["none", "mean", "count"]),
+    ("measure.aggregate", ["none", "mean", "count", "median"]),
     ("color", ["none", "series", "measures"]),
     ("facet1", ["none", "row", "nested row", "column"]),
     ("facet2", ["none", "column"]),
     ("sort", ["none", "ascending", "-measure"]),
     ("size", ["none", "measure"]),
     ("color.scale", ["categorical", "ordinal", "two hues"]),   # for names as colours
-    ("measure.scale", ["sequential", "diverging", "log", "ratio"]),       # for the measure as colour, as in a heatmap
+    ("measure.scale", ["sequential", "diverging", "log", "ratio", "symlog"]),       # for the measure as colour, as in a heatmap
     ("measure.facet", ["none", "row", "column"]),         # panels per measure, each with an axis of its own
     ("stack", ["stacked", "grouped"]),                    # bars of several colours: on top of each other, or side by side
     # Alternatives. Each is a head of its own, since several can hold at once;
@@ -403,6 +409,7 @@ ROWS_OUT = [
     (merge(r("key_repeats", -G), {"lone_repeats": -2 * G}, {"scatter_n": 2 * G, "scatter_c": 2 * G}), G / 2),      # measure.aggregate = none   no two rows fall on one mark; in a scatter every row is a point
     (merge(r("key_repeats", G), {"lone_repeats": 2 * G}), -G / 2),       # measure.aggregate = mean
     (r("some_measures", -4 * G), 4 * G - G / 2),                         # measure.aggregate = count  no measure: the rows are counted
+    ({"median": 4 * G}, -2.5 * G),                                        # measure.aggregate = median  a long tail: the middle row says more than the mean
     ({}, G / 2),                                        # color = none
     (merge({"has_series": 2 * G}, lone(-2 * G)[0]), lone(-2 * G)[1] - G / 2),   # color = series    beats measures when both hold
     (merge({"wide": G, "scatter_c": -1.5 * G, "size_n": -1.5 * G}, lone(-2 * G)[0]), lone(-2 * G)[1]),   # color = measures  not where the measures are axes or size
@@ -424,6 +431,7 @@ ROWS_OUT = [
     (r("negative", 2 * G), -G),                         # measure.scale = diverging   values on both sides of zero
     (merge(r("wide_range", 2 * G), r("reciprocal", -4 * G)), -G),   # measure.scale = log     values above zero over a wide range
     (merge(r("reciprocal", 2 * G), r("negative", -2 * G)), -G),     # measure.scale = ratio   there times back is 1: two hues that meet at 1
+    (r("wide_reach", 4 * G), -G),                                   # measure.scale = symlog  a wide range with zero or values below it
     ({}, G / 2),                                        # measure.facet = none
     ({"panels": 2 * G, "rows_taken": -2 * G}, 0),       # measure.facet = row      down the page, if the rows are free
     (merge({"panels": 2 * G, "rows_taken": G, "facet2": -2 * G}, r("over4_measures", -2 * G)), -G),   # measure.facet = column   else side by side, up to 4
@@ -545,7 +553,7 @@ def decode(p):
 def features(kind, distinct, rows, series=0, keys=None, measures=1,
              facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
              series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False,
-             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False, geo=False, floor=0.0, hours=False):
+             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False, geo=False, floor=0.0, hours=False, skew=0.0, reach=0.0):
     """Inputs for a table described by counts, for the judging harness.
     series, facet1, facet2: distinct values of that column, 0 if there is none.
     keys: distinct (dimension, colour, facets) keys; the dimension's own if not given.
@@ -559,14 +567,14 @@ def features(kind, distinct, rows, series=0, keys=None, measures=1,
         distinct, rows - distinct, rows,
         series > 0, series, rows - keys, measures,
         facet1 > 0, facet1, nested, facet2 > 0, ordered, negative, series_ordered, measures_ordered, cloud,
-        together, groups, square, orders, whole, parts, shares, reciprocal, axis_tie, axis2_tie, axis3_tie, colour_tie, colour2_tie, spread_tie, span, position, geo, floor, hours,
+        together, groups, square, orders, whole, parts, shares, reciprocal, axis_tie, axis2_tie, axis3_tie, colour_tie, colour2_tie, spread_tie, span, position, geo, floor, hours, skew, reach,
     ], dtype=float)
 
 
 def reference(kind, distinct, rows, series=0, keys=None, measures=1,
               facet1=0, nested=False, facet2=0, ordered=False, negative=False, cloud=False,
               series_ordered=False, measures_ordered=False, together=None, groups=None, square=False, orders=0.0, whole=True, parts=False, shares=False, reciprocal=False,
-             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False, geo=False, floor=0.0, hours=False):
+             axis_tie=0.0, colour_tie=0.0, axis2_tie=0.0, axis3_tie=0.0, colour2_tie=0.0, spread_tie=0.0, span=False, position=False, geo=False, floor=0.0, hours=False, skew=0.0, reach=0.0):
     """The crisp rule the network was compiled from."""
     keys = distinct if keys is None else keys
     together = measures if together is None else together
@@ -617,11 +625,11 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
     records = kind == "categorical" and counted and (rows - distinct) - TOLERANCE * rows <= 0.5 and not lone
     return (mark,
             "detail" if scatter_c else "x" if line or scatter_n or hist else "y", dtype,
-            "count" if counted else "none" if one_per_mark or scatter else "mean", color, f1, f2, sort, "measure" if size else "none",
+            "count" if counted else "none" if one_per_mark or scatter else "median" if skew >= 1.5 else "mean", color, f1, f2, sort, "measure" if size else "none",
             "two hues" if series >= MAX_COLOURS + 1 and series_ordered else
             "ordinal" if (series_ordered if series else measures_ordered and 2 <= together <= 10)
             else "categorical",
-            "diverging" if negative else "ratio" if reciprocal else "log" if orders >= 2 else "sequential",
+            "symlog" if reach >= 2 else "diverging" if negative else "ratio" if reciprocal else "log" if orders >= 2 else "sequential",
             measure_facet,
             "stacked" if stacked else "grouped",
             "binned" if hist else "none",
@@ -953,6 +961,18 @@ JUDGED = [
      dict(whole=False, series=2, keys=8), {"alt.strip": "yes", "alt.boxplot": "yes"}),
     ("244 bills and their tips by 4 days: two means per day, and the rows or boxes of each number", "categorical", 4, 244, B, "nominal", "mean", "measures",
      dict(whole=False, measures=2, together=2), {"alt.strip": "yes", "alt.boxplot": "yes"}),
+    ("400 salaries by 6 departments, a few of them ten times the rest: the median of each, since the mean follows the few", "categorical", 6, 400, B, "nominal", "median", "none",
+     dict(whole=False, skew=3.2), {"alt.boxplot": "yes"}),
+    ("400 heights by 6 teams, a bell: the mean", "categorical", 6, 400, B, "nominal", "mean", "none",
+     dict(whole=False, skew=0.2), {}),
+    ("revenue of 30 companies, one row each, a few giants: nothing to average", "categorical", 30, 30, B, "nominal", "none", "none",
+     dict(skew=3.5), {}),
+    ("visits by 8 pages and 7 days, from 0 to 90,000: a heatmap is offered, and its colour needs equal steps for equal factors down to zero", "categorical", 8, 56, B, "nominal", "none", "series",
+     dict(series=7, keys=56, reach=4.9), {"measure.scale": "symlog", "alt.heatmap": "yes"}),
+    ("profit by 8 units and 6 months, from -40,000 to 900,000 and some of 50: the same with two hues", "categorical", 8, 48, B, "nominal", "none", "series",
+     dict(series=6, keys=48, reach=4.2, negative=True), {"measure.scale": "symlog"}),
+    ("profit by 8 units and 6 months between -40 and 90: two hues on an even scale", "categorical", 8, 48, B, "nominal", "none", "series",
+     dict(series=6, keys=48, reach=0.9, negative=True), {"measure.scale": "diverging"}),
     ("12 teams, 2 or 3 results each: the mean with the spread of its rows, and no curve of 2 points", "categorical", 12, 30, B, "nominal", "mean", "none",
      dict(whole=False), {"alt.errorbars": "yes", "alt.smooth": "no"}),
     ("2 groups of 150 reaction times as means: the curve of each group is one click away", "categorical", 2, 300, B, "nominal", "mean", "none",
@@ -1089,6 +1109,8 @@ def main():
                dict(geo=True, negative=True), dict(geo=True, facet1=3, nested=True), dict(geo=True, position=True, measures=3),
                dict(floor=0.8), dict(floor=0.8, cloud=True), dict(floor=0.8, series=3), dict(floor=0.3), dict(floor=0.8, measures=2),
                dict(series=11, series_ordered=True), dict(series=24, series_ordered=True), dict(series=24),
+               dict(skew=2.5), dict(skew=2.5, series=3), dict(skew=0.8), dict(skew=2.5, measures=2), dict(skew=2.5, cloud=True),
+               dict(reach=3.0, negative=True), dict(reach=3.0, series=3), dict(reach=1.0, negative=True, series=3), dict(reach=3.0, series=3, square=True),
                dict(series=24, series_ordered=True, hours=True), dict(series=8, hours=True), dict(series=8, hours=True, measures=2),
                dict(geo=True, measures=3), dict(geo=True, measures=5), dict(geo=True, measures=2, series=3),
                dict(whole=False, measures=0, series=3, ordered=True), dict(series=3, ordered=True), dict(measures=3, ordered=True),

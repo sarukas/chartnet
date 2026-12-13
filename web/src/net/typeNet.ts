@@ -846,6 +846,24 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
   const highest = span.reduce((a, b) => Math.max(a, b), -Infinity);
   const orders = span.length && lowest > 0 ? Math.log10(highest / lowest) : 0;
   const floor = span.length && lowest > 0 ? lowest / highest : 0;
+  // The same span where some value is not above zero: how far the magnitudes of the values lie apart, zeros left out.
+  // The largest is set against the size that one value in ten lies below, not against the smallest.
+  const magnitudes = span
+    .filter((v) => v !== 0)
+    .map(Math.abs)
+    .sort((a, b) => a - b);
+  const reach =
+    span.length && lowest <= 0 && magnitudes.length
+      ? Math.log10(magnitudes[magnitudes.length - 1] / magnitudes[Math.floor((magnitudes.length - 1) / 10)])
+      : 0;
+  // How lopsided the first measure is: the mean of its cubed, layer-normalised values.
+  const loneW = rowsI.map((i) => (weights[i] * over(first, isNumber[i]) > 0.5 ? weights[i] : 0));
+  const loneN = loneW.reduce((a, b) => a + b, 0);
+  const loneZ = layerNorm(
+    values.map((row) => over(first, row)),
+    loneW,
+  );
+  const skew = loneN >= 8 ? Math.abs(loneZ.reduce((s, z, i) => s + loneW[i] * z ** 3, 0)) / loneN : 0;
 
   // Do the values add up, or are they ratios? Answered from the numbers.
   const flat = (spread: number) => relu(L.FLAT, [spread])[0];
@@ -1082,6 +1100,8 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     over(dim, acts.map((a) => a.geo)), // the dimension is a place by its name
     floor, // the smallest value of the first measure over its largest
     hours, // the colour is the hour of the day of a date on the axis
+    skew, // how lopsided the first measure is
+    reach, // powers of ten between the sizes of the values, where some are not above zero
   ];
 
   // The measures for the axes and the size of a scatter: each attention is

@@ -11,7 +11,7 @@ import sys
 
 # Kinds of chart the networks can draw at all, and those they cannot.
 OUT_OF_REACH = {"circularpacking", "sunburst", "dendrogram", "sankey", "chord", "network", "arc",
-                "venn", "wordcloud", "waffle", "spider", "violin", "ridgeline", "density",
+                "venn", "wordcloud", "waffle", "spider",
                 "correlogram", "streamgraph", "circularbarplot", "3d", "slope", "waterfall", "funnel", "candlestick",
                 "donut", "connection", "hexbinmap", "pca"}
 
@@ -48,7 +48,8 @@ def kinds(r):
              "heatmap": {"heatmap"}, "scatter": {"scatter"}, "bubble": {"bubble"}, "grid": {"heatmap"}, "bars": {"barplot"},
              "stacked": {"stackedbar"}, "table": {"table"}, "treemap": {"treemap"}, "areas": {"map"},
              "strip": {"beeswarm"}, "boxplot": {"boxplot"}, "parallel": {"parallel"},
-             "line": {"line"}, "grouped": {"groupedbar"}}
+             "line": {"line"}, "grouped": {"groupedbar"}, "smooth": {"density", "violin", "ridgeline"},
+             "path": {"connectedscatter"}, "share": {"stackedbar"}, "errorbars": {"errorbar"}, "dumbbell": {"lollipop"}}
     other = set().union(*(names.get(a, set()) for a in r["alternatives"]))
     if "plain" in r["alternatives"]:             # the bars or points under a form
         other |= {"scatter"} if mark == "point" else {"barplot"}

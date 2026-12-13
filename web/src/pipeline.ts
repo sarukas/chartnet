@@ -417,7 +417,7 @@ function lonePoints(values: Spec[], fields: string[]): boolean {
 const COUNTED = "number of rows";
 
 /** The aggregate as the first words of a title: "mean of ". A count says it in its name. */
-const saidOf = (r: Recommendation) => (r.aggregate === "mean" ? `${r.aggregate} of ` : "");
+const saidOf = (r: Recommendation) => (r.aggregate === "mean" || r.aggregate === "median" ? `${r.aggregate} of ` : "");
 
 /** The spec that renders, with a hover: every mark says its values. */
 export function fullSpec(r: Recommendation): Spec {
@@ -842,6 +842,9 @@ function areasSpec(r: Recommendation): Spec {
   }
   const colour: Spec = { field: several ? { repeat: "row" } : "value", type: "quantitative", ...(several ? {} : { title: names[shown[0]] }) };
   if (several) colour.scale = { range: AREA_RAMP };
+  else if (r.measureScale === "symlog")
+    // a wide range with zero in it: equal steps for equal factors, down to zero
+    colour.scale = { type: "symlog", ...(values.some((v) => (v.value || 0) < 0) ? { scheme: "redblue", domainMid: 0 } : { range: AREA_RAMP }) };
   else if (r.measureScale === "diverging") colour.scale = { scheme: "redblue", domainMid: 0 };
   else if (r.measureScale === "log" && values.every((v) => v.value !== null && v.value > 0)) colour.scale = { type: "log", range: AREA_RAMP };
   else colour.scale = { range: AREA_RAMP };
@@ -1431,7 +1434,11 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
     delete spec.resolve;
     enc[m] = { field: colour.field, type: "nominal", title: colour.title ?? null, sort: null };
     enc.color = { ...measure, type: "quantitative" };
-    if (r.measureScale === "diverging") enc.color.scale = { scheme: "redblue", domainMid: 0 }; // two hues that meet at zero
+    if (r.measureScale === "symlog") {
+      // a wide range with zero in it: equal steps for equal factors, down to zero
+      const below = spec.data.values.some((v: Spec) => (v.value || 0) < 0);
+      enc.color.scale = { type: "symlog", ...(below ? { scheme: "redblue", domainMid: 0 } : {}) };
+    } else if (r.measureScale === "diverging") enc.color.scale = { scheme: "redblue", domainMid: 0 }; // two hues that meet at zero
     else if (r.measureScale === "log") enc.color.scale = { type: "log" }; // equal steps for equal factors
     else if (r.measureScale === "ratio")
       enc.color.scale = { type: "log", domainMid: 1, range: ["#f1a340", "#f7f7f7", "#998ec3"] }; // two hues that meet at 1
