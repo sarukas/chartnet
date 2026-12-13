@@ -63,9 +63,12 @@ then decides the display:
 - which **alternatives** would also work, each with a score: dots, upright
   columns, a line, stacked bars or bars side by side, an area, a pie, a
   treemap, a map of areas, a heatmap, a scatter, bubbles, every row as a
-  point, a box per group, parallel lines across the measures, one line
-  over days and hours where the two stand in two columns, a plain
-  table, and the bars or points under a range, a density or a map.
+  point, a box per group, the mean with its spread, the curve of a
+  distribution, parallel lines across the measures, two measures set
+  against each other and joined in their order, each bar as shares of
+  its own total, a range as its two ends, one line over days and hours
+  where the two stand in two columns, a plain table, and the bars or
+  points under a range, a density or a map.
 
 Every chart draws every row it is given. Nothing is cut to the largest
 few or summed into "the rest"; a mean is drawn only where several rows
@@ -759,8 +762,8 @@ finding too.
 
 ## The chart network
 
-[`python/chart_net.py`](python/chart_net.py): 38 inputs → 110 ReLU (ramps)
-→ 26 ReLU (decisions) → 32 ReLU (alternatives and details) → 111 logits. Each layer
+[`python/chart_net.py`](python/chart_net.py): 40 inputs → 116 ReLU (ramps)
+→ 26 ReLU (decisions) → 36 ReLU (alternatives and details) → 123 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
@@ -800,8 +803,10 @@ reads all the layers before it. All counts are raw counts.
 | `geo` | the dimension is a place by its name: a country or a state |
 | `floor` | the smallest value of the measure that is shown, as a share of the largest; 0 if any value is zero or below |
 | `hours` | the colour column holds the hour of the day, beside a date on the axis |
+| `skew` | how lopsided the first measure is: the mean of its cubed values after layer normalisation, without its sign. About 0 for a bell, 2 and more for incomes or waiting times |
+| `reach` | powers of ten between the largest size of a value and the size that one value in ten lies below, zeros left out; 0 if all values are above zero |
 
-- **Layer 1** has ramps and flags, 110 units in all. Two units `relu(k(v − t) + ½)`
+- **Layer 1** has ramps and flags, 116 units in all. Two units `relu(k(v − t) + ½)`
   and `relu(k(v − t) − ½)` subtract to a ramp from 0 to 1 around `t`. Most
   are steps between two whole numbers, and neighbouring steps on one count
   share a unit: the upper unit of "at least 2 measures" is the lower unit
@@ -839,12 +844,14 @@ reads all the layers before it. All counts are raw counts.
     total, or rows that are counted).
 - **Layer 3** holds the alternatives, the ordered colours, *density* (a
   scatter of either kind, about 1,000 rows or more, and no position),
-  *areas* (areas possible, and 26 places or more),
+  *areas* (areas possible, and 26 places or more), *median* (several
+  rows fall on a mark and the measure has a long tail: `skew` of 1.5 or
+  more),
   and *panels per
   measure*: the measures are apart, and the chart is neither a single
   value nor a scatter. It reads the
   decisions, so "a line with colour whose parts add up" is one gate.
-- **The output** writes the logits of forty-four heads, each a softmax over
+- **The output** writes the logits of fifty heads, each a softmax over
   the values that one place in the spec may take. It reads all three
   layers, so no unit exists only to carry a value forward.
 
@@ -857,14 +864,14 @@ them when it fills a slot, and the chart network trusts a filled slot.
 | `mark` | `bar`, `line`, `text`, `point`, `rect` |
 | dimension channel | `y`, `x`, `detail` |
 | dimension `type` | `nominal`, `ordinal`, `temporal`, `quantitative` |
-| measure `aggregate` | `none`, `mean`, `count` |
+| measure `aggregate` | `none`, `mean`, `count`, `median` |
 | `color` | `none`, `series`, `measures` |
 | first facet | `none`, `row`, `nested row`, `column` |
 | second facet | `none`, `column` |
 | `sort` | `none`, `ascending`, `-measure` |
 | `size` | `none`, `measure` |
 | `color.scale` | `categorical`, `ordinal`, `two hues` |
-| `measure.scale` | `sequential`, `diverging`, `log`, `ratio` |
+| `measure.scale` | `sequential`, `diverging`, `log`, `ratio`, `symlog` |
 | `measure.facet` | `none`, `row`, `column` |
 | `stack` | `stacked`, `grouped` |
 | `bin` | `none`, `binned` |
@@ -873,7 +880,7 @@ them when it fills a slot, and the chart network trusts a filled slot.
 | `bin.max` | `10`, `20`, `40` |
 | `time.unit` | `none`, `month` |
 | `line.points` | `no`, `yes` |
-| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid`, `alt.bars`, `alt.stacked`, `alt.treemap`, `alt.plain`, `alt.areas`, `alt.strip`, `alt.boxplot`, `alt.parallel`, `alt.line`, `alt.grouped`, `alt.axis`, `alt.axis2`, `alt.axis3`, `alt.colour`, `alt.colour2`, `alt.spread` | `no`, `yes` (one head each) |
+| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid`, `alt.bars`, `alt.stacked`, `alt.treemap`, `alt.plain`, `alt.areas`, `alt.strip`, `alt.boxplot`, `alt.parallel`, `alt.line`, `alt.grouped`, `alt.moment`, `alt.errorbars`, `alt.smooth`, `alt.path`, `alt.share`, `alt.dumbbell`, `alt.axis`, `alt.axis2`, `alt.axis3`, `alt.colour`, `alt.colour2`, `alt.spread` | `no`, `yes` (one head each) |
 
 The fragment is the most probable token of each head, written at its place
 in the spec. `none` means the property is left out. `series` adds a nominal
@@ -962,6 +969,7 @@ in the heatmap alternative:
 | `diverging` | values on both sides of zero | two hues that meet at zero |
 | `ratio` | a cross table whose values are reciprocal: there times back is 1 | a log scale with two hues that meet at 1 |
 | `log` | a factor of 100 or more between the values, all above zero | a log scale of one hue |
+| `symlog` | the same width where a log scale cannot be used because some value is zero or below: `reach` of 2 or more | a scale with equal steps for equal factors that runs through zero; one hue, or two that meet at zero where values lie below it |
 | `sequential` | otherwise | a plain ramp |
 
 Cross rates from 0.005 to 200 on a plain ramp show one dark column and
@@ -1114,8 +1122,8 @@ with a thin grey outline.
 
 ### Alternatives
 
-Most tables can be shown in more than one way. Twenty-six further heads say
-which other displays would work: twenty change the mark, five change where
+Most tables can be shown in more than one way. Thirty-one further heads say
+which other displays would work: twenty-five change the mark, five change where
 the columns are placed, and one is the other reading of a measure in groups. Each is a head of its own with the tokens
 `no` and `yes`, since several can hold at once, and the probability of
 `yes` is the score of the alternative. An alternative is offered if its
@@ -1143,6 +1151,11 @@ degree it is a slow ramp, so the score falls off near the limit:
 | treemap | bars over names with one measure | one row per name, at least 3 names, nothing below zero, no colour from a crossed column and no second facet | 100% |
 | bars | a matrix | none | 100% |
 | map of areas | bars or points over places by name | one row per place, at least 3 places, no colour; one measure and fewer than 26 places, where the map is not the chart already, or 2 measures or more, a map for each | 100% |
+| mean and spread (error bars) | bars that are means or medians | the same as every row | 100% |
+| density curve | bars that are means, or a histogram | bars: one measure, 8 rows or more for each bar, no panels; a histogram: always | 100% |
+| connected scatter | lines | exactly two measures, no colour, no panels, one row for each step | 100% |
+| shares of each bar | bars with a colour column | one row for each part, nothing below zero, the bars do not all add up to the same total already, the colour is no parent level | 100% |
+| the two ends, joined (dumbbell) | a range | none | 100% |
 | parallel lines | names with 3 measures or more | one row per name, at least 3 names, no colour from a crossed column and no second facet | 100% |
 | the bars or points under a form (`plain`) | a range, a density, a map, a map of areas, the table | none | 100% |
 | table | everything but a single value | none | 100%, falling to 95% from 30 to 300 rows |
@@ -1186,7 +1199,24 @@ several measures, each in a panel with an axis of its own: the bill and
 the tip by day are two rows of boxes side by side. A single line has an
 **area** under it also where it falls below zero, since one area fills
 to the zero line from either side; stacked bands do not, and are still
-refused there. Where named rows have
+refused there.
+
+Five more are drawn from what is read already. Where bars are means,
+the **mean and spread** shows each mean as a point with one standard
+deviation of its rows to either side, and from 8 rows per bar the
+**density curve** shows the whole distribution of each group as a
+smooth curve on one axis, a row for each group; a histogram has the
+same curve in place of its bins. Two measures along a date or a scale
+can be set against each other and joined in that order, a **connected
+scatter**: price against units sold, month by month, with the first and
+the last month named. Bars split by a colour can be drawn as **shares
+of each bar**, where totals that differ make the parts hard to compare;
+it is not offered where every bar already adds up to the same total,
+below zero, or where the colour is a parent of the bars. And a range
+can be drawn as **its two ends**, a point each with a rule between
+them. None of these needed a new reading of the table: the rows per
+mark, the number of measures, the order of the axis, the totals and
+the span were inputs before. Where named rows have
 many measures, a scatter shows two or three of them and bars show those
 that share an axis. **Parallel lines** show all: a line for each name
 across every measure, each measure on a scale of its own from its lowest
@@ -1232,6 +1262,15 @@ the network gives the spread it shows "the mean of reaction_ms", and
 where it gives the mean and a group has 8 rows or more it shows "the
 spread of ...". The mean keeps a probability of at least 30% beside a
 clear spread: it is what most readers expect first.
+
+Where the bars are an average, which average is a decision too. A
+measure with a long tail, such as 60 salaries of which four are many
+times the rest, has a mean that follows the few. The type network
+reports how lopsided the first measure is (`skew`), and from 1.5 on the
+chart network gives `median` in place of `mean`: the bar is then the
+middle row of its group, and its title says so. A bell stays a mean.
+The measure is taken as a whole, not group by group, so two groups far
+apart can look like one long tail.
 
 | Table | Reading |
 | --- | --- |
@@ -1433,7 +1472,7 @@ columns themselves, so the types a database reports are not needed.
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures, ties, what is found by value, codes and keys
-python3 python/chart_net.py        # 180 judged tables, and fidelity to the rule on 169,371 more
+python3 python/chart_net.py        # 197 judged tables, and fidelity to the rule on 179,334 more
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
@@ -1441,13 +1480,13 @@ cd web && npm test                 # TypeScript against Python, on every visual 
 python3 tests/external/compare.py usage.json ours.json   # against the charts of outside galleries, see below
 ```
 
-The visual suite has 102 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 105 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. 99 come out as expected, and 3 are targets that the networks do not
+chart shows in a diff. 102 come out as expected, and 3 are targets that the networks do not
 reach yet (see below). Every unit of the
 chart network fires in at least one of them.
 
@@ -1549,6 +1588,9 @@ through in the browser, chart by chart and alternative by alternative.
 | `countries_official_names` | 30 countries as the World Bank spells them, with three numbers: all are places, and a map for each number is one click away |
 | `bills_and_tips_by_day` | 120 bills and their tips by day: two means per day, and the rows or a box of each number as other choices |
 | `monthly_profit_with_losses` | 24 months of profit with losses: a line, and the area under it is offered, filled to zero from either side |
+| `salaries_by_department` | 60 salaries in 6 departments, four of them many times the rest: a long tail, so each bar is the median; every row, boxes, the mean with its spread and the curve of each department are one click away |
+| `visits_by_page_and_day` | visits to 8 pages on 7 days, from 0 to 90,000: bars, shares of each bar, and a heatmap whose colour has equal steps for equal factors and still a place for zero |
+| `price_and_demand_by_month` | price and units sold for 30 months: two lines, and the two set against each other and joined month by month |
 | `bills_by_day_sex` | restaurant bills by day, sex and smoker, many for each: bars of the mean, and every bill as a point or each group as a box one click away |
 
 ### Targets from the Vega-Lite gallery
@@ -1709,10 +1751,10 @@ short run of whole numbers as an order.
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 38 inputs and 111 probabilities of the chart network, the tokens,
+slot, the 40 inputs and 123 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
-network. All 124 agree: on a target the two languages must give the same wrong
+network. All 127 agree: on a target the two languages must give the same wrong
 answer. Numbers may differ in the last digits, since the two languages
 add in a different order; nothing else may differ.
 
@@ -1742,9 +1784,9 @@ recommendation. While the networks run, the layer code notes for every
 unit in how many of the layer's runs it was above zero and the highest
 value it reached: a layer of the chart network runs once, a layer of the
 cell encoder once for each different cell. The view lists the three
-networks layer by layer with a square for each unit, 637 in all, filled
+networks layer by layer with a square for each unit, 647 in all, filled
 where the unit was active and darker the more often or the more
-strongly; for the chart network it also lists the 38 inputs with their
+strongly; for the chart network it also lists the 40 inputs with their
 values and the token of each head with its probability. Pointing at a
 square, or pressing it on a phone, gives the label of the unit: its
 name, what it is for, the inputs it reads with their weights, and what
@@ -1852,6 +1894,16 @@ Type detection:
 
 Charts:
 
+- The median is chosen from the measure as a whole. Two groups far
+  apart with a bell each can look like one long tail, and a long tail
+  inside one group among many balanced ones can be missed.
+- The symlog scale is for a measure shown as colour. Bars and lines of
+  a measure that spans many powers of ten keep a plain axis.
+- The mean and spread shows one standard deviation of the rows, not the
+  uncertainty of the mean.
+- A date axis with steps missing is drawn as it is, with a line across
+  the gap. Breaking the line there needs the dates as numbers in the
+  type network, which reads the spacing of number columns only.
 - Evidence that values add up is one-sided. Whole numbers count as
   evidence, so percentages rounded to whole numbers and ratings from 1 to
   5 are stacked. Amounts with decimals that do add up, such as revenue
@@ -1904,7 +1956,8 @@ Charts:
   beside it, an order log becomes a scatter of orders.
 - A single repeated value among more than 200 rows is not noticed, and the
   measure is then not aggregated.
-- Where rows share a mark, the aggregate is the mean; whether a sum is
+- Where rows share a mark, the aggregate is the mean, or the median for
+  a long tail; whether a sum is
   meant cannot be seen from the shape.
 - The spread is read for one measure in one set of groups. With a second
   key (group and sex), with two measures, or with more than about 20
