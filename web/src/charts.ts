@@ -76,7 +76,7 @@ export function chartsLater(table: Table | null): [Result, (index: number) => Sp
 }
 
 const SCHEMA = { $schema: "https://vega.github.io/schema/vega-lite/v5.json" };
-const FORM_NAMES: Record<string, string> = { range: "ranges", density: "density", map: "map", areas: "map", table: "table" };
+const FORM_NAMES: Record<string, string> = { range: "ranges", density: "density", map: "map", areas: "map", table: "table", heatmap: "heatmap" };
 const MARK_NAMES: Record<string, string> = { bar: "bars", line: "line", text: "number", point: "scatter", rect: "heatmap" };
 const ALTERNATIVE_NAMES: Record<string, string> = {
   grid: "bubble grid",

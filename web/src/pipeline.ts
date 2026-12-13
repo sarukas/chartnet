@@ -444,6 +444,7 @@ function writtenSpec(r: Recommendation): Spec {
   if (r.form === "areas") return { ...SCHEMA, ...areasSpec(r) };
   if (r.form === "range") return { ...SCHEMA, ...rangeSpec(r) };
   if (r.form === "density") return { ...SCHEMA, ...densitySpec(r) };
+  if (r.form === "heatmap") return { ...SCHEMA, ...alternativeSpec(r, "heatmap") }; // days against the hours of the day: the grid of the lines
   if (r.mark === "rect") {
     // a cross table: the heatmap of its bars, both axes in the order of the table
     const spec = alternativeSpec(r, "heatmap");

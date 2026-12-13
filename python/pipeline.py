@@ -352,6 +352,8 @@ def written_spec(r):
         return {**schema, **range_spec(r)}
     if r["form"] == "density":
         return {**schema, **density_spec(r)}
+    if r["form"] == "heatmap":                   # days against the hours of the day: the grid of the lines
+        return {**schema, **alternative_spec(r, "heatmap")}
     first = r["measures"][0]
     if r["mark"] == "rect":                      # a cross table: the heatmap of its bars, both axes in the order of the table
         spec = alternative_spec(r, "heatmap")

@@ -276,6 +276,8 @@ L3.unit("areas", merge({"areas_ok": 1}, r("many_places")), -1)
 L3.unit("line_alt", merge(r("in_order"), r("three_values"), NOT_BARS), -1)
 # a date on the axis and its hours as the colour are one moment: one line over days and hours together
 L3.unit("moment", merge({"time": 1, "hours": 1, "has_series": 1}, r("key_repeats", -1)), -2)
+# and with one measure they are a grid of day against hour: 24 lines cross where a grid shows the rhythm of the day
+L3.unit("day_hour", merge({"time": 1, "hours": 1, "has_series": 1}, r("key_repeats", -1), r("several_measures", -1)), -2)
 # stacked bars side by side: the same bars, each part from zero. Counted rows stack whether or not they repeat.
 L3.unit("groupable", merge(r("coloured"), r("adds_up"), r("several"), r("some_measures"), r("key_repeats", -1), NOT_BARS), -3)
 L3.unit("groupable_counted", merge(r("coloured"), r("several"), r("some_measures", -1), NOT_BARS), -1)
@@ -312,7 +314,7 @@ HEADS = [
     # the probability of yes is the score of the alternative.
     ("bin", ["none", "binned"]),
     # A drawing of its own in place of the bars, lines or points that the other heads describe.
-    ("form", ["plain", "range", "density", "map", "areas", "table"]),
+    ("form", ["plain", "range", "density", "map", "areas", "table", "heatmap"]),
     # What the spec is told about the axes and the marks.
     ("measure.zero", ["zero", "free"]),                   # the measure axis starts at zero, or where the values are
     ("bin.max", ["10", "20", "40"]),                      # how many bins a histogram may have
@@ -418,6 +420,7 @@ ROWS_OUT = [
     ({"position": 3 * G}, -G / 2),                      # form = map        places, whatever else the table looks like
     ({"areas": 2 * G}, -G / 2),                         # form = areas      many places by name, a value each
     ({"records": 2 * G}, -G / 2),                       # form = table      nothing to draw: the rows themselves
+    ({"day_hour": 2 * G}, -G / 2),                      # form = heatmap    the days against the hours of the day
     ({}, G / 2),                                        # measure.zero = zero   bars are lengths: always from zero
     ({"free": 2 * G}, -G / 2),                          # measure.zero = free
     ({}, G / 2),                                        # bin.max = 10
@@ -438,7 +441,7 @@ ROWS_OUT = [
     ({}, 0),                                            # alt.area = no
     alt("area", {"area": 2 * G, "area1": 2 * G}),
     ({}, 0),                                            # alt.heatmap = no
-    alt("heatmap", {"heatmap": 2 * G, "heatmap_f": 2 * G, "panels": -2 * G, "matrix": -4 * G}),
+    alt("heatmap", {"heatmap": 2 * G, "heatmap_f": 2 * G, "panels": -2 * G, "matrix": -4 * G, "day_hour": -4 * G}),
     ({}, 0),                                            # alt.scatter = no
     alt("scatter", {"scatter": 2 * G}),
     ({}, 0),                                            # alt.bubble = no
@@ -453,7 +456,7 @@ ROWS_OUT = [
     ({}, 0),                                            # alt.treemap = no
     alt("treemap", {"treemap": 2 * G}),                 # the values as areas, nested in their parent level
     ({}, 0),                                            # alt.plain = no
-    alt("plain", {"range": 2 * G, "density": 2 * G, "position": 2 * G, "areas": 2 * G, "records": 2 * G}),   # the bars or points that the form replaced
+    alt("plain", {"range": 2 * G, "density": 2 * G, "position": 2 * G, "areas": 2 * G, "records": 2 * G, "day_hour": 2 * G}),   # the bars or points that the form replaced
     ({}, 0),                                            # alt.areas = no
     alt("areas", {"areas_ok": 2 * G, "areas_many": 2 * G, "areas": -2 * G, "position": -2 * G}),   # a map of areas where bars are the first choice
     ({}, 0),                                            # alt.strip = no
@@ -580,6 +583,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
     adds_up = whole or parts or shares or counted
     stacked = adds_up and (one_per_mark or counted) and not (lone and not one_per_mark)
     mark = "text" if lone else "point" if scatter else "line" if line else "rect" if matrix else "bar"
+    day_hour = kind == "temporal" and line and bool(series) and bool(hours) and one_per_mark and measures == 1
     areas_ok = geo and measures == 1 and one_per_mark and not series and distinct >= 3
     areas = areas_ok and distinct >= 26
     records = kind == "categorical" and counted and (rows - distinct) - TOLERANCE * rows <= 0.5 and not lone
@@ -593,7 +597,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
             measure_facet,
             "stacked" if stacked else "grouped",
             "binned" if hist else "none",
-            "map" if position else "table" if records else "areas" if areas else "range" if kind == "categorical" and span and distinct >= 6 and one_per_mark
+            "map" if position else "heatmap" if day_hour else "table" if records else "areas" if areas else "range" if kind == "categorical" and span and distinct >= 6 and one_per_mark
             else "density" if scatter and rows >= 1000 else "plain",
             "free" if (line or scatter_n) and floor >= 0.5 else "zero",
             "40" if rows >= 400 else "20" if rows >= 100 else "10",
@@ -607,7 +611,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 kind == "categorical" and 2 <= distinct <= 6 and not series and together < 2
                 and one_per_mark and not negative and not panels,                  # pie
                 line and one_per_mark and ((color != "none" and not negative) or (measures == 1 and not series)),        # area
-                (color != "none" and not scatter and not (facet1 and nested) and not panels and not matrix)
+                (color != "none" and not scatter and not (facet1 and nested) and not panels and not matrix and not day_hour)
                 or bool(facet1 and not nested and not facet2 and not series and measures == 1 and not lone and not scatter),   # heatmap
                 measures == 2 and distinct >= 5 and not scatter_c,                 # scatter
                 measures == 3 and distinct >= 5 and not negative and not (scatter_c and size),     # bubble
@@ -617,7 +621,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 kind == "categorical" and measures == 1 and one_per_mark and not negative and not series
                 and not facet2 and distinct >= 3,                                  # treemap
                 bool(position) or (kind == "categorical" and span and distinct >= 6 and one_per_mark)
-                or (scatter and rows >= 1000) or areas or records,                 # plain: the chart without its form
+                or (scatter and rows >= 1000) or areas or records or day_hour,     # plain: the chart without its form
                 (areas_ok and not areas and not position) or bool(
                     geo and measures >= 2 and one_per_mark and not series and distinct >= 3
                     and not position),                                             # areas: a map where bars are the first choice
@@ -932,8 +936,12 @@ JUDGED = [
      dict(measures=0, whole=False), {"dimension.channel": "x", "bin": "binned", "bin.max": "40"}),
     ("60 ages: ten bins are enough", "numeric", 30, 60, B, "quantitative", "count", "none",
      dict(measures=0, whole=False), {"dimension.channel": "x", "bin": "binned", "bin.max": "10"}),
-    ("a reading for each hour of 30 days: 24 lines, or one line over the days and hours", "temporal", 30, 720, L, "temporal", "none", "series",
-     dict(series=24, keys=720, series_ordered=True, hours=True, whole=False), {"color.scale": "two hues", "alt.moment": "yes"}),
+    ("a reading for each hour of 30 days: day against hour as a grid of colours; the 24 lines, or one line over the days and hours, one click away", "temporal", 30, 720, L, "temporal", "none", "series",
+     dict(series=24, keys=720, series_ordered=True, hours=True, whole=False), {"form": "heatmap", "alt.plain": "yes", "alt.heatmap": "no", "color.scale": "two hues", "alt.moment": "yes"}),
+    ("two readings for each hour of 30 days: a grid has one colour for a cell, so the lines stay", "temporal", 30, 720, L, "temporal", "none", "series",
+     dict(series=24, keys=720, series_ordered=True, hours=True, whole=False, measures=2, together=1), {"form": "plain"}),
+    ("a reading by day for each of 24 sensors: no hours, so lines", "temporal", 30, 720, L, "temporal", "none", "series",
+     dict(series=24, keys=720, series_ordered=True, whole=False), {"form": "plain", "alt.heatmap": "yes"}),
     ("the same without an hour column: 24 stations", "temporal", 30, 720, L, "temporal", "none", "none",
      dict(facet1=24, keys=720, whole=False), {"alt.moment": "no"}),
     ("a log of 900 events on 300 days, no measure: counted by the month", "temporal", 300, 900, L, "temporal", "count", "none",

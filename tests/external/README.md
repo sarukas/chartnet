@@ -469,7 +469,10 @@ bars for a value per country, a map for coordinates.
    year, and outlines below countries and US states: counties and
    communes are known as codes now, and have no shapes.
 2. A date with its hour as one moment as the first choice: it is an
-   alternative since the sixth run. A square matrix is read since then.
+   alternative since the sixth run, and one measure by day and hour is
+   now a heatmap. `trentino_temperature` has a second number beside the
+   temperature, so it stays 24 lines and still differs from the
+   gallery's heatmap. A square matrix is read since the sixth run.
 3. A box where a table has so many keys that a bar has fewer than 5
    rows; points are offered there since the seventh run, also for
    several measures.

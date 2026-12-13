@@ -26,6 +26,8 @@ def kinds(r):
         first = {"map"}
     elif form == "table":
         first = {"table"}
+    elif form == "heatmap":
+        first = {"heatmap"}
     elif form == "density":
         first = {"density2d"}
     elif form == "range":
@@ -59,7 +61,7 @@ def kinds(r):
 
 def said(r):
     place = lambda key, name: f", {name} {r[key]}" if r[key] else ""
-    form = {"map": "map", "density": "density", "range": "ranges", "areas": "map of areas", "table": "table"}.get(r.get("form"))
+    form = {"map": "map", "density": "density", "range": "ranges", "areas": "map of areas", "table": "table", "heatmap": "heatmap"}.get(r.get("form"))
     what = form or ("histogram" if r["bin"] == "binned" else {"bar": "bars", "line": "line", "point": "points", "rect": "heatmap", "text": "number"}[r["mark"]])
     by = f" by {r['dim']}" if r["dim"] else ""
     agg = {"mean": "mean ", "count": "count ", "none": ""}[r["aggregate"]]

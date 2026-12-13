@@ -707,8 +707,9 @@ An **hour of the day**: a column of whole numbers from 0 to 24 with 13
 different values or more. Twelve could be the months and fewer could be
 anything; the days of a month and the weeks of a year go beyond 24. The
 input `hours` is on where such a column is the colour beside a date on
-the axis. The two are then one moment in two columns, and the chart
-network offers them as that (see the alternatives).
+the axis. The two are then one moment in two columns. With one measure
+the chart network draws them as a grid of day against hour, and it
+offers them as one line (see the forms and the alternatives).
 
 A **cross table written wide**: the table has three measure columns or
 more, at least 85% of their titles are values of the dimension, the
@@ -759,7 +760,7 @@ finding too.
 ## The chart network
 
 [`python/chart_net.py`](python/chart_net.py): 38 inputs → 110 ReLU (ramps)
-→ 26 ReLU (decisions) → 31 ReLU (alternatives and details) → 110 logits. Each layer
+→ 26 ReLU (decisions) → 32 ReLU (alternatives and details) → 111 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
@@ -867,7 +868,7 @@ them when it fills a slot, and the chart network trusts a filled slot.
 | `measure.facet` | `none`, `row`, `column` |
 | `stack` | `stacked`, `grouped` |
 | `bin` | `none`, `binned` |
-| `form` | `plain`, `range`, `density`, `map`, `areas`, `table` |
+| `form` | `plain`, `range`, `density`, `map`, `areas`, `table`, `heatmap` |
 | `measure.zero` | `zero`, `free` |
 | `bin.max` | `10`, `20`, `40` |
 | `time.unit` | `none`, `month` |
@@ -1012,6 +1013,7 @@ offered as the alternative `plain`, so nothing is lost by the form.
 | `map` | a position | a point for each row at its longitude and latitude, over the outlines of the countries, in a Mercator projection cut to the points with a margin; a measure that is no coordinate is the size, a grouping column of up to 10 values the colour |
 | `areas` | the dimension is a place by its name, with one measure, one row per place, no colour, and 26 places or more | each country or US state filled with a colour for its value, the others in grey; the world is cut to the countries of the table, the United States are drawn whole |
 | `table` | names that do not repeat and no measure | the table itself |
+| `heatmap` | dates on the axis, the hour of the day as the colour (the input `hours`), one measure, one row for each day and hour | the days across, the 24 hours down, each cell coloured by the value; values on both sides of zero in two hues that meet at zero |
 
 They answer different questions about the same marks. A range says
 that two numbers of a row belong together as one length; side by side as
@@ -1197,10 +1199,14 @@ crossed with the first the panels are also a grid, so the heatmap is
 offered for them too.
 
 A temperature for each hour of 14 days has three good pictures, and all
-three are there. The recommendation is one chart with a line for each
-hour, in two hues with a gradient each: how each hour of the day moves
-over the two weeks. The heatmap of day against hour is one alternative.
-The other is **one line over days and hours**: the hour is added to its
+three are there. The recommendation is the heatmap of day against hour:
+24 lines cross each other, and a grid shows the rhythm of the day down
+each column and the change over the two weeks along each row at once.
+It is a form, like the range and the maps, so the chart under it is one
+alternative: one chart with a line for each hour, in two hues with a
+gradient each. With two measures the lines stay the first choice, since
+a cell has one colour. The other alternative is **one line over days
+and hours**: the hour is added to its
 date, the colour has nothing left to say, and the 336 readings are one
 line with a wave for each day. Adding the hour is a respelling of the
 date, done where the spec is written; that the two columns are one
@@ -1427,7 +1433,7 @@ columns themselves, so the types a database reports are not needed.
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures, ties, what is found by value, codes and keys
-python3 python/chart_net.py        # 178 judged tables, and fidelity to the rule on 169,371 more
+python3 python/chart_net.py        # 180 judged tables, and fidelity to the rule on 169,371 more
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
@@ -1534,7 +1540,7 @@ through in the browser, chart by chart and alternative by alternative.
 | `population_us_states` | the 50 states: the names are found among the states and not among the countries, so the map is the United States |
 | `staff_list` | 14 people with role, office and team and no number: the table itself |
 | `county_codes` | 34 counties with a code that rises down the table and a rate: the code is a key, so bars of the rate and no scatter of code against rate |
-| `temperature_day_hour` | a temperature for each hour of 14 days, all on one scale: one chart with a line per hour in two hues with a gradient each; day against hour as a heatmap and one line over days and hours are one click away |
+| `temperature_day_hour` | a temperature for each hour of 14 days: day against hour as a heatmap; a line per hour in two hues with a gradient each, and one line over days and hours, are one click away |
 | `revenue_multipliers` | revenue written as `$12k`, `$3.5M` and `$1.25bn` in one column, staff as `40` and `1.2k`: the multipliers are worked out and the dollar stays the unit |
 | `distances_wide` | the distances between 16 cities with a column for each city: read as a row for each pair and drawn as a matrix, without a number in each of the 256 cells |
 | `shops_unnamed_coordinates` | shops with columns `y` and `x`: no title says latitude, but the numbers do, so the rows are places on a map |
@@ -1676,8 +1682,8 @@ Five of the faults that the first run turned up are repaired, in the
 networks: files cut by spaces, the mean where a spread is meant, bars
 for named rows with many numbers, ratings taken for running numbers,
 and a square matrix taken for a table of measures. A date with its hour
-in a second column is seen and offered as one line, though not as the
-first choice. Codes with a zero in front and ids in no order are set
+in a second column is seen: one measure is drawn as a grid of day
+against hour, and one line over both is offered. Codes with a zero in front and ids in no order are set
 aside since the seventh run, and a map for each number of a place is
 offered. What is left is under the limits: ids that repeat or that
 another number follows, outlines below countries and states, and a
@@ -1703,7 +1709,7 @@ short run of whole numbers as an order.
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 38 inputs and 110 probabilities of the chart network, the tokens,
+slot, the 38 inputs and 111 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
 network. All 124 agree: on a target the two languages must give the same wrong
@@ -1736,7 +1742,7 @@ recommendation. While the networks run, the layer code notes for every
 unit in how many of the layer's runs it was above zero and the highest
 value it reached: a layer of the chart network runs once, a layer of the
 cell encoder once for each different cell. The view lists the three
-networks layer by layer with a square for each unit, 636 in all, filled
+networks layer by layer with a square for each unit, 637 in all, filled
 where the unit was active and darker the more often or the more
 strongly; for the chart network it also lists the 38 inputs with their
 values and the token of each head with its probability. Pointing at a
@@ -1823,8 +1829,9 @@ Type detection:
 - **A lone scale of many values is measured only beside names.** With no
   text column, or with a date, it stays the dimension.
 - **A date and an hour in two columns are one moment only as an
-  alternative.** The recommendation stays a line for each hour in two
-  hues; one line over the days and hours is one click away. The hour
+  alternative.** The recommendation is the grid of day against hour for
+  one measure, and a line for each hour in two hues for more; one line
+  over the days and hours is one click away. The hour
   must be whole numbers from 0 to 24 with 13 different values or more:
   half hours, `14:00` in a column of its own, opening hours from 9 to
   17, and minutes in a third column are not put together.
