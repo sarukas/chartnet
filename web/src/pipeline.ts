@@ -463,7 +463,7 @@ function writtenSpec(r: Recommendation): Spec {
     delete spec.mark;
     spec.layer = [
       { mark: "rect", encoding: { color: colour } },
-      { mark: { type: "text", fontSize: 10 }, encoding: { text: { field: "value", type: "quantitative", format: ".3~g" } } },
+      { transform: [{ calculate: CELL_TEXT, as: "said" }], mark: { type: "text", fontSize: 10 }, encoding: { text: { field: "said", type: "nominal" } } },
     ];
     spec.width = { step: 48 };
     spec.height = { step: 26 };
@@ -680,6 +680,8 @@ function paint(spec: any, two = false): void {
 }
 
 // Large numbers on an axis are written short: 1.2M, not 1,200,000.
+// The number in a cell of a matrix: three digits, and thousands written short (9.21k, not 9.21e+3).
+const CELL_TEXT = "datum.value === null ? '' : abs(datum.value) >= 1000 ? format(datum.value, '.3~s') : format(datum.value, '.3~g')";
 const COMPACT = "abs(datum.value) >= 10000 ? format(datum.value, '~s') : datum.label";
 const DRAWN_AS_ONE = ["arc", "rect", "geoshape", "text", "area", "boxplot"]; // marks that a legend does not dim
 

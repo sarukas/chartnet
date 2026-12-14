@@ -372,7 +372,7 @@ ALTERNATIVES = ["table", "columns", "dots", "pie", "area", "heatmap", "scatter",
 # Among alternatives that work equally well, the one that changes least
 # comes first. A bias per head keeps that order in the scores. It is small
 # against a gate (12), and larger than the noise a soft header leaves in a count.
-NEAREST = ["plain", "dots", "dumbbell", "strip", "boxplot", "errorbars", "smooth", "stacked", "grouped", "share", "columns", "line", "moment", "area", "pie", "treemap",
+NEAREST = ["plain", "smooth", "dots", "dumbbell", "strip", "boxplot", "errorbars", "stacked", "grouped", "share", "columns", "line", "moment", "area", "pie", "treemap",
            "areas", "heatmap", "grid", "bars", "scatter", "path", "bubble", "parallel", "table"]
 EDGE = {a: 2.1 * (len(NEAREST) - 1 - i) / (len(NEAREST) - 1) for i, a in enumerate(NEAREST)}
 

@@ -368,8 +368,8 @@ def written_spec(r):
             colour.setdefault("scale", {})["range"] = ["#f7fbff", "#6baed6"]
         del spec["mark"]
         spec["layer"] = [{"mark": "rect", "encoding": {"color": colour}},
-                         {"mark": {"type": "text", "fontSize": 10},
-                          "encoding": {"text": {"field": "value", "type": "quantitative", "format": ".3~g"}}}]
+                         {"transform": [{"calculate": CELL_TEXT, "as": "said"}], "mark": {"type": "text", "fontSize": 10},
+                          "encoding": {"text": {"field": "said", "type": "nominal"}}}]
         spec["width"], spec["height"] = {"step": 48}, {"step": 26}
         return {**schema, **spec}
     if r["mark"] == "point" and r["channel"] == "detail":
@@ -585,6 +585,8 @@ def paint(spec, two=False):
                 paint(spec[key], two)
 
 
+# The number in a cell of a matrix: three digits, and thousands written short (9.21k, not 9.21e+3).
+CELL_TEXT = "datum.value === null ? '' : abs(datum.value) >= 1000 ? format(datum.value, '.3~s') : format(datum.value, '.3~g')"
 # Large numbers on an axis are written short: 1.2M, not 1,200,000.
 COMPACT = "abs(datum.value) >= 10000 ? format(datum.value, '~s') : datum.label"
 DRAWN_AS_ONE = ("arc", "rect", "geoshape", "text", "area", "boxplot")    # marks that a legend does not dim

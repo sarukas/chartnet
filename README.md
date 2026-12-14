@@ -972,6 +972,14 @@ in the heatmap alternative:
 | `symlog` | the same width where a log scale cannot be used because some value is zero or below: `reach` of 2 or more | a scale with equal steps for equal factors that runs through zero; one hue, or two that meet at zero where values lie below it |
 | `sequential` | otherwise | a plain ramp |
 
+Trips between 8 stations show `symlog` on the first chart: nothing from
+a station to itself, 20 to 26,000 between the others. A plain ramp
+shows the three large stations and leaves the rest one pale colour; a
+log scale has no place for the zeros on the diagonal. Visits by page
+and day show it on the heatmap offered beside the bars. The number in
+each cell of a matrix is written short from a thousand up, 15.3k and
+not 1.53e+4.
+
 Cross rates from 0.005 to 200 on a plain ramp show one dark column and
 nothing else. As ratios they show what the table is: the rate from A to B
 in one hue, its inverse from B to A in the other, and 1 on the diagonal.
@@ -1173,11 +1181,15 @@ the measures are in panels: they would need the channel that the measures
 hold.
 
 The alternatives are ranked by score. Among those that work equally well,
-the one that changes least comes first: the plain form, dots, every row,
-boxes, stacked bars, columns, area, pie, treemap, map of areas, heatmap,
+the one that changes least comes first: the plain form, the density
+curve, dots, the two ends of a range, every row, boxes, the mean and
+spread, stacked bars, bars side by side, shares, columns, area, pie, treemap, map of areas, heatmap,
 grid, bars, scatter, bubbles, parallel lines, table. A matrix offers neither dots nor a heatmap: it is one. Dots keep everything but the mark; a table drops
 the chart. This order is a small bias on each head, so it shows in the
-scores: 99.97% for dots, 99.75% for a table.
+scores: 99.97% for the curve, 99.75% for a table. The density curve
+comes before dots and every row because it answers the question bars of
+a mean or a median leave open, how the rows of each group are spread,
+in one picture that stays readable at any number of rows.
 
 A treemap shows the values as areas, and is the one alternative that
 gains from a hierarchy: where the names have a parent level, the parents
@@ -1480,13 +1492,13 @@ cd web && npm test                 # TypeScript against Python, on every visual 
 python3 tests/external/compare.py usage.json ours.json   # against the charts of outside galleries, see below
 ```
 
-The visual suite has 105 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 106 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. 102 come out as expected, and 3 are targets that the networks do not
+chart shows in a diff. 103 come out as expected, and 3 are targets that the networks do not
 reach yet (see below). Every unit of the
 chart network fires in at least one of them.
 
@@ -1590,6 +1602,7 @@ through in the browser, chart by chart and alternative by alternative.
 | `monthly_profit_with_losses` | 24 months of profit with losses: a line, and the area under it is offered, filled to zero from either side |
 | `salaries_by_department` | 60 salaries in 6 departments, four of them many times the rest: a long tail, so each bar is the median; every row, boxes, the mean with its spread and the curve of each department are one click away |
 | `visits_by_page_and_day` | visits to 8 pages on 7 days, from 0 to 90,000: bars, shares of each bar, and a heatmap whose colour has equal steps for equal factors and still a place for zero |
+| `trips_between_stations` | trips between 8 stations, none from a station to itself and from 20 to 26,000 between the others: a matrix whose colour has equal steps for equal factors, so the small stations show, and still a place for the zeros |
 | `price_and_demand_by_month` | price and units sold for 30 months: two lines, and the two set against each other and joined month by month |
 | `bills_by_day_sex` | restaurant bills by day, sex and smoker, many for each: bars of the mean, and every bill as a point or each group as a box one click away |
 
@@ -1758,7 +1771,7 @@ The parity test compares the clean table, the orientation, the header, every rol
 slot, the 40 inputs and 123 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
-network. All 127 agree: on a target the two languages must give the same wrong
+network. All 128 agree: on a target the two languages must give the same wrong
 answer. Numbers may differ in the last digits, since the two languages
 add in a different order; nothing else may differ.
 
