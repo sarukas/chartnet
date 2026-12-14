@@ -372,6 +372,8 @@ def written_spec(r):
                           "encoding": {"text": {"field": "said", "type": "nominal"}}}]
         spec["width"], spec["height"] = {"step": 48}, {"step": 26}
         return {**schema, **spec}
+    if r["form"] == "pairs":
+        return {**schema, **pairs_spec(r)}
     if r["mark"] == "point" and r["channel"] == "detail":
         return {**schema, **scatter_spec(r, *r["scatter_measures"][:3 if r["size"] == "measure" else 2], label=di)}
     if r["mark"] == "point" and r["size"] == "measure":
@@ -527,6 +529,61 @@ def scatter_spec(r, xi, yi, zi=None, label=None):
     faceted = "row" in enc or "column" in enc
     return {"data": {"values": values}, "mark": {"type": "point", "filled": True, "opacity": 0.7},
             "encoding": enc, "width": 180 if faceted else 300, "height": 120 if faceted else 220}
+
+
+def pair_columns(r):
+    """The columns set against each other: every measure, and before them the axis of a scatter over a number."""
+    return ([r["di"]] if r["mark"] == "point" and r["type"] == "quantitative" else []) + list(r["measures"])
+
+
+def pair_panels(r):
+    """What the panels of pairs share: the rows, with a field for each column, and a function that
+    writes one panel. The names label the points, and a parent level or the colour column colours them."""
+    names, cols = r["titles"], pair_columns(r)
+    label = r["di"] if r["di"] not in cols else None
+    parent = parent_of(r)
+    values = []
+    for row in r["grid"]:
+        v = {f"m{k}": parse_number(row[c]) for k, c in enumerate(cols)}
+        if label is not None:
+            v["label"] = row[label]
+        if parent is not None:
+            v["series"] = row[parent]
+        values.append(v)
+    agg = {"aggregate": r["aggregate"]} if r["aggregate"] != "none" else {}
+
+    def panel(x, y, side, x_named=True, y_named=True):
+        enc = {}
+        for axis, k, named in (("x", x, x_named), ("y", y, y_named)):
+            enc[axis] = {"field": f"m{k}", "type": "quantitative", "title": names[cols[k]], "scale": {"zero": False}, **agg}
+            if not named:                    # the same axis is named once, at the edge of the grid
+                enc[axis]["axis"] = {"title": None, "labels": False, "ticks": False}
+        if label is not None:
+            enc["detail"] = {"field": "label", "type": "nominal", "title": names[label]}
+        if parent is not None:
+            enc["color"] = colour_of(r, parent)
+        enc["tooltip"] = [*([{"field": "label", "title": names[label]}] if label is not None else []),
+                          *({"field": f"m{k}", "title": names[cols[k]], **agg} for k in (x, y))]
+        return {"mark": {"type": "point", "filled": True, "opacity": 0.7, "size": 40 if side >= 120 else 16},
+                "encoding": enc, "width": side, "height": side}
+    return values, len(cols), panel
+
+
+def pairs_spec(r):
+    """Every pair of the measures, a panel each, with no limit to their number: each column of
+    panels shares its measure along x, each row its measure along y, and each pair is drawn once.
+    The panels shrink as the measures grow in number, down to 70 points a side."""
+    values, n, panel = pair_panels(r)
+    side = max(70, min(200, math.floor(600 / (n - 1))))
+    rows = [{"hconcat": [panel(x, y, side, x_named=y == n - 1, y_named=x == 0) for x in range(y)], "spacing": 8}
+            for y in range(1, n)]
+    return {"data": {"values": values}, "vconcat": rows, "spacing": 8}
+
+
+def against_spec(r, base):
+    """One measure along x in every panel, each of the other measures along y in a panel of its own."""
+    values, n, panel = pair_panels(r)
+    return {"data": {"values": values}, "columns": 3, "concat": [panel(base, y, 180) for y in range(n) if y != base]}
 
 
 def parent_of(r):
@@ -1112,6 +1169,10 @@ def alternative_spec(r, name):
         return parallel_spec(r)
     if name == "moment":
         return moment_spec(r)
+    if name == "pairs":
+        return pairs_spec(r)
+    if name.startswith("against:"):
+        return against_spec(r, int(name[8:]))
     if r["form"] != "plain":                     # every other alternative is drawn from the bars or points under the form
         r = {**r, "form": "plain"}
     if name == "plain":
@@ -1241,8 +1302,11 @@ def ranked_alternatives(r):
 def alternatives(r, threshold=0.5):
     """The workable alternatives, best first: (name, score, spec)."""
     out = []
-    for a, p in ranked_alternatives(r):
-        if p > threshold:
+    for name, p in ranked_alternatives(r):
+        if p <= threshold:
+            continue
+        # one measure against the others is written once for each measure: `against:0`, `against:1`, ...
+        for a in ([f"against:{k}" for k in range(len(pair_columns(r)))] if name == "against" else [name]):
             spec = alternative_spec(r, a)
             paint(spec, r["color_scale"] == "two hues")      # the same palette as the chart it stands beside
             dress(spec)

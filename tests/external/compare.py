@@ -12,7 +12,7 @@ import sys
 # Kinds of chart the networks can draw at all, and those they cannot.
 OUT_OF_REACH = {"circularpacking", "sunburst", "dendrogram", "sankey", "chord", "network", "arc",
                 "venn", "wordcloud", "waffle", "spider",
-                "correlogram", "streamgraph", "circularbarplot", "3d", "slope", "waterfall", "funnel", "candlestick",
+                "streamgraph", "circularbarplot", "3d", "slope", "waterfall", "funnel", "candlestick",
                 "donut", "connection", "hexbinmap", "pca"}
 
 
@@ -28,6 +28,8 @@ def kinds(r):
         first = {"table"}
     elif form == "heatmap":
         first = {"heatmap"}
+    elif form == "pairs":
+        first = {"correlogram", "scatter"}
     elif form == "density":
         first = {"density2d"}
     elif form == "range":
@@ -49,7 +51,8 @@ def kinds(r):
              "stacked": {"stackedbar"}, "table": {"table"}, "treemap": {"treemap"}, "areas": {"map"},
              "strip": {"beeswarm"}, "boxplot": {"boxplot"}, "parallel": {"parallel"},
              "line": {"line"}, "grouped": {"groupedbar"}, "smooth": {"density", "violin", "ridgeline"},
-             "path": {"connectedscatter"}, "share": {"stackedbar"}, "errorbars": {"errorbar"}, "dumbbell": {"lollipop"}}
+             "path": {"connectedscatter"}, "share": {"stackedbar"}, "errorbars": {"errorbar"}, "dumbbell": {"lollipop"},
+             "pairs": {"correlogram"}, "against": {"scatter"}}
     other = set().union(*(names.get(a, set()) for a in r["alternatives"]))
     if "plain" in r["alternatives"]:             # the bars or points under a form
         other |= {"scatter"} if mark == "point" else {"barplot"}
@@ -62,7 +65,7 @@ def kinds(r):
 
 def said(r):
     place = lambda key, name: f", {name} {r[key]}" if r[key] else ""
-    form = {"map": "map", "density": "density", "range": "ranges", "areas": "map of areas", "table": "table", "heatmap": "heatmap"}.get(r.get("form"))
+    form = {"map": "map", "density": "density", "range": "ranges", "areas": "map of areas", "table": "table", "heatmap": "heatmap", "pairs": "every pair of the measures"}.get(r.get("form"))
     what = form or ("histogram" if r["bin"] == "binned" else {"bar": "bars", "line": "line", "point": "points", "rect": "heatmap", "text": "number"}[r["mark"]])
     by = f" by {r['dim']}" if r["dim"] else ""
     agg = {"mean": "mean ", "median": "median ", "count": "count ", "none": ""}[r["aggregate"]]

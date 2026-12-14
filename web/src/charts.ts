@@ -3,7 +3,7 @@
 // the page's own thread and in a worker beside it.
 import { INPUTS, PLACEMENTS } from "./net/chartNet";
 import { Trace, traced } from "./net/layers";
-import { NoChart, Recommendation, Spec, Table, alternatives, cleanText, fullSpec, placementLabel, recommend } from "./pipeline";
+import { NoChart, Recommendation, Spec, Table, alternatives, cleanText, pairColumns, fullSpec, placementLabel, recommend } from "./pipeline";
 
 export interface ChartOption {
   name: string; // "recommended", or the name of the alternative
@@ -62,7 +62,7 @@ export function chartsLater(table: Table | null): [Result, (index: number) => Sp
       ...others.map((a) => ({
         name: a.name,
         // another placement of the columns says what it moves: "product on the axis"
-        label: PLACEMENTS.includes(a.name) ? placementLabel(r, a.name) : (ALTERNATIVE_NAMES[a.name] ?? (a.name === "plain" ? (MARK_NAMES[r.mark] ?? r.mark) : a.name)),
+        label: PLACEMENTS.includes(a.name) ? placementLabel(r, a.name) : a.name.startsWith("against:") ? `against ${r.titles[pairColumns(r)[Number(a.name.slice(8))]]}` : (ALTERNATIVE_NAMES[a.name] ?? (a.name === "plain" ? (MARK_NAMES[r.mark] ?? r.mark) : a.name)),
         // a placement is ranked by its head, and shown with the probability the type network gave it
         score: PLACEMENTS.includes(a.name) ? r.inputs[INPUTS.indexOf(`${a.name}_tie`)] : a.score,
         spec: null,
@@ -76,7 +76,7 @@ export function chartsLater(table: Table | null): [Result, (index: number) => Sp
 }
 
 const SCHEMA = { $schema: "https://vega.github.io/schema/vega-lite/v5.json" };
-const FORM_NAMES: Record<string, string> = { range: "ranges", density: "density", map: "map", areas: "map", table: "table", heatmap: "heatmap" };
+const FORM_NAMES: Record<string, string> = { range: "ranges", density: "density", map: "map", areas: "map", table: "table", heatmap: "heatmap", pairs: "every pair" };
 const MARK_NAMES: Record<string, string> = { bar: "bars", line: "line", text: "number", point: "scatter", rect: "heatmap" };
 const ALTERNATIVE_NAMES: Record<string, string> = {
   grid: "bubble grid",
@@ -90,4 +90,5 @@ const ALTERNATIVE_NAMES: Record<string, string> = {
   smooth: "density curve",
   path: "connected scatter",
   share: "shares of each bar",
+  pairs: "every pair",
 };

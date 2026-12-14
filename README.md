@@ -35,7 +35,8 @@ then decides the display:
   a dimension;
 - **text** for a single value, with nothing to split it by;
 - a **scatter** where the rows are things and not steps of a series: every
-  row is a point, two measures are the axes, a further measure is the size;
+  row is a point, two measures are the axes, a third is the size, and
+  from four measures on every pair of them gets a panel of its own;
 - a **range** where two numbers are a start and an end: a bar from one
   to the other for each name;
 - a **density** where a scatter has so many points that they hide each
@@ -64,7 +65,9 @@ then decides the display:
   columns, a line, stacked bars or bars side by side, an area, a pie, a
   treemap, a map of areas, a heatmap, a scatter, bubbles, every row as a
   point, a box per group, the mean with its spread, the curve of a
-  distribution, parallel lines across the measures, two measures set
+  distribution, parallel lines across the measures, every pair of the
+  measures as a grid of scatters, each measure against all the others,
+  two measures set
   against each other and joined in their order, each bar as shares of
   its own total, a range as its two ends, one line over days and hours
   where the two stand in two columns, a plain table, and the bars or
@@ -763,7 +766,7 @@ finding too.
 ## The chart network
 
 [`python/chart_net.py`](python/chart_net.py): 40 inputs → 116 ReLU (ramps)
-→ 26 ReLU (decisions) → 36 ReLU (alternatives and details) → 123 logits. Each layer
+→ 26 ReLU (decisions) → 38 ReLU (alternatives and details) → 128 logits. Each layer
 reads all the layers before it. All counts are raw counts.
 
 | Input | Meaning |
@@ -828,7 +831,8 @@ reads all the layers before it. All counts are raw counts.
     least 3, no colour; and *a map for each measure*: the same with two
     measures or more;
   - *records*: names that do not repeat, and no measure;
-  - *size*: a scatter with a measure to spare (one gate per form);
+  - *size*: a scatter with a measure to spare: the second over a
+    number, the third over names, and no fourth (one gate per form);
   - *wide measures*: 2 to 10 measure columns on one axis;
   - *measures apart*: the measures need several axes, or there are several
     and the colour is taken by a series (one gate each);
@@ -851,7 +855,7 @@ reads all the layers before it. All counts are raw counts.
   measure*: the measures are apart, and the chart is neither a single
   value nor a scatter. It reads the
   decisions, so "a line with colour whose parts add up" is one gate.
-- **The output** writes the logits of fifty heads, each a softmax over
+- **The output** writes the logits of fifty-two heads, each a softmax over
   the values that one place in the spec may take. It reads all three
   layers, so no unit exists only to carry a value forward.
 
@@ -875,12 +879,12 @@ them when it fills a slot, and the chart network trusts a filled slot.
 | `measure.facet` | `none`, `row`, `column` |
 | `stack` | `stacked`, `grouped` |
 | `bin` | `none`, `binned` |
-| `form` | `plain`, `range`, `density`, `map`, `areas`, `table`, `heatmap` |
+| `form` | `plain`, `range`, `density`, `map`, `areas`, `table`, `heatmap`, `pairs` |
 | `measure.zero` | `zero`, `free` |
 | `bin.max` | `10`, `20`, `40` |
 | `time.unit` | `none`, `month` |
 | `line.points` | `no`, `yes` |
-| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid`, `alt.bars`, `alt.stacked`, `alt.treemap`, `alt.plain`, `alt.areas`, `alt.strip`, `alt.boxplot`, `alt.parallel`, `alt.line`, `alt.grouped`, `alt.moment`, `alt.errorbars`, `alt.smooth`, `alt.path`, `alt.share`, `alt.dumbbell`, `alt.axis`, `alt.axis2`, `alt.axis3`, `alt.colour`, `alt.colour2`, `alt.spread` | `no`, `yes` (one head each) |
+| `alt.table`, `alt.columns`, `alt.dots`, `alt.pie`, `alt.area`, `alt.heatmap`, `alt.scatter`, `alt.bubble`, `alt.grid`, `alt.bars`, `alt.stacked`, `alt.treemap`, `alt.plain`, `alt.areas`, `alt.strip`, `alt.boxplot`, `alt.parallel`, `alt.line`, `alt.grouped`, `alt.moment`, `alt.errorbars`, `alt.smooth`, `alt.path`, `alt.share`, `alt.dumbbell`, `alt.pairs`, `alt.against`, `alt.axis`, `alt.axis2`, `alt.axis3`, `alt.colour`, `alt.colour2`, `alt.spread` | `no`, `yes` (one head each) |
 
 The fragment is the most probable token of each head, written at its place
 in the spec. `none` means the property is left out. `series` adds a nominal
@@ -1005,6 +1009,16 @@ the size of the points: the third column of numbers in the first form,
 the third measure in the second. With more measures than that over a
 number, each measure is a colour.
 
+Over names, a fourth measure has no channel left: a size shows three
+and leaves the rest out. So from four measures on the chart is **every
+pair** of them, the form `pairs`: a panel for each two measures, with no
+limit to their number. Each column of panels shares its measure along
+x and each row its measure along y, each pair is drawn once, and an
+axis is named once, at the edge. The panels shrink as the measures
+grow, down to 70 points a side: 9 numbers of 26 laptops are 36 panels,
+6 numbers of 400 cars are 15. With three measures the bubbles stay,
+since they show all three, and every pair is one click away.
+
 A parent level of the names groups the points as it groups bars. Bars of
 one parent stand together under its name; points of one parent share a
 colour. The decision of the networks is the same token, `nested row`; only
@@ -1029,6 +1043,7 @@ offered as the alternative `plain`, so nothing is lost by the form.
 | `map` | a position | a point for each row at its longitude and latitude, over the outlines of the countries, in a Mercator projection cut to the points with a margin; a measure that is no coordinate is the size, a grouping column of up to 10 values the colour |
 | `areas` | the dimension is a place by its name, with one measure, one row per place, no colour, and 26 places or more | each country or US state filled with a colour for its value, the others in grey; the world is cut to the countries of the table, the United States are drawn whole |
 | `table` | names that do not repeat and no measure | the table itself |
+| `pairs` | a scatter over names with 4 measures or more, also where the points are many | every pair of the measures, a panel each; a parent level of the names is the colour |
 | `heatmap` | dates on the axis, the hour of the day as the colour (the input `hours`), one measure, one row for each day and hour | the days across, the 24 hours down, each cell coloured by the value; values on both sides of zero in two hues that meet at zero |
 
 They answer different questions about the same marks. A range says
@@ -1164,6 +1179,8 @@ degree it is a slow ramp, so the score falls off near the limit:
 | connected scatter | lines | exactly two measures, no colour, no panels, one row for each step | 100% |
 | shares of each bar | bars with a colour column | one row for each part, nothing below zero, the bars do not all add up to the same total already, the colour is no parent level | 100% |
 | the two ends, joined (dumbbell) | a range | none | 100% |
+| every pair | bars, lines and points with 3 measures or more | at least 5 points, no second set of panels, no position; not where it is the chart already | 100% |
+| against one measure, once for each measure | the same | the same, and also where every pair is the chart | 100% |
 | parallel lines | names with 3 measures or more | one row per name, at least 3 names, no colour from a crossed column and no second facet | 100% |
 | the bars or points under a form (`plain`) | a range, a density, a map, a map of areas, the table | none | 100% |
 | table | everything but a single value | none | 100%, falling to 95% from 30 to 300 rows |
@@ -1184,7 +1201,7 @@ The alternatives are ranked by score. Among those that work equally well,
 the one that changes least comes first: the plain form, the density
 curve, dots, the two ends of a range, every row, boxes, the mean and
 spread, stacked bars, bars side by side, shares, columns, area, pie, treemap, map of areas, heatmap,
-grid, bars, scatter, bubbles, parallel lines, table. A matrix offers neither dots nor a heatmap: it is one. Dots keep everything but the mark; a table drops
+grid, bars, scatter, bubbles, every pair, against one measure, parallel lines, table. A matrix offers neither dots nor a heatmap: it is one. Dots keep everything but the mark; a table drops
 the chart. This order is a small bias on each head, so it shows in the
 scores: 99.97% for the curve, 99.75% for a table. The density curve
 comes before dots and every row because it answers the question bars of
@@ -1229,8 +1246,17 @@ can be drawn as **its two ends**, a point each with a rule between
 them. None of these needed a new reading of the table: the rows per
 mark, the number of measures, the order of the axis, the totals and
 the span were inputs before. Where named rows have
-many measures, a scatter shows two or three of them and bars show those
-that share an axis. **Parallel lines** show all: a line for each name
+many measures, bars show those that share an axis and a scatter with a
+size shows three. Two alternatives set the measures against each other
+without leaving one out, for bars, lines and points alike, from three
+measures on. **Every pair** is the grid of scatters described under
+"Scatter". **Against one measure** puts that measure along x in every
+panel and each of the others along y in a panel of its own; the head
+says yes or no once, and the pipeline writes one such alternative for
+each measure, named after it, so that with 9 measures there are 9 of
+them, each a different base. A wide table of months by region then
+also offers region against region. Neither is offered for places,
+which are a map and not numbers to compare. **Parallel lines** also show all: a line for each name
 across every measure, each measure on a scale of its own from its lowest
 value to its highest, a parent level as the colour. The 9 numbers of 26
 laptops are then one picture.
@@ -1484,7 +1510,7 @@ columns themselves, so the types a database reports are not needed.
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
 python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures, ties, what is found by value, codes and keys
-python3 python/chart_net.py        # 197 judged tables, and fidelity to the rule on 179,334 more
+python3 python/chart_net.py        # 202 judged tables, and fidelity to the rule on 179,334 more
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
 python3 python/export.py           # weights and expected answers for web/
@@ -1583,7 +1609,7 @@ through in the browser, chart by chart and alternative by alternative.
 | `reaction_two_groups` | 150 values for each of 2 groups: a histogram per group, not two bars of means |
 | `survey_phrases` | 46 answers from 0 to 100 for each of 5 phrases: the answers are whole numbers on an even grid and still the measure; a histogram per phrase |
 | `r_table_spaces` | a table as R writes it: cut by spaces, names in quotes, a header one name short |
-| `laptops` | 26 laptops with 9 numbers on five scales: a point per laptop; ratings and counts of ports are measures, not running numbers |
+| `laptops` | 26 laptops with 9 numbers on five scales: a point per laptop in each of the 36 pairs of the numbers, and each number against the other 8 one click away; ratings and counts of ports are measures, not running numbers |
 | `project_spans` | 12 projects with the year each began and ended: a bar from start to end, in the order of the starts, the programme as the colour |
 | `house_prices` | 1,500 houses, price against living area: too many points to see, so the plane in bins |
 | `baltic_cities` | 18 cities with latitude, longitude and population: a map cut to the cities, the population as the size of the points |
@@ -1634,7 +1660,7 @@ targets too, marked "Not right yet".
 | `gallery_iowa_electricity` | a line per source, stacked area as alternative | the same | |
 | `gallery_seattle_weather` | four lines on one axis | the readings in panels | rain, temperature and wind lie near enough to share an axis, but are different quantities; nothing in the numbers says so |
 | `gallery_weather_types` | a line of the number of rows per day, which is 1 | stacked bars of the number of days per month, by type of weather | dates grouped by month (`by month`), and then the type as colour |
-| `gallery_cars` | a point per car, consumption against displacement, weight as the size, origin as the colour | the same | |
+| `gallery_cars` | a point per car in every pair of its 6 numbers, origin as the colour; the gallery's horsepower against consumption is one of the 15 panels | the same | |
 | `gallery_penguins` | a point per penguin, beak length against beak depth, coloured by species, in panels by island and sex | the same | |
 | `gallery_population` | people over the census years, a line per sex, a panel per age group | bars by age group, split by sex, a panel per census year | the two scales tie at 47%, so "age on the axis" is the first alternative; as the recommendation it is still open, and over 19 ages it is drawn as lines, not bars |
 | `gallery_barley` | bars by variety, the two years as colours, a panel per site | the same | |
@@ -1768,7 +1794,7 @@ short run of whole numbers as an order.
 | `test/parity.test.ts` | runs the TypeScript networks on the same tables and compares |
 
 The parity test compares the clean table, the orientation, the header, every role and
-slot, the 40 inputs and 123 probabilities of the chart network, the tokens,
+slot, the 40 inputs and 128 probabilities of the chart network, the tokens,
 the complete spec, and the list, scores and specs of the alternatives;
 for the messy tables, the clean table and every decision of the input
 network. All 128 agree: on a target the two languages must give the same wrong
@@ -2016,9 +2042,10 @@ Charts:
   way round.
 - A treemap has two levels at most, and labels only the tiles that are
   large enough for their name.
-- A row per named thing with many numbers is a point with two measures
-  as its axes and a third as its size. The other measures are only in
-  the parallel lines; there is no heatmap of names by measures.
+- A row per named thing with many numbers is a point in every pair of
+  them. Nothing ranks the pairs: 30 measures are 435 panels of equal
+  weight, and the reader finds the one that matters. There is no
+  heatmap of names by measures.
 - There is no chart for a flow (sankey, chord) or a network.
 
 Placements:
@@ -2053,8 +2080,11 @@ Scatter:
 - Which measures become the axes follows the order of the columns and the
   axes they share, not what is interesting. The gallery sets horsepower
   against consumption; here it is displacement.
-- A scatter shows three measures at most. The others are left out, and
-  so is a date that is an attribute, such as the model year of a car.
+- The grid of pairs has no panels within panels: a second grouping
+  column is left out of it, and so is a date that is an attribute,
+  such as the model year of a car. A scatter over a number still
+  shows its first measures only; its other measures are in the pairs,
+  one click away.
 - A scatter over a number keeps its panels: penguins are drawn per island
   and sex. Its y axis starts at zero.
 - Where even the means jump, a table of many raw rows becomes points:

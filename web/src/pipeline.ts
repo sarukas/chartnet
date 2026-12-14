@@ -469,6 +469,7 @@ function writtenSpec(r: Recommendation): Spec {
     spec.height = { step: 26 };
     return { ...SCHEMA, ...spec };
   }
+  if (r.form === "pairs") return { ...SCHEMA, ...pairsSpec(r) };
   if (r.mark === "point" && r.channel === "detail")
     return { ...SCHEMA, ...scatterSpec(r, sm[0], sm[1], r.size === "measure" ? sm[2] ?? null : null, r.di) };
   if (r.mark === "point" && r.size === "measure") return { ...SCHEMA, ...scatterSpec(r, r.di!, sm[0], sm[1] ?? null) };
@@ -636,6 +637,68 @@ export function scatterSpec(
 }
 
 /** The column that groups the marks by colour where a form has no panels. */
+/** The columns set against each other: every measure, and before them the axis of a scatter over a number. */
+export function pairColumns(r: Recommendation): number[] {
+  return [...(r.mark === "point" && r.type === "quantitative" ? [r.di as number] : []), ...r.measures];
+}
+
+type Panel = (x: number, y: number, side: number, xNamed?: boolean, yNamed?: boolean) => Spec;
+
+/** What the panels of pairs share: the rows, with a field for each column, and a function that
+ * writes one panel. The names label the points, and a parent level or the colour column colours them. */
+function pairPanels(r: Recommendation): [Spec[], number, Panel] {
+  const names = r.titles;
+  const cols = pairColumns(r);
+  const label = r.di !== null && !cols.includes(r.di) ? r.di : null;
+  const parent = parentOf(r);
+  const values: Spec[] = r.grid.map((row) => {
+    const v: Spec = {};
+    cols.forEach((c, k) => (v[`m${k}`] = parseNumber(row[c])));
+    if (label !== null) v.label = row[label];
+    if (parent !== null) v.series = row[parent];
+    return v;
+  });
+  const agg: Spec = r.aggregate !== "none" ? { aggregate: r.aggregate } : {};
+  const panel: Panel = (x, y, side, xNamed = true, yNamed = true) => {
+    const enc: Spec = {};
+    for (const [axis, k, named] of [["x", x, xNamed], ["y", y, yNamed]] as [string, number, boolean][]) {
+      enc[axis] = { field: `m${k}`, type: "quantitative", title: names[cols[k]], scale: { zero: false }, ...agg };
+      if (!named) enc[axis].axis = { title: null, labels: false, ticks: false }; // the same axis is named once, at the edge of the grid
+    }
+    if (label !== null) enc.detail = { field: "label", type: "nominal", title: names[label] };
+    if (parent !== null) enc.color = colourOf(r, parent);
+    enc.tooltip = [
+      ...(label !== null ? [{ field: "label", title: names[label] }] : []),
+      ...[x, y].map((k) => ({ field: `m${k}`, title: names[cols[k]], ...agg })),
+    ];
+    return { mark: { type: "point", filled: true, opacity: 0.7, size: side >= 120 ? 40 : 16 }, encoding: enc, width: side, height: side };
+  };
+  return [values, cols.length, panel];
+}
+
+/** Every pair of the measures, a panel each, with no limit to their number: each column of
+ * panels shares its measure along x, each row its measure along y, and each pair is drawn once.
+ * The panels shrink as the measures grow in number, down to 70 points a side. */
+function pairsSpec(r: Recommendation): Spec {
+  const [values, n, panel] = pairPanels(r);
+  const side = Math.max(70, Math.min(200, Math.floor(600 / (n - 1))));
+  const rows: Spec[] = [];
+  for (let y = 1; y < n; y++) {
+    const across: Spec[] = [];
+    for (let x = 0; x < y; x++) across.push(panel(x, y, side, y === n - 1, x === 0));
+    rows.push({ hconcat: across, spacing: 8 });
+  }
+  return { data: { values }, vconcat: rows, spacing: 8 };
+}
+
+/** One measure along x in every panel, each of the other measures along y in a panel of its own. */
+function againstSpec(r: Recommendation, base: number): Spec {
+  const [values, n, panel] = pairPanels(r);
+  const panels: Spec[] = [];
+  for (let y = 0; y < n; y++) if (y !== base) panels.push(panel(base, y, 180));
+  return { data: { values }, columns: 3, concat: panels };
+}
+
 function parentOf(r: Recommendation): number | null {
   if (r.color === "series") return r.si;
   return r.facet1 !== "none" ? r.f1 : null;
@@ -1360,6 +1423,8 @@ export function alternativeSpec(r: Recommendation, name: string): Spec {
   if (name === "dumbbell") return dumbbellSpec(r);
   if (name === "parallel") return parallelSpec(r);
   if (name === "moment") return momentSpec(r);
+  if (name === "pairs") return pairsSpec(r);
+  if (name.startsWith("against:")) return againstSpec(r, Number(name.slice(8)));
   if (r.form !== "plain") r = { ...r, form: "plain" }; // every other alternative is drawn from the bars or points under the form
   if (name === "plain") {
     const { $schema: _, ...spec } = fullSpec(r);
@@ -1500,6 +1565,10 @@ export function alternatives(r: Recommendation, threshold = 0.5): Alternative[] 
   return Object.entries(r.altScores)
     .sort((a, b) => b[1] - a[1])
     .filter(([, p]) => p > threshold)
+    // one measure against the others is written once for each measure: `against:0`, `against:1`, ...
+    .flatMap(([name, score]): [string, number][] =>
+      name === "against" ? pairColumns(r).map((_, k) => [`against:${k}`, score]) : [[name, score]],
+    )
     .map(([name, score]) => {
       // The spec is written when it is first read: another placement runs
       // the networks again, and only for a chart that is looked at.
