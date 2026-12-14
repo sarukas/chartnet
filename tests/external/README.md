@@ -43,7 +43,7 @@ plot) and gives each file a verdict. The mapping is by keyword, so each
 ## The galleries
 
 124 files, none failed, all read. 84 of them are read by at least one
-gallery page. The test was run eight times: on the networks as they
+gallery page. The test was run nine times: on the networks as they
 stood, after the repairs it led to, after the first charts it showed to
 be missing were added (a range, a density, a map of points, a treemap),
 after the second set (a map of areas by name, a table, every row as
@@ -55,18 +55,20 @@ test (see "What the sixth run changed"), and after the gaps that this
 test still showed were taken up in turn: maps of areas, codes and ids,
 the spread of several measures, and an area under one line (see "What
 the seventh run changed"), and after seven charts were added that the
-shape of a table can ask for (see "What the eighth run changed").
+shape of a table can ask for (see "What the eighth run changed"), and
+after a scatter of many measures became every pair of them (see "What
+the ninth run changed").
 
-| Verdict | First run | Second run | Third run | Fourth run | Sixth run | Seventh run | Now | Meaning |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| same | 23 | 26 | 28 | 29 | 29 | 29 | 29 | our recommendation is a kind of chart that a gallery draws from the file |
-| theirs is our alternative | 8 | 7 | 13 | 13 | 13 | 17 | 18 | the gallery's kind is among the alternatives we offer |
-| differs | 16 | 15 | 26 | 26 | 26 | 22 | 26 | we can draw their kind, and neither recommend nor offer it |
-| no such chart here | 32 | 36 | 17 | 16 | 16 | 16 | 11 | every chart drawn there is of a kind the networks have no token for |
-| file not read | 5 | 0 | 0 | 0 | 0 | 0 | 0 | the reader left the file as one column |
+| Verdict | First run | Second run | Third run | Fourth run | Sixth run | Seventh run | Eighth run | Now | Meaning |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| same | 23 | 26 | 28 | 29 | 29 | 29 | 29 | 28 | our recommendation is a kind of chart that a gallery draws from the file |
+| theirs is our alternative | 8 | 7 | 13 | 13 | 13 | 17 | 18 | 19 | the gallery's kind is among the alternatives we offer |
+| differs | 16 | 15 | 26 | 26 | 26 | 22 | 26 | 27 | we can draw their kind, and neither recommend nor offer it |
+| no such chart here | 32 | 36 | 17 | 16 | 16 | 16 | 11 | 10 | every chart drawn there is of a kind the networks have no token for |
+| file not read | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | the reader left the file as one column |
 
-Where a comparison is possible, now 73 files where it was 48, the
-recommendation matches on 29 and the gallery's chart is the
+Where a comparison is possible, now 74 files where it was 48, the
+recommendation matches on 28 and the gallery's chart is the
 recommendation or an alternative on 47, where it was 33. The files that
 came into reach did not all turn into agreement: in the third run 19
 left "no such chart here", 7 of them for "same" or "alternative" and 12
@@ -80,7 +82,9 @@ chord diagram or a correlogram or not at all, so the totals of the
 galleries stand again and the change shows in the tree. The seventh
 run moved four files from "differs" to "theirs is our alternative" and
 none the other way. The eighth run brought five files into reach, one
-of them as an alternative and four as "differs". That is a lower bound on agreement of a loose kind: a gallery page
+of them as an alternative and four as "differs". The ninth run moved
+one file from "same" to "theirs is our alternative" and brought one
+more into reach, as "differs". That is a lower bound on agreement of a loose kind: a gallery page
 shows how to draw one kind of chart and picks a file for it, and often
 uses two columns of a file that has ten. It was not asked what suits the
 table.
@@ -265,11 +269,26 @@ range that includes zero. No first choice changed its kind of chart.
 | A connected scatter | 2 files | offered for two measures over time |
 | A range as its two ends | `US-presidents` | offered |
 
+### What the ninth run changed
+
+A scatter over names showed two measures and a third as the size, and
+left the others out. From four measures on it is now every pair of
+them, a panel each, with the points and their size as the first
+alternative; from three measures on every pair, and each measure
+against the others, are alternatives of bars, lines and points alike.
+
+| What | Files | Now |
+| --- | --- | --- |
+| Every pair as the chart | 13 files, among them `mtcars`, `6_SeveralNum`, `footprint`, `multivariate`, `WHRreport2024` | a named row with four numbers or more is a point in each pair of them. For `6_SeveralNum` the tree asks for a comparison of the variables, a correlogram among others, and the leaf agrees now |
+| A bubble chart of three chosen columns | `data-CO2` | the gallery picks two axes and a size among more measures; that was our chart and is our first alternative now, under the grid of pairs |
+| A correlogram | `data_correlogram` | the kind is drawn here now, so the file left "no such chart here". It is a matrix of correlations already worked out, which we draw as a heatmap and the gallery as circles; a grid of scatters needs the rows behind it, so it differs |
+| Every pair, and each measure against the others, as alternatives | 31 and 44 files | offered from three measures on; no verdict depends on them besides the above |
+
 ### What still cannot be drawn here
 
-11 files are only drawn as charts for which there is no token: flows
+10 files are only drawn as charts for which there is no token: flows
 (sankey, arc, chord), waffle, circular barplot, streamgraph,
-correlogram, a 3D surface and a Venn diagram. In most of these we draw bars or points that are
+a 3D surface and a Venn diagram. In most of these we draw bars or points that are
 true to the table and say less. Where the gallery draws a violin or a
 ridgeline of one measure in groups, we draw a histogram per group,
 which is the same question answered with the marks we have.
@@ -416,7 +435,10 @@ group is for one. Fifth run: the same four numbers, and three leaves
 gained an alternative. Sixth run: 18 the same, 3 as our alternative, 2
 that differ, 1 that needs a chart we do not have. The two leaves that
 moved are the square matrices, which are heatmaps now, as the tree
-asks. Seventh run: the same four numbers. The tips leaf gained every
+asks. Ninth run: 19 the same, 3 as our alternative, 1 that differs, 1
+that needs a chart we do not have: the leaf of several numbers without
+an order, where the tree compares the variables and the grid of pairs
+now does. Seventh run: the same four numbers. The tips leaf gained every
 row as a point among its alternatives, and still differs, since the
 tree asks for a box and four keys leave too few rows for one.
 
@@ -454,8 +476,10 @@ bars for a value per country, a map for coordinates.
   now, from about 1,000 rows. The tree leaves "many" to the reader; here
   it is a ramp on the number of rows, with the points as the alternative.
 - **Several numeric variables without an order.** The tree compares the
-  variables (correlogram, heatmap, PCA). The networks compare the rows: a
-  point per row, two measures as the axes and a third as the size.
+  variables (correlogram, heatmap, PCA). The networks compared the rows: a
+  point per row, two measures as the axes and a third as the size. From
+  four measures on they now draw every pair of the variables, which is
+  the tree's correlogram with the points left in.
 - **A set and a ranking.** A leaf is a set of 2 to 8 charts with no first
   choice, and the reader picks. The networks give one chart, with a
   confidence, then alternatives in order of probability.

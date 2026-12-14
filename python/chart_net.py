@@ -195,7 +195,7 @@ L2.unit("range", merge({"categorical": 1, "span": 1}, r("six"), r("key_repeats",
 # a further measure becomes the size: the second over a number, the third over names
 L2.unit("size_n", merge(r("cloud_points"), {"numeric": 1, "cloud": 1}, r("several_measures"),
                         r("over2_measures", -1)), -3)
-L2.unit("size_c", merge(r("cloud_points"), {"categorical": 1, "span": -1}, r("over2_measures"), r("over3_measures", -1),
+L2.unit("size_c", merge(r("cloud_points"), {"categorical": 1, "span": -1}, r("over2_measures"),
                         r("most_repeat", -1), r("over3_together", -1)), -2)
 L2.unit("wide", merge(r("several_together"), r("many_together", -1)))     # 2 to 10 measure columns on one axis
 # The measures need more than one panel: they lie on several axes, or the
@@ -265,7 +265,8 @@ L3.unit("scatter", merge(r("several_measures"), r("over2_measures", -1), r("enou
 L3.unit("bubble", merge(r("over2_measures"), r("over3_measures", -1), r("enough_points"), r("negative", -1),
                         {"size_c": -1}), -1)
 # every pair of the measures, a panel each: from 3 measures on, with no limit. It is the chart itself where
-# a scatter over names has 4 measures or more, since a size would show a third and leave the rest out.
+# a scatter over names has 4 measures or more, since a size would show a third and leave the rest out;
+# the points with their size are still decided underneath, and offered as the plain form.
 L3.unit("pairs", merge(r("over2_measures"), r("enough_points"), {"facet2": -1, "position": -1}), -1)   # places are a map, not numbers to compare
 L3.unit("pairs_form", merge({"scatter_c": 1}, r("over3_measures")), -1)
 # Colours that have an order of their own get a ramp of one hue. The series column comes before the measures.
@@ -489,7 +490,7 @@ ROWS_OUT = [
     ({}, 0),                                            # alt.treemap = no
     alt("treemap", {"treemap": 2 * G}),                 # the values as areas, nested in their parent level
     ({}, 0),                                            # alt.plain = no
-    alt("plain", {"range": 2 * G, "density": 2 * G, "position": 2 * G, "areas": 2 * G, "records": 2 * G, "day_hour": 2 * G, "pairs_form": -2 * G}),   # the bars or points that the form replaced
+    alt("plain", {"range": 2 * G, "density": 2 * G, "position": 2 * G, "areas": 2 * G, "records": 2 * G, "day_hour": 2 * G, "pairs_form": 2 * G}),   # the bars or points that the form replaced
     ({}, 0),                                            # alt.areas = no
     alt("areas", {"areas_ok": 2 * G, "areas_many": 2 * G, "areas": -2 * G, "position": -2 * G}),   # a map of areas where bars are the first choice
     ({}, 0),                                            # alt.strip = no
@@ -597,7 +598,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
     scatter_n = kind == "numeric" and distinct >= 12 and cloud and not counted
     scatter_c = kind == "categorical" and distinct >= 12 and own_names and measures >= 2 and together - 4 * (groups - 1) <= 3 and not span
     scatter = scatter_n or scatter_c
-    size = (scatter_n and measures == 2) or (scatter_c and measures == 3)
+    size = (scatter_n and measures == 2) or (scatter_c and measures >= 3)
     pairs = scatter_c and measures >= 4
     if kind == "categorical":
         dtype = "nominal"
@@ -669,7 +670,7 @@ def reference(kind, distinct, rows, series=0, keys=None, measures=1,
                 kind == "categorical" and measures == 1 and one_per_mark and not negative and not series
                 and not facet2 and distinct >= 3,                                  # treemap
                 bool(position) or (kind == "categorical" and span and distinct >= 6 and one_per_mark)
-                or (scatter and rows >= 1000 and not pairs) or areas or records or day_hour,     # plain: the chart without its form
+                or (scatter and rows >= 1000) or pairs or areas or records or day_hour,     # plain: the chart without its form
                 (areas_ok and not areas and not position) or bool(
                     geo and measures >= 2 and one_per_mark and not series and distinct >= 3
                     and not position),                                             # areas: a map where bars are the first choice
@@ -876,7 +877,7 @@ JUDGED = [
      dict(measures=3, together=1), {"dimension.channel": "detail", "size": "measure"}),
     ("30 stores, four quarters in columns", "categorical", 30, 30, B, "nominal", "none", "measures", dict(measures=4)),
     ("310 car models in 400 rows, 6 measures on 3 axes", "categorical", 310, 400, P, "nominal", "none", "none",
-     dict(measures=6, together=3, groups=3), {"dimension.channel": "detail", "size": "none", "form": "pairs", "measure.facet": "none", "alt.against": "yes", "alt.pairs": "no"}),
+     dict(measures=6, together=3, groups=3), {"dimension.channel": "detail", "size": "measure", "form": "pairs", "measure.facet": "none", "alt.against": "yes", "alt.pairs": "no", "alt.plain": "yes"}),
     ("190 countries: income, health and population, grouped by region", "categorical", 190, 190, P, "nominal", "none", "none",
      dict(measures=3, together=1, facet1=6, nested=True), {"size": "measure", "facet1": "nested row"}),
     ("340 animals: 80 beak depths, 3 other measurements", "numeric", 80, 340, P, "quantitative", "none", "series",
@@ -928,7 +929,7 @@ JUDGED = [
     ("2 years x 3 regions x 3 products x 2 channels: either facet could be the colour", "temporal", 2, 36, B, "ordinal", "none", "series",
      dict(series=2, facet1=3, facet2=3, keys=36, colour_tie=0.47, colour2_tie=0.47), {"alt.colour": "yes", "alt.colour2": "yes"}),
     ("32 car models, 11 numbers, 7 of them small enough to share an axis, 4 axes in all: a point per car", "categorical", 32, 32, P, "nominal", "none", "none",
-     dict(measures=11, together=7, groups=4), {"size": "none", "form": "pairs"}),
+     dict(measures=11, together=7, groups=4), {"size": "measure", "form": "pairs"}),
     ("32 regions, revenue for 8 years on one axis: bars", "categorical", 32, 32, B, "nominal", "none", "measures",
      dict(measures=8, together=8, groups=1)),
     ("9 presidents, each with a first and a last year in office: a bar from one to the other", "categorical", 9, 9, B, "nominal", "none", "measures",
@@ -1053,8 +1054,8 @@ JUDGED = [
      dict(geo=True, measures=3, together=1, whole=False), {"alt.areas": "yes"}),
     ("140 countries with 17 numbers each: still a map for each number, one click away", "categorical", 140, 140, P, "nominal", "none", "none",
      dict(geo=True, measures=17, together=1, whole=False), {"alt.areas": "yes"}),
-    ("26 laptops with 4 numbers: a size would show three and leave one out, so every pair of the four", "categorical", 26, 26, P, "nominal", "none", "none",
-     dict(measures=4, together=1), {"form": "pairs", "size": "none", "alt.pairs": "no", "alt.against": "yes", "alt.bubble": "no"}),
+    ("26 laptops with 4 numbers: a size would show three and leave one out, so every pair of the four, and the points with a size one click away", "categorical", 26, 26, P, "nominal", "none", "none",
+     dict(measures=4, together=1), {"form": "pairs", "size": "measure", "alt.pairs": "no", "alt.against": "yes", "alt.plain": "yes", "alt.bubble": "no"}),
     ("26 laptops with 3 numbers: the third is the size, and every pair is one click away", "categorical", 26, 26, P, "nominal", "none", "none",
      dict(measures=3, together=1), {"form": "plain", "size": "measure", "alt.pairs": "yes", "alt.against": "yes"}),
     ("8 regions with revenue, cost, staff and stores: bars, and every pair of the four or one against the rest", "categorical", 8, 8, B, "nominal", "none", "none",

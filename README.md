@@ -831,8 +831,7 @@ reads all the layers before it. All counts are raw counts.
     least 3, no colour; and *a map for each measure*: the same with two
     measures or more;
   - *records*: names that do not repeat, and no measure;
-  - *size*: a scatter with a measure to spare: the second over a
-    number, the third over names, and no fourth (one gate per form);
+  - *size*: a scatter with a measure to spare (one gate per form);
   - *wide measures*: 2 to 10 measure columns on one axis;
   - *measures apart*: the measures need several axes, or there are several
     and the colour is taken by a series (one gate each);
@@ -1016,8 +1015,10 @@ limit to their number. Each column of panels shares its measure along
 x and each row its measure along y, each pair is drawn once, and an
 axis is named once, at the edge. The panels shrink as the measures
 grow, down to 70 points a side: 9 numbers of 26 laptops are 36 panels,
-6 numbers of 400 cars are 15. With three measures the bubbles stay,
-since they show all three, and every pair is one click away.
+6 numbers of 400 cars are 15. The points with two axes and a size are
+still decided underneath, as under every form, and are the first
+alternative. With three measures the bubbles stay the chart, since
+they show all three, and every pair is one click away.
 
 A parent level of the names groups the points as it groups bars. Bars of
 one parent stand together under its name; points of one parent share a
@@ -1182,7 +1183,7 @@ degree it is a slow ramp, so the score falls off near the limit:
 | every pair | bars, lines and points with 3 measures or more | at least 5 points, no second set of panels, no position; not where it is the chart already | 100% |
 | against one measure, once for each measure | the same | the same, and also where every pair is the chart | 100% |
 | parallel lines | names with 3 measures or more | one row per name, at least 3 names, no colour from a crossed column and no second facet | 100% |
-| the bars or points under a form (`plain`) | a range, a density, a map, a map of areas, the table | none | 100% |
+| the bars or points under a form (`plain`) | a range, a density, a map, a map of areas, the table, every pair | none | 100% |
 | table | everything but a single value | none | 100%, falling to 95% from 30 to 300 rows |
 | another column on the axis (three heads: first, second, third runner-up) | everything | its axis tie is 20% or more | rises with the tie |
 | colour changed over with the first or the second facet (two heads) | everything but a single value and points over names | its colour tie is 20% or more | rises with the tie |
@@ -1699,18 +1700,18 @@ missing were added, a fourth time after the second set, a fifth time
 after a pass over the networks that was not aimed at these files, and
 twice more after the limits and gaps that were left were taken up.
 
-| | First run | Second run | Third run | Fourth run | Sixth run | Seventh run | Now |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Files run, none failed | 124 | 124 | 124 | 124 | 124 | 124 | 124 |
-| Drawn by a gallery page | 84 | 84 | 84 | 84 | 84 | 84 | 84 |
-| Our recommendation is a kind of chart drawn there | 23 | 26 | 28 | 29 | 29 | 29 | 29 |
-| Their kind is one of our alternatives | 8 | 7 | 13 | 13 | 13 | 17 | 18 |
-| We could draw their kind and do not offer it | 16 | 15 | 26 | 26 | 26 | 22 | 26 |
-| Their charts need a chart we do not have (sankey, chord; until the eighth run also violin and ridgeline, until the third run also map and treemap, until the fourth also boxplot and parallel lines) | 32 | 36 | 17 | 16 | 16 | 16 | 11 |
-| The reader left the file as one column | 5 | 0 | 0 | 0 | 0 | 0 | 0 |
+| | First run | Second run | Third run | Fourth run | Sixth run | Seventh run | Eighth run | Now |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Files run, none failed | 124 | 124 | 124 | 124 | 124 | 124 | 124 | 124 |
+| Drawn by a gallery page | 84 | 84 | 84 | 84 | 84 | 84 | 84 | 84 |
+| Our recommendation is a kind of chart drawn there | 23 | 26 | 28 | 29 | 29 | 29 | 29 | 28 |
+| Their kind is one of our alternatives | 8 | 7 | 13 | 13 | 13 | 17 | 18 | 19 |
+| We could draw their kind and do not offer it | 16 | 15 | 26 | 26 | 26 | 22 | 26 | 27 |
+| Their charts need a chart we do not have (sankey, chord; until the ninth run also the correlogram, until the eighth run also violin and ridgeline, until the third run also map and treemap, until the fourth also boxplot and parallel lines) | 32 | 36 | 17 | 16 | 16 | 16 | 11 | 10 |
+| The reader left the file as one column | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-Where a comparison is possible, now on 73 files where it was 48, the
-first choice matches on 29 and the first choice or an alternative on 47.
+Where a comparison is possible, now on 74 files where it was 48, the
+first choice matches on 28 and the first choice or an alternative on 47.
 The fifth run is a check that a pass of 25 changes broke nothing
 outside the cases written here: the chart and its alternatives are the
 same on 99 of the 124 files, two verdicts moved, one each way, and the
@@ -1725,7 +1726,12 @@ offers its area. The eighth run, after seven charts were added that the
 shape of a table can ask for, brought five files into reach: a violin
 and a ridgeline are drawn now as the curve of a distribution. One of
 the five offers that curve; the other four are read as something else
-than one measure in groups, and count as differing.
+than one measure in groups, and count as differing. The ninth run,
+after a scatter of four measures or more became every pair of them,
+changed the chart on 13 files. One gallery draws bubbles of three
+columns chosen among more; that was our chart and is our first
+alternative now. And a table of correlations already worked out came
+into reach and differs: a grid of scatters needs the rows behind it.
 A gallery page teaches one kind of chart and picks a file for it, so
 this measures overlap, not correctness. Of the first 16 differences, 7
 were faults of ours on a second look; the rest were another fair reading
@@ -1747,7 +1753,7 @@ the decisions themselves. Its questions have counterparts here, read
 from the numbers and not asked of the reader: "is it ordered" is the
 date or scale role with smoothness, "one value per group or several" is
 the rows per mark, "subgroups or nested" is the relation head. On 24
-leaves with an example file the answer is the same on 18 and theirs is
+leaves with an example file the answer is the same on 19 and theirs is
 our alternative on 3; the two square matrices of its adjacency branch
 are heatmaps since cross tables written wide are read. On the first run the largest difference was that
 the tree shows the spread of several values per group where the
@@ -1757,8 +1763,10 @@ has a branch for maps; both are now forms here, and the three leaves of
 the map branch agree. Where the tree asks for a boxplot of the bills
 by day, sex, smoker and size, every row as a point is offered and the
 box is not, since four keys leave fewer than 5 rows for a box.
-Two more differences remain: it compares the variables
-of a wide numeric table where the networks compare the rows; and it
+The tree compares the variables of a wide numeric table, where the
+networks compared the rows two measures at a time; every pair of the
+measures is that comparison, and the leaf agrees since the ninth run.
+One more difference remains: it
 names a set of charts without a
 first choice and without saying which column goes where, which is what
 the slots and the placements decide here.

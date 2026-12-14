@@ -55,7 +55,7 @@ def kinds(r):
              "pairs": {"correlogram"}, "against": {"scatter"}}
     other = set().union(*(names.get(a, set()) for a in r["alternatives"]))
     if "plain" in r["alternatives"]:             # the bars or points under a form
-        other |= {"scatter"} if mark == "point" else {"barplot"}
+        other |= ({"scatter", "bubble"} if r["size"] == "measure" else {"scatter"}) if mark == "point" else {"barplot"}
     if mark == "line" and "area" in other:
         other.add("connectedscatter")           # dots on a line
     if mark == "line" and "dots" in r["alternatives"]:
