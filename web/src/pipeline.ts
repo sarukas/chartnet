@@ -504,6 +504,7 @@ function writtenSpec(r: Recommendation): Spec {
   const label = new Map<number, string>();
   for (const g of r.groups)
     for (const i of g) label.set(i, said + (r.color === "measures" ? g.map((j) => names[j]).join(", ") : names[i]));
+  for (const i of r.measures) if (!label.has(i)) label.set(i, said + names[i]); // a measure that no group took is a panel of its own name
   const extra = extraFields(r);
 
   const safe = new Map<number, string>();
@@ -668,7 +669,7 @@ export function pairColumns(r: Recommendation): number[] {
   return [...(r.mark === "point" && r.type === "quantitative" ? [r.di as number] : []), ...r.measures];
 }
 
-type Panel = (x: number, y: number, side: number, xNamed?: boolean, yNamed?: boolean) => Spec;
+type Panel = ((x: number, y: number, side: number, xNamed?: boolean, yNamed?: boolean) => Spec) & { shared?: (x: number, y: number) => Spec[] };
 
 /** What the panels of pairs share: the rows, with a field for each column, and a function that
  * writes one panel. The names label the points, and a parent level or the colour column colours them. */
@@ -687,10 +688,20 @@ function pairPanels(r: Recommendation): [Spec[], number, Panel] {
     return v;
   });
   const agg: Spec = r.aggregate !== "none" ? { aggregate: r.aggregate } : {};
+  /** The rows that have a number in both columns: the points of their panel. */
+  const shared = (x: number, y: number) => values.filter((v) => v[`m${x}`] !== null && v[`m${y}`] !== null);
   const panel: Panel = (x, y, side, xNamed = true, yNamed = true) => {
     const enc: Spec = {};
+    const rows = shared(x, y);
     for (const [axis, k, named] of [["x", x, xNamed], ["y", y, yNamed]] as [string, number, boolean][]) {
       enc[axis] = { field: `m${k}`, type: "quantitative", title: names[cols[k]], scale: { zero: false }, ...agg };
+      const seen = new Set(rows.map((v) => v[`m${k}`]));
+      if (seen.size === 1) {
+        // one value has no range: the axis gets one around it
+        const only = [...seen][0] as number;
+        const half = Math.abs(only) / 2 || 1;
+        enc[axis].scale.domain = [only - half, only + half];
+      }
       // the same axis is named once, at the edge of the grid, in the room of its own panel
       enc[axis].axis = named
         ? { titleLimit: side + 8, tickCount: side < 120 ? 3 : 5, labelOverlap: true }
@@ -704,8 +715,13 @@ function pairPanels(r: Recommendation): [Spec[], number, Panel] {
       ...(parent !== null ? [{ field: "series", title: names[parent] }] : []),
       ...said.map((c) => ({ field: `c${c}`, title: names[c] })),
     ];
-    return { mark: { type: "point", filled: true, opacity: 0.7, size: side >= 120 ? 40 : 16 }, encoding: enc, width: side, height: side };
+    const points: Spec = { mark: { type: "point", filled: true, opacity: 0.7, size: side >= 120 ? 40 : 16 }, encoding: enc };
+    if (rows.length) return { ...points, width: side, height: side };
+    // no row has both numbers: the panel says so in a few words, and keeps its axes and their names
+    const empty: Spec = { mark: { type: "text", text: "no shared rows", color: "#888", fontSize: 10 }, encoding: { x: { value: side / 2 }, y: { value: side / 2 } } };
+    return { layer: [points, empty], width: side, height: side };
   };
+  panel.shared = shared;
   return [values, cols.length, panel];
 }
 
@@ -728,8 +744,66 @@ function pairsSpec(r: Recommendation): Spec {
 function againstSpec(r: Recommendation, base: number): Spec {
   const [values, n, panel] = pairPanels(r);
   const panels: Spec[] = [];
-  for (let y = 0; y < n; y++) if (y !== base) panels.push(panel(base, y, 180));
+  let others = [...Array(n).keys()].filter((y) => y !== base);
+  // a measure that never stands in a row beside the base has no panel, unless none has
+  const beside = others.filter((y) => panel.shared!(base, y).length);
+  if (beside.length) others = beside;
+  // A level of the hierarchy that the colour does not show stays in the chart: a row of panels for each of its values
+  const parent = parentOf(r);
+  const group = r.facet1 !== "none" && r.f1 !== null && r.f1 !== parent ? r.f1 : null;
+  if (group !== null) return againstInGroups(r, base, others, group, parent);
+  for (const y of others) panels.push(panel(base, y, 180));
   return { data: { values }, columns: 3, concat: panels };
+}
+
+/** Against one measure where the names have a level of the hierarchy that is not the colour: a row
+ *  of panels for each value of that level, a column for each other measure on a scale of its own,
+ *  the base measure along x in all. Each panel holds the rows with a number in both of its measures. */
+function againstInGroups(r: Recommendation, base: number, others: number[], group: number, parent: number | null): Spec {
+  const names = r.titles;
+  const cols = pairColumns(r);
+  const label = r.di !== null && !cols.includes(r.di) ? r.di : null;
+  const said = unshown(r, [...cols, label, parent, group]);
+  const values: Spec[] = [];
+  for (const row of r.grid) {
+    const x = parseNumber(row[cols[base]]);
+    if (x === null) continue;
+    for (const k of others) {
+      const y = parseNumber(row[cols[k]]);
+      if (y === null) continue;
+      const v: Spec = { x, y, key: names[cols[k]], group: row[group] };
+      if (label !== null) v.label = row[label];
+      if (parent !== null) v.series = row[parent];
+      for (const c of said) v[`c${c}`] = row[c];
+      values.push(v);
+    }
+  }
+  const agg: Spec = r.aggregate !== "none" ? { aggregate: r.aggregate } : {};
+  const enc: Spec = {
+    x: { field: "x", type: "quantitative", title: names[cols[base]], scale: { zero: false }, axis: { tickCount: 3 }, ...agg },
+    y: { field: "y", type: "quantitative", title: null, scale: { zero: false }, axis: { tickCount: 3 }, ...agg },
+    column: { field: "key", type: "nominal", title: null, sort: others.map((k) => names[cols[k]]), header: { labelFontWeight: "bold" } },
+    row: { field: "group", type: "nominal", title: names[group], sort: null },
+  };
+  if (label !== null) enc.detail = { field: "label", type: "nominal", title: names[label] };
+  if (parent !== null) enc.color = colourOf(r, parent);
+  enc.tooltip = [
+    ...(label !== null ? [{ field: "label", title: names[label] }] : []),
+    { field: "group", title: names[group] },
+    { field: "x", title: names[cols[base]], ...agg },
+    { field: "key", title: "measure" },
+    { field: "y", title: "value", ...agg },
+    ...(parent !== null ? [{ field: "series", title: names[parent] }] : []),
+    ...said.map((c) => ({ field: `c${c}`, title: names[c] })),
+  ];
+  return {
+    data: { values },
+    mark: { type: "point", filled: true, opacity: 0.7, size: 30 },
+    encoding: enc,
+    width: 160,
+    height: 120,
+    resolve: { scale: { y: "independent" } },
+  };
 }
 
 function parentOf(r: Recommendation): number | null {

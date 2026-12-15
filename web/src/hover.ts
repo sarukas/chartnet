@@ -15,8 +15,35 @@ type Target = {
   plot: [number, number, number, number]; // the panel the mark stands in
 };
 
+const LONGEST = 90; // characters of a value the hover shows; the rest is cut to an ellipsis
+const KEY = 24; // characters of a name in the hover, cut in the middle so that its start and end stay
+const MOST = 14; // rows the hover shows; the rest are counted
 const BESIDE = 28; // pixels outside a panel at which its marks still answer
 const POINTS = new Set(["symbol", "line", "area", "trail"]);
+
+/** The text of the drawing under the pointer, if it was cut short with an ellipsis. */
+export function cutText(target: EventTarget | null): string | null {
+  const text = (target as Element | null)?.closest?.("text");
+  const said = text?.textContent ?? "";
+  return said.includes("…") ? said : null;
+}
+
+/** The hover's text, cut to fit: a long value ends in an ellipsis, and past MOST rows the rest are counted. */
+function brief(tooltip: unknown): unknown {
+  const cut = (v: unknown) => {
+    const text = typeof v === "string" ? v : v !== null && typeof v === "object" ? JSON.stringify(v) : v;
+    return typeof text === "string" && text.length > LONGEST ? text.slice(0, LONGEST - 1).trimEnd() + "…" : text;
+  };
+  if (tooltip === null || typeof tooltip !== "object" || Array.isArray(tooltip)) return cut(tooltip);
+  const rows = Object.entries(tooltip as Record<string, unknown>);
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of rows.slice(0, MOST)) {
+    const name = key.length > KEY ? key.slice(0, Math.ceil((KEY - 1) / 2)) + "…" + key.slice(key.length - Math.floor((KEY - 1) / 2)) : key;
+    out[name in out ? key : name] = cut(value); // two names alike once cut keep their whole names
+  }
+  if (rows.length > MOST) out["…"] = `${rows.length - MOST} more`;
+  return out;
+}
 
 /** Every mark of the drawing that has something to say, with its place. */
 function targets(view: any): Target[] {
@@ -107,6 +134,7 @@ export function hover(view: any, container: HTMLElement): () => void {
     outline(null);
   };
   const move = (event: PointerEvent) => {
+    if (cutText(event.target)) return hide(event); // a cut name says its whole name instead
     if (event.pointerType === "touch" && event.type === "pointermove") return; // a finger scrolls; its touch is a pointerdown
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
@@ -117,7 +145,7 @@ export function hover(view: any, container: HTMLElement): () => void {
       const t = nearest(all, event.clientX - frameOf.left, event.clientY - frameOf.top);
       if (!t) return hide(event);
       shown = t.item;
-      handler.call(view, event, t.item, t.item.tooltip);
+      handler.call(view, event, t.item, brief(t.item.tooltip));
       const own = container.getBoundingClientRect();
       ring.hidden = t.box !== null;
       outline(t.box !== null ? (t.item._svg ?? null) : null);
