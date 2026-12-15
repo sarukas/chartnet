@@ -1282,8 +1282,13 @@ measures on. **Every pair** is the grid of scatters described under
 panel and each of the others along y in a panel of its own; the head
 says yes or no once, and the pipeline writes one such alternative for
 each measure, named after it, so that with 9 measures there are 9 of
-them, each a different base. A wide table of months by region then
-also offers region against region. Neither is offered for places,
+them, each a different base. Where the names have a level of the
+hierarchy that the colour does not show, such as the provider of a
+model whose status is the colour, that level stays: a row of panels for
+each of its values and a column for each other measure, so that both
+the hierarchy and every measure are on the page. A measure that never
+shares a row with the base has no column. A wide table of months by
+region then also offers region against region. Neither is offered for places,
 which are a map and not numbers to compare. **Parallel lines** also show all: a line for each name
 across every measure, each measure on a scale of its own from its lowest
 value to its highest, a parent level as the colour. The 9 numbers of 26

@@ -26,6 +26,9 @@ export function middle(text: string, most: number): string {
 const HEADER_CHAR = 6.5; // pixels a character of a panel header takes, at Vega's 11px bold
 const LABEL_CHARS = 30; // characters of a name on an axis of names or in a legend
 
+/** A number on an axis written with needless zeros, as on a scale of one value ("1.000000"), is written short. */
+const TRIM = "indexof(datum.label, '.') >= 0 && length(datum.label) > 6 ? format(datum.value, '~r') : datum.label";
+
 /** A Vega expression that cuts a label in the middle, as middle() does. */
 const middleExpr = (most: number) => {
   most = Math.max(5, Math.floor(most));
@@ -110,6 +113,12 @@ function fitted(spec: Spec, narrow: boolean, panelWidth: number | null, room: nu
   // Long names on an axis of names, in a legend or over a panel are cut in the middle, to the room they have
   out.config.axisDiscrete = { labelExpr: middleExpr(LABEL_CHARS), ...out.config.axisDiscrete };
   out.config.legend = { labelExpr: middleExpr(LABEL_CHARS), ...out.config.legend };
+  const numbers = out.config.axisQuantitative?.labelExpr as string | undefined;
+  out.config.axisQuantitative = {
+    ...out.config.axisQuantitative,
+    // the label that the spec's own expression falls back to is the one trimmed
+    labelExpr: numbers ? numbers.replace(/datum\.label(?![\s\S]*datum\.label)/, `(${TRIM})`) : TRIM,
+  };
   out.config.header = { labelExpr: middleExpr((panelWidth ?? room) / HEADER_CHAR), ...out.config.header };
   if (narrow) out.config = { ...out.config, legend: { orient: "bottom", direction: "horizontal", columns: 3, ...out.config.legend } };
   if (narrow && out.concat && out.columns > 2) out.columns = 2; // panels that wrap stand two abreast on a phone

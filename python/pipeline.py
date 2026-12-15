@@ -626,7 +626,58 @@ def against_spec(r, base):
     others = [y for y in range(n) if y != base]
     # a measure that never stands in a row beside the base has no panel, unless none has
     others = [y for y in others if panel.shared(base, y)] or others
+    # a level of the hierarchy that the colour does not show stays in the chart: a row of panels for each of its values
+    parent = parent_of(r)
+    group = r["f1"] if r["facet1"] != "none" and r["f1"] is not None and r["f1"] != parent else None
+    if group is not None:
+        return against_in_groups(r, base, others, group, parent)
     return {"data": {"values": values}, "columns": 3, "concat": [panel(base, y, 180) for y in others]}
+
+
+def against_in_groups(r, base, others, group, parent):
+    """Against one measure where the names have a level of the hierarchy that is not the colour: a row
+    of panels for each value of that level, a column for each other measure on a scale of its own,
+    the base measure along x in all. Each panel holds the rows with a number in both of its measures."""
+    names, cols = r["titles"], pair_columns(r)
+    label = r["di"] if r["di"] is not None and r["di"] not in cols else None
+    said = unshown(r, [*cols, label, parent, group])
+    values = []
+    for row in r["grid"]:
+        x = parse_number(row[cols[base]])
+        if x is None:
+            continue
+        for k in others:
+            y = parse_number(row[cols[k]])
+            if y is None:
+                continue
+            v = {"x": x, "y": y, "key": names[cols[k]], "group": row[group]}
+            if label is not None:
+                v["label"] = row[label]
+            if parent is not None:
+                v["series"] = row[parent]
+            v.update({f"c{c}": row[c] for c in said})
+            values.append(v)
+    agg = {"aggregate": r["aggregate"]} if r["aggregate"] != "none" else {}
+    enc = {
+        "x": {"field": "x", "type": "quantitative", "title": names[cols[base]], "scale": {"zero": False}, "axis": {"tickCount": 3}, **agg},
+        "y": {"field": "y", "type": "quantitative", "title": None, "scale": {"zero": False}, "axis": {"tickCount": 3}, **agg},
+        "column": {"field": "key", "type": "nominal", "title": None, "sort": [names[cols[k]] for k in others],
+                   "header": {"labelFontWeight": "bold"}},
+        "row": {"field": "group", "type": "nominal", "title": names[group], "sort": None},
+    }
+    if label is not None:
+        enc["detail"] = {"field": "label", "type": "nominal", "title": names[label]}
+    if parent is not None:
+        enc["color"] = colour_of(r, parent)
+    enc["tooltip"] = [*([{"field": "label", "title": names[label]}] if label is not None else []),
+                      {"field": "group", "title": names[group]},
+                      {"field": "x", "title": names[cols[base]], **agg},
+                      {"field": "key", "title": "measure"},
+                      {"field": "y", "title": "value", **agg},
+                      *([{"field": "series", "title": names[parent]}] if parent is not None else []),
+                      *({"field": f"c{c}", "title": names[c]} for c in said)]
+    return {"data": {"values": values}, "mark": {"type": "point", "filled": True, "opacity": 0.7, "size": 30},
+            "encoding": enc, "width": 160, "height": 120, "resolve": {"scale": {"y": "independent"}}}
 
 
 def parent_of(r):
