@@ -1503,8 +1503,13 @@ pointer only has to be in the plot
 ([`web/src/hover.ts`](web/src/hover.ts)). The mark nearest to it in the
 same panel answers, and a red ring, centred on it, shows which point that is. A mark with
 an extent answers where the pointer is inside it (a cell, a slice, a
-country) and a bar along its whole row or column, so the empty end of a
-short bar still names it. On a touch screen a tap does the same.
+tile, a country) and a bar along its whole row or column, so the empty
+end of a short bar still names it; such a mark is outlined in red.
+Between two panels, and up to 28 pixels outside one, the nearest panel
+still answers, so a stack of thin panels has no dead bands. The curve
+of a distribution says whose curve it is and where along the axis the
+pointer stands, to three digits; the height of a density has no
+reading and is left out. On a touch screen a tap does the same.
 
 The table is not drawn as a chart on the page. It is a table
 ([`web/src/DataTable.tsx`](web/src/DataTable.tsx)): the

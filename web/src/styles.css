@@ -60,7 +60,8 @@ button { touch-action: manipulation; }
 .card { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
 .fit { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .chart { display: block; width: 100%; position: relative; }
-/* the mark that the hover speaks for */
+/* the mark that the hover speaks for: a ring on a point, an outline around a shape */
+.chart svg .hovered { stroke: #d62728 !important; stroke-width: 2px !important; stroke-opacity: 1 !important; paint-order: fill; }
 .hover-ring { position: absolute; box-sizing: border-box; width: 16px; height: 16px; transform: translate(-50%, -50%); border: 2px solid #d62728; border-radius: 50%; background: color-mix(in srgb, #d62728 18%, transparent); pointer-events: none; }
 .chart.vega-embed { display: block; }
 .chart svg { display: block; }

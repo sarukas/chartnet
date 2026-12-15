@@ -1299,6 +1299,8 @@ export function placementLabel(r: Recommendation, name: string): string {
 
 /** The curve of the distribution of one measure in each group: a row for each group on one axis,
  *  the colour of the bars as overlaid curves. */
+const CURVE_FORMAT = ",.3~r"; // a place along a smooth curve, to three digits
+
 function curvesSpec(r: Recommendation): Spec {
   const names = r.titles;
   const di = r.di!;
@@ -1316,6 +1318,12 @@ function curvesSpec(r: Recommendation): Spec {
     row: { field: "dim", type: "nominal", title: names[di], sort: null },
   };
   if (group !== null) enc.color = colourOf(r, group);
+  // a point of the curve says whose it is and where along the axis; the height of a density has no reading
+  enc.tooltip = [
+    { field: "dim", title: names[di] },
+    ...(group !== null ? [{ field: "series", title: names[group] }] : []),
+    { field: "value", type: "quantitative", title: names[m], format: CURVE_FORMAT },
+  ];
   return {
     data: { values },
     transform: [{ density: "value", groupby: ["dim", ...(group !== null ? ["series"] : [])], steps: 100 }],
@@ -1401,6 +1409,9 @@ function smoothSpec(r: Recommendation): Spec {
   delete enc[d].bin;
   enc[m] = { field: "density", type: "quantitative", title: null, axis: null, stack: null };
   for (const channel of ["row", "column"]) if (channel in enc) enc[channel].sort = null;
+  const titled: Spec = {};
+  for (const e of Object.values(enc) as any[]) if (e && typeof e === "object" && by.includes(e.field)) titled[e.field] = e.title;
+  enc.tooltip = [...by.map((f) => ({ field: f, title: titled[f] })), { field: "dim", type: "quantitative", title: enc[d].title || r.titles[r.di!], format: CURVE_FORMAT }];
   spec.mark = { type: "area", line: true, opacity: 0.6 };
   delete spec.title;
   return spec;

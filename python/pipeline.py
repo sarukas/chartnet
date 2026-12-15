@@ -1068,6 +1068,9 @@ def placement_label(r, name):
     return f"{title} on the axis" if name.startswith("axis") else f"{title} as the colour"
 
 
+CURVE_FORMAT = ",.3~r"     # a place along a smooth curve, to three digits
+
+
 def curves_spec(r):
     """The curve of the distribution of one measure in each group: a row for
     each group on one axis, the colour of the bars as overlaid curves."""
@@ -1085,6 +1088,10 @@ def curves_spec(r):
            "row": {"field": "dim", "type": "nominal", "title": names[di], "sort": None}}
     if group is not None:
         enc["color"] = colour_of(r, group)
+    # a point of the curve says whose it is and where along the axis; the height of a density has no reading
+    enc["tooltip"] = [{"field": "dim", "title": names[di]},
+                      *([{"field": "series", "title": names[group]}] if group is not None else []),
+                      {"field": "value", "type": "quantitative", "title": names[m], "format": CURVE_FORMAT}]
     return {"data": {"values": values},
             "transform": [{"density": "value", "groupby": ["dim", *(["series"] if group is not None else [])], "steps": 100}],
             "mark": {"type": "area", "line": True, "opacity": 0.6}, "encoding": enc, "width": 300, "height": 50}
@@ -1141,6 +1148,9 @@ def smooth_spec(r):
     for channel in ("row", "column"):
         if channel in enc:
             enc[channel]["sort"] = None
+    titled = {e["field"]: e.get("title") for e in enc.values() if isinstance(e, dict) and e.get("field") in by}
+    enc["tooltip"] = [*({"field": f, "title": titled[f]} for f in by),
+                      {"field": "dim", "type": "quantitative", "title": enc[d].get("title") or r["titles"][r["di"]], "format": CURVE_FORMAT}]
     spec["mark"] = {"type": "area", "line": True, "opacity": 0.6}
     spec.pop("title", None)
     return spec

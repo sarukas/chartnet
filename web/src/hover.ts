@@ -1,7 +1,7 @@
 // The hover of a chart. Vega shows a tooltip when the pointer is exactly on a mark: on the two
 // pixels of a line, on a point. Here the pointer only has to be in the plot: the mark nearest
 // to it answers, and a ring shows which one that is. A bar answers along its whole row or
-// column, a cell or an area on a map where the pointer is inside it.
+// column, a cell or an area on a map where the pointer is inside it; such a mark is outlined.
 // Code: how the page is used, with no decision about the data in it.
 import { Handler } from "vega-tooltip";
 
@@ -15,6 +15,7 @@ type Target = {
   plot: [number, number, number, number]; // the panel the mark stands in
 };
 
+const BESIDE = 28; // pixels outside a panel at which its marks still answer
 const POINTS = new Set(["symbol", "line", "area", "trail"]);
 
 /** Every mark of the drawing that has something to say, with its place. */
@@ -32,7 +33,7 @@ function targets(view: any): Target[] {
       }
       return;
     }
-    if (mark.interactive === false) return;
+    if (mark.interactive === false || mark.marktype === "text") return; // the number in a cell leaves the answer to its cell
     for (const item of mark.items) {
       if (item.tooltip === undefined || item.tooltip === null) continue;
       if (item.opacity === 0 && item.fillOpacity === undefined) continue;
@@ -61,15 +62,17 @@ function nearest(all: Target[], x: number, y: number): Target | null {
   let bestDistance = Infinity;
   for (const t of all) {
     const [px1, py1, px2, py2] = t.plot;
-    if (x < px1 || x > px2 || y < py1 || y > py2) continue;
-    let rank = 2;
+    // between two panels, and just outside one, the nearest panel still answers
+    const outside = Math.hypot(Math.max(px1 - x, 0, x - px2), Math.max(py1 - y, 0, y - py2));
+    if (outside > BESIDE) continue;
+    let rank = outside > 0 ? 12 : 2;
     let d: number;
     if (t.box) {
       const dx = Math.max(t.box[0] - x, 0, x - t.box[2]);
       const dy = Math.max(t.box[1] - y, 0, y - t.box[3]);
       d = Math.hypot(dx, dy);
-      rank = d === 0 ? 0 : dx === 0 || dy === 0 ? 1 : 2;
-      if (rank === 0) d = (t.box[2] - t.box[0]) * (t.box[3] - t.box[1]); // the smallest mark the pointer is inside
+      rank += d === 0 ? -2 : dx === 0 || dy === 0 ? -1 : 0;
+      if (d === 0) d = (t.box[2] - t.box[0]) * (t.box[3] - t.box[1]); // the smallest mark the pointer is inside
     } else {
       d = Math.hypot(t.x - x, t.y - y);
     }
@@ -83,7 +86,15 @@ export function hover(view: any, container: HTMLElement): () => void {
   const handler = new Handler();
   let all: Target[] | null = null;
   let shown: Item = null;
+  let outlined: Element | null = null;
   let frame = 0;
+  // a bar, a cell, a slice or an area: the shape itself is outlined (the SVG renderer keeps its element on the item)
+  const outline = (element: Element | null) => {
+    if (outlined === element) return;
+    outlined?.classList.remove("hovered");
+    outlined = element;
+    outlined?.classList.add("hovered");
+  };
   const ring = document.createElement("div");
   ring.className = "hover-ring";
   ring.hidden = true;
@@ -93,6 +104,7 @@ export function hover(view: any, container: HTMLElement): () => void {
     if (shown) handler.call(view, event as MouseEvent, shown, null);
     shown = null;
     ring.hidden = true;
+    outline(null);
   };
   const move = (event: PointerEvent) => {
     if (event.pointerType === "touch" && event.type === "pointermove") return; // a finger scrolls; its touch is a pointerdown
@@ -108,6 +120,7 @@ export function hover(view: any, container: HTMLElement): () => void {
       handler.call(view, event, t.item, t.item.tooltip);
       const own = container.getBoundingClientRect();
       ring.hidden = t.box !== null;
+      outline(t.box !== null ? (t.item._svg ?? null) : null);
       ring.style.left = `${frameOf.left - own.left + t.x}px`;
       ring.style.top = `${frameOf.top - own.top + t.y}px`;
     });
@@ -126,6 +139,7 @@ export function hover(view: any, container: HTMLElement): () => void {
     container.removeEventListener("pointerleave", hide);
     container.removeEventListener("click", stale);
     view.removeResizeListener(stale);
+    outline(null);
     ring.remove();
     document.getElementById("vg-tooltip-element")?.classList.remove("visible");
   };
