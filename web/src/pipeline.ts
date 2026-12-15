@@ -603,11 +603,15 @@ export function scatterSpec(
   if (zi !== null) cols.push(["size", zi]);
   const extra = extraFields(r, label, true);
   const values: Spec[] = [];
+  const kept: string[][] = [];
   for (const row of r.grid) {
     const v: Spec = {};
     for (const [field, i] of cols) v[field] = parseNumber(row[i]);
     for (const [field, , i] of extra) v[field] = row[i];
-    if (Object.values(v).every((x) => x !== null && x !== "")) values.push(v);
+    if (Object.values(v).every((x) => x !== null && x !== "")) {
+      values.push(v);
+      kept.push(row);
+    }
   }
   const agg: Spec = r.aggregate !== "none" ? { aggregate: r.aggregate } : {};
   const enc: Spec = {};
@@ -624,8 +628,16 @@ export function scatterSpec(
       });
     if (channel === "row") enc[channel].sort = { ...ROW_SORT, field: "y" };
   }
-  if (label !== null)
-    enc.tooltip = [{ field: "label", title: names[label] }, ...cols.map(([f, i]) => ({ field: f, title: names[i], ...agg }))];
+  if (label !== null) {
+    const said = r.aggregate === "none" ? unshown(r, [...cols.map(([, i]) => i), label, ...extra.map(([, , i]) => i)]) : [];
+    values.forEach((v, k) => said.forEach((c) => (v[`c${c}`] = kept[k][c])));
+    enc.tooltip = [
+      { field: "label", title: names[label] },
+      ...cols.map(([f, i]) => ({ field: f, title: names[i], ...agg })),
+      ...extra.filter(([, channel]) => channel !== "detail").map(([f, , i]) => ({ field: f, title: names[i] })),
+      ...said.map((c) => ({ field: `c${c}`, title: names[c] })),
+    ];
+  }
   const faceted = "row" in enc || "column" in enc;
   return {
     data: { values },
@@ -637,6 +649,15 @@ export function scatterSpec(
 }
 
 /** The column that groups the marks by colour where a form has no panels. */
+/** The columns of the table that a chart of points has no channel for: names, groups and
+ *  texts beside those it draws. A point says them when it is asked; the measures it does not
+ *  draw are left to the panels that do. */
+function unshown(r: Recommendation, shown: (number | null)[]): number[] {
+  const out: number[] = [];
+  for (let c = 0; c < r.width; c++) if (!shown.includes(c) && !r.measures.includes(c)) out.push(c);
+  return out;
+}
+
 /** The columns set against each other: every measure, and before them the axis of a scatter over a number. */
 export function pairColumns(r: Recommendation): number[] {
   return [...(r.mark === "point" && r.type === "quantitative" ? [r.di as number] : []), ...r.measures];
@@ -651,11 +672,13 @@ function pairPanels(r: Recommendation): [Spec[], number, Panel] {
   const cols = pairColumns(r);
   const label = r.di !== null && !cols.includes(r.di) ? r.di : null;
   const parent = parentOf(r);
+  const said = unshown(r, [...cols, label, parent]);
   const values: Spec[] = r.grid.map((row) => {
     const v: Spec = {};
     cols.forEach((c, k) => (v[`m${k}`] = parseNumber(row[c])));
     if (label !== null) v.label = row[label];
     if (parent !== null) v.series = row[parent];
+    for (const c of said) v[`c${c}`] = row[c];
     return v;
   });
   const agg: Spec = r.aggregate !== "none" ? { aggregate: r.aggregate } : {};
@@ -663,13 +686,18 @@ function pairPanels(r: Recommendation): [Spec[], number, Panel] {
     const enc: Spec = {};
     for (const [axis, k, named] of [["x", x, xNamed], ["y", y, yNamed]] as [string, number, boolean][]) {
       enc[axis] = { field: `m${k}`, type: "quantitative", title: names[cols[k]], scale: { zero: false }, ...agg };
-      if (!named) enc[axis].axis = { title: null, labels: false, ticks: false }; // the same axis is named once, at the edge of the grid
+      // the same axis is named once, at the edge of the grid, in the room of its own panel
+      enc[axis].axis = named
+        ? { titleLimit: side + 8, tickCount: side < 120 ? 3 : 5, labelOverlap: true }
+        : { title: null, labels: false, ticks: false, tickCount: side < 120 ? 3 : 5 };
     }
     if (label !== null) enc.detail = { field: "label", type: "nominal", title: names[label] };
     if (parent !== null) enc.color = colourOf(r, parent);
     enc.tooltip = [
       ...(label !== null ? [{ field: "label", title: names[label] }] : []),
       ...[x, y].map((k) => ({ field: `m${k}`, title: names[cols[k]], ...agg })),
+      ...(parent !== null ? [{ field: "series", title: names[parent] }] : []),
+      ...said.map((c) => ({ field: `c${c}`, title: names[c] })),
     ];
     return { mark: { type: "point", filled: true, opacity: 0.7, size: side >= 120 ? 40 : 16 }, encoding: enc, width: side, height: side };
   };
@@ -686,7 +714,7 @@ function pairsSpec(r: Recommendation): Spec {
   for (let y = 1; y < n; y++) {
     const across: Spec[] = [];
     for (let x = 0; x < y; x++) across.push(panel(x, y, side, y === n - 1, x === 0));
-    rows.push({ hconcat: across, spacing: 8 });
+    rows.push({ hconcat: across, spacing: 8, bounds: "flush" }); // a grid by the size of the panels, whatever room an axis takes
   }
   return { data: { values }, vconcat: rows, spacing: 8 };
 }

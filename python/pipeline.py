@@ -506,12 +506,13 @@ def scatter_spec(r, xi, yi, zi=None, label=None):
             extra["series"] = ("color", index)
         elif token != "none":
             extra[field] = ("row" if "row" in token else "column", index)
-    values = []
+    values, kept = [], []
     for row in r["grid"]:
         v = {field: parse_number(row[i]) for field, i in cols.items()}
         v.update({field: row[i] for field, (_, i) in extra.items()})
         if all(x is not None and x != "" for x in v.values()):
             values.append(v)
+            kept.append((v, row))
     agg = {"aggregate": r["aggregate"]} if r["aggregate"] != "none" else {}
     enc = {field: {"field": field, "type": "quantitative", "title": names[i], **agg} for field, i in cols.items()}
     for axis in ("x", "y"):
@@ -524,11 +525,24 @@ def scatter_spec(r, xi, yi, zi=None, label=None):
         if channel == "row":
             enc[channel]["sort"] = {**ROW_SORT, "field": "y"}
     if label is not None:
+        said = unshown(r, [*cols.values(), label, *(i for _, i in extra.values())]) if not agg else []
+        at = {id(v): row for v, row in kept}
+        for v in values:
+            v.update({f"c{c}": at[id(v)][c] for c in said})
         enc["tooltip"] = [{"field": "label", "title": names[label]},
-                          *({"field": f, "title": names[i], **agg} for f, i in cols.items())]
+                          *({"field": f, "title": names[i], **agg} for f, i in cols.items()),
+                          *({"field": f, "title": names[i]} for f, (channel, i) in extra.items() if channel != "detail"),
+                          *({"field": f"c{c}", "title": names[c]} for c in said)]
     faceted = "row" in enc or "column" in enc
     return {"data": {"values": values}, "mark": {"type": "point", "filled": True, "opacity": 0.7},
             "encoding": enc, "width": 180 if faceted else 300, "height": 120 if faceted else 220}
+
+
+def unshown(r, shown):
+    """The columns of the table that a chart of points has no channel for: names, groups and
+    texts beside those it draws. A point says them when it is asked; the measures it does not
+    draw are left to the panels that do."""
+    return [c for c in range(r["width"]) if c not in shown and c not in r["measures"]]
 
 
 def pair_columns(r):
@@ -542,6 +556,7 @@ def pair_panels(r):
     names, cols = r["titles"], pair_columns(r)
     label = r["di"] if r["di"] not in cols else None
     parent = parent_of(r)
+    said = unshown(r, [*cols, label, parent])
     values = []
     for row in r["grid"]:
         v = {f"m{k}": parse_number(row[c]) for k, c in enumerate(cols)}
@@ -549,6 +564,7 @@ def pair_panels(r):
             v["label"] = row[label]
         if parent is not None:
             v["series"] = row[parent]
+        v.update({f"c{c}": row[c] for c in said})
         values.append(v)
     agg = {"aggregate": r["aggregate"]} if r["aggregate"] != "none" else {}
 
@@ -556,14 +572,17 @@ def pair_panels(r):
         enc = {}
         for axis, k, named in (("x", x, x_named), ("y", y, y_named)):
             enc[axis] = {"field": f"m{k}", "type": "quantitative", "title": names[cols[k]], "scale": {"zero": False}, **agg}
-            if not named:                    # the same axis is named once, at the edge of the grid
-                enc[axis]["axis"] = {"title": None, "labels": False, "ticks": False}
+            # the same axis is named once, at the edge of the grid, in the room of its own panel
+            enc[axis]["axis"] = {"titleLimit": side + 8, "tickCount": 3 if side < 120 else 5, "labelOverlap": True} if named else \
+                {"title": None, "labels": False, "ticks": False, "tickCount": 3 if side < 120 else 5}
         if label is not None:
             enc["detail"] = {"field": "label", "type": "nominal", "title": names[label]}
         if parent is not None:
             enc["color"] = colour_of(r, parent)
         enc["tooltip"] = [*([{"field": "label", "title": names[label]}] if label is not None else []),
-                          *({"field": f"m{k}", "title": names[cols[k]], **agg} for k in (x, y))]
+                          *({"field": f"m{k}", "title": names[cols[k]], **agg} for k in (x, y)),
+                          *([{"field": "series", "title": names[parent]}] if parent is not None else []),
+                          *({"field": f"c{c}", "title": names[c]} for c in said)]
         return {"mark": {"type": "point", "filled": True, "opacity": 0.7, "size": 40 if side >= 120 else 16},
                 "encoding": enc, "width": side, "height": side}
     return values, len(cols), panel
@@ -575,7 +594,8 @@ def pairs_spec(r):
     The panels shrink as the measures grow in number, down to 70 points a side."""
     values, n, panel = pair_panels(r)
     side = max(70, min(200, math.floor(600 / (n - 1))))
-    rows = [{"hconcat": [panel(x, y, side, x_named=y == n - 1, y_named=x == 0) for x in range(y)], "spacing": 8}
+    # the panels stand in a grid by their own size, whatever room the names and numbers of an axis take
+    rows = [{"hconcat": [panel(x, y, side, x_named=y == n - 1, y_named=x == 0) for x in range(y)], "spacing": 8, "bounds": "flush"}
             for y in range(1, n)]
     return {"data": {"values": values}, "vconcat": rows, "spacing": 8}
 

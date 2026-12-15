@@ -50,6 +50,11 @@ function sized(view: Spec, width: number, alone: boolean): void {
     view.height = Math.round(Math.max(Math.min(before, width), Math.min(width, TALLEST_PANEL))); // panels stacked down the page keep their height
   }
   view.width = width;
+  // the name of an axis has the room of its panel as the panel is drawn here
+  for (const [axis, room] of [["x", width], ["y", view.height]] as [string, unknown][]) {
+    const guide = view.encoding?.[axis]?.axis;
+    if (guide?.titleLimit && typeof room === "number") guide.titleLimit = room + 8;
+  }
 }
 
 /** The spec as it is drawn here. The networks decide what the chart is;

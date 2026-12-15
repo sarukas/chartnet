@@ -66,6 +66,10 @@ button { touch-action: manipulation; }
 .chart.vega-embed { display: block; }
 .chart svg { display: block; }
 
+/* the hover of a point also says the texts of its row: room for a sentence or two */
+#vg-tooltip-element { max-width: min(460px, 92vw); }
+#vg-tooltip-element table tr td.value { max-width: 340px; max-height: 9em; }
+
 /* the table: titles that stay while the rows scroll */
 .table-scroll { max-height: min(62vh, 560px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; -webkit-overflow-scrolling: touch; }
 table.data { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
