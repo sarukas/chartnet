@@ -573,10 +573,19 @@ def pair_panels(r):
         values.append(v)
     agg = {"aggregate": r["aggregate"]} if r["aggregate"] != "none" else {}
 
+    def shared(x, y):
+        """The rows that have a number in both columns: the points of their panel."""
+        return [v for v in values if v[f"m{x}"] is not None and v[f"m{y}"] is not None]
+
     def panel(x, y, side, x_named=True, y_named=True):
-        enc = {}
+        enc, rows = {}, shared(x, y)
         for axis, k, named in (("x", x, x_named), ("y", y, y_named)):
             enc[axis] = {"field": f"m{k}", "type": "quantitative", "title": names[cols[k]], "scale": {"zero": False}, **agg}
+            seen = {v[f"m{k}"] for v in rows}
+            if len(seen) == 1:                      # one value has no range: the axis gets one around it
+                only = seen.pop()
+                half = abs(only) / 2 or 1
+                enc[axis]["scale"]["domain"] = [only - half, only + half]
             # the same axis is named once, at the edge of the grid, in the room of its own panel
             enc[axis]["axis"] = {"titleLimit": side + 8, "tickCount": 3 if side < 120 else 5, "labelOverlap": True} if named else \
                 {"title": None, "labels": False, "ticks": False, "tickCount": 3 if side < 120 else 5}
@@ -588,8 +597,14 @@ def pair_panels(r):
                           *({"field": f"m{k}", "title": names[cols[k]], **agg} for k in (x, y)),
                           *([{"field": "series", "title": names[parent]}] if parent is not None else []),
                           *({"field": f"c{c}", "title": names[c]} for c in said)]
-        return {"mark": {"type": "point", "filled": True, "opacity": 0.7, "size": 40 if side >= 120 else 16},
-                "encoding": enc, "width": side, "height": side}
+        points = {"mark": {"type": "point", "filled": True, "opacity": 0.7, "size": 40 if side >= 120 else 16}, "encoding": enc}
+        if rows:
+            return {**points, "width": side, "height": side}
+        # no row has both numbers: the panel says so in a few words, and keeps its axes and their names
+        empty = {"mark": {"type": "text", "text": "no shared rows", "color": "#888", "fontSize": 10},
+                 "encoding": {"x": {"value": side / 2}, "y": {"value": side / 2}}}
+        return {"layer": [points, empty], "width": side, "height": side}
+    panel.shared = shared
     return values, len(cols), panel
 
 
@@ -608,7 +623,10 @@ def pairs_spec(r):
 def against_spec(r, base):
     """One measure along x in every panel, each of the other measures along y in a panel of its own."""
     values, n, panel = pair_panels(r)
-    return {"data": {"values": values}, "columns": 3, "concat": [panel(base, y, 180) for y in range(n) if y != base]}
+    others = [y for y in range(n) if y != base]
+    # a measure that never stands in a row beside the base has no panel, unless none has
+    others = [y for y in others if panel.shared(base, y)] or others
+    return {"data": {"values": values}, "columns": 3, "concat": [panel(base, y, 180) for y in others]}
 
 
 def parent_of(r):
