@@ -394,6 +394,8 @@ def written_spec(r):
     wide = r["color"] == "measures" and not panels
     label = {i: said(r) + (", ".join(names[j] for j in g) if r["color"] == "measures" else names[i])
              for g in r["groups"] for i in g}
+    for i in r["measures"]:                         # a measure that no group took is a panel of its own name
+        label.setdefault(i, said(r) + names[i])
     # Which column feeds which extra field of the data.
     extra = {}
     if r["color"] == "series":

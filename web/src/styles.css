@@ -68,7 +68,17 @@ button { touch-action: manipulation; }
 
 /* the hover of a point also says the texts of its row: room for a sentence or two */
 #vg-tooltip-element { max-width: min(460px, 92vw); }
-#vg-tooltip-element table tr td.value { max-width: 340px; max-height: 9em; }
+#vg-tooltip-element table tr td.value { max-width: 340px; overflow-wrap: anywhere; }
+#vg-tooltip-element table tr td.key { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* while the networks read a new text, or a chart is being drawn: the old chart dims under a note */
+.busy { position: relative; }
+.busy > .stale { opacity: 0.35; pointer-events: none; transition: opacity 0.15s; }
+.working { position: sticky; top: 8px; z-index: 2; height: 0; display: flex; justify-content: center; overflow: visible; }
+.working > span { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 6px 14px; border-radius: 999px; background: var(--paper); border: 1px solid var(--line); box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); font-size: 14px; color: var(--ink); white-space: nowrap; }
+.working > span::before { content: ""; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .working > span::before { animation: none; } .busy > .stale { transition: none; } }
 
 /* the table: titles that stay while the rows scroll */
 .table-scroll { max-height: min(62vh, 560px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; -webkit-overflow-scrolling: touch; }

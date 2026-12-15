@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chart } from "./Chart";
+import { Chart, Working } from "./Chart";
 import { DataTable } from "./DataTable";
 import { Network } from "./Network";
 import type { Recommendation } from "./pipeline";
@@ -79,8 +79,10 @@ export function App() {
         )}
       </section>
 
-      <section className="output">
-        {result.status === "empty" && <p className="note">Paste a table above and the chart appears here.</p>}
+      <section className={reading ? "output busy" : "output"}>
+        {reading && result.status !== "empty" && <Working text="Calculating…" />}
+        <div className={reading ? "stale" : undefined}>
+        {result.status === "empty" && <p className="note">{reading && text.trim() ? "Calculating…" : "Paste a table above and the chart appears here."}</p>}
         {result.status === "none" && <p className="note">No chart: {result.message}.</p>}
         {chart && result.status === "ok" && (
           <>
@@ -129,6 +131,7 @@ export function App() {
             )}
           </>
         )}
+        </div>
       </section>
     </div>
   );

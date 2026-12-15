@@ -504,6 +504,7 @@ function writtenSpec(r: Recommendation): Spec {
   const label = new Map<number, string>();
   for (const g of r.groups)
     for (const i of g) label.set(i, said + (r.color === "measures" ? g.map((j) => names[j]).join(", ") : names[i]));
+  for (const i of r.measures) if (!label.has(i)) label.set(i, said + names[i]); // a measure that no group took is a panel of its own name
   const extra = extraFields(r);
 
   const safe = new Map<number, string>();
