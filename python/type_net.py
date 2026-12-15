@@ -186,6 +186,7 @@ NON_DIGITS = {c: 1.0 for c in CHANNELS[1:10]}
 
 C1 = Layer(POOLED)                                 # layer 1: "at least k" detectors
 C1.at_least("any", COUNTS, 1)
+C1.unit("length", COUNTS)                         # how many characters the cell has
 C1.at_least("digit", {"digit": 1}, 1)
 C1.at_least("non_digit", NON_DIGITS, 1)
 C1.at_least("letter", {"letter": 1}, 1)
@@ -224,6 +225,7 @@ C1.freeze()
 
 C2 = Layer(C1.names)                               # layer 2: AND gates
 C2.unit("nonempty", r("any"))
+C2.unit("length", {"length": 1})
 # number: digits, and nothing that a plain number does not have      1,204.50  -3  12%
 C2.unit("number", merge(r("digit"), r("letter", -1), r("slash", -1), r("colon", -1), r("dashes2", -1),
                         r("dots2", -1), r("loose_groups2", -1), r("space", -1), r("others2", -1),
@@ -262,7 +264,7 @@ C2.unit("epoch_ns", merge(r("digits19"), r("lead_one"), r("digits20", -1), r("no
 C2.freeze()
 
 C3 = Layer(C2.names)                               # layer 3: OR of the dates, clamped to 1
-for name in ["nonempty", "year", "old", "fine", "led", "geo", "digit", "word", "day_first", "month_first", "slashed", "epoch_s", "epoch_ms", "epoch_us",
+for name in ["nonempty", "length", "year", "old", "fine", "led", "geo", "digit", "word", "day_first", "month_first", "slashed", "epoch_s", "epoch_ms", "epoch_us",
              "epoch_ns"]:
     C3.unit(name, {name: 1})
 C3.unit("number", {"number": 1, "epoch_s": -1, "epoch_ms": -1, "epoch_us": -1, "epoch_ns": -1})     # a timestamp is a date, not a number
@@ -273,11 +275,11 @@ C3.unit("date+", DATES)
 C3.unit("date-", DATES, -1)
 C3.freeze()
 CELL_OUT = ["nonempty", "number", "date", "year", "geo", "digit", "word", "negative",
-            "day_first", "month_first", "slashed", "whole", "epoch_s", "epoch_ms", "epoch_us", "epoch_ns", "old", "fine", "led"]
+            "day_first", "month_first", "slashed", "whole", "epoch_s", "epoch_ms", "epoch_us", "epoch_ns", "old", "fine", "led", "length"]
 C4 = read_out(C3, [{"nonempty": 1}, {"number": 1}, r("date"), {"year": 1}, {"geo": 1},
                    {"digit": 1}, {"word": 1}, {"negative": 1},
                    {"day_first": 1}, {"month_first": 1}, {"slashed": 1}, {"whole": 1},
-                   {"epoch_s": 1}, {"epoch_ms": 1}, {"epoch_us": 1}, {"epoch_ns": 1}, {"old": 1}, {"fine": 1}, {"led": 1}])                          # layer 4: linear
+                   {"epoch_s": 1}, {"epoch_ms": 1}, {"epoch_us": 1}, {"epoch_ns": 1}, {"old": 1}, {"fine": 1}, {"led": 1}, {"length": 1}])                          # layer 4: linear
 
 
 def encode_cell(text):
@@ -587,7 +589,8 @@ YEARS1.freeze()
 YEARS2 = Layer(YEARS1.names)   # a column of years before 1900: mostly years and evenly spaced
 YEARS2.unit("old_dates", merge(r("mostly"), r("grid")), -1)
 YEARS2.freeze()
-COLUMN_IN = ["number", "date", "year", "geo", "distinct", "grid", "old_dates"]
+COLUMN_IN = ["number", "date", "year", "geo", "distinct", "grid", "old_dates", "length"]
+LONG = 28.0                # characters in the average cell of a column of sentences
 SHARE, K = 0.85, 20.0      # "nearly all cells": the ramp runs from 0.825 to 0.875
 R1 = Layer(COLUMN_IN)   # the role of a column, layer 1: shares of numbers, dates and places, and how many distinct values
 R1.ramp("numbers", {"number": 1}, SHARE, K)
@@ -600,6 +603,9 @@ R1.at_least("several", {"distinct": 1}, 2)
 R1.at_least("many", {"distinct": 1}, 11)
 R1.ramp("growing", {"distinct": 1}, 10, 1 / 20)              # distinct / 20, up to 1
 R1.ramp("too_many", {"distinct": 1}, 40, 1 / 40)             # falls back to 0 from 20 to 60 values
+# Long cells: names and categories average under 20 characters, notes,
+# descriptions and links over 30. The ramp runs from 24 to 32.
+R1.ramp("long", {"length": 1}, LONG, 1 / 8)
 R1.freeze()
 R2 = Layer(R1.names)   # the role of a column, layer 2: date, place, text, number, or a number that is a scale
 R2.unit("date", r("dates"))
@@ -609,6 +615,11 @@ R2.unit("number", merge(r("numbers"), r("dates", -1)))
 # (with fewer, three totals that happen to rise evenly would pass for one)
 R2.unit("scale", merge(r("numbers"), r("dates", -1), r("grid"), r("five")), -2)
 R2.unit("text", merge(r("numbers", -1), r("dates", -1), r("places", -1)), 1)
+# Prose: text whose cells are sentences, not names. A note, a description,
+# a link. It says something about a row and is read on the point; it is a
+# poor axis, and no colour and no panel. It takes the axis only where no
+# column of names does.
+R2.unit("prose", merge(r("long"), r("numbers", -1), r("dates", -1), r("places", -1)))
 R2.unit("few", merge(r("several"), r("many", -1)))           # 2 to 10 values: good for colour
 # Dates of fewer than 4 values are no time axis: two harvest years are a
 # comparison, and stand to the other columns as names do.
@@ -644,7 +655,7 @@ def column_role(cells, fp, weights, grid):
     rows, f = pool(cells, weights)
     distinct = count_distinct(fp, cells[:, 0] * weights)
     old_dates = YEARS2(YEARS1(np.array([f[1] + f[2] + f[CELL_OUT.index("old") - 1], grid])))[0]
-    h = R2(R1(np.concatenate([f[:4], [distinct, grid, old_dates]])))
+    h = R2(R1(np.concatenate([f[:4], [distinct, grid, old_dates, f[CELL_OUT.index("length") - 1]]])))
     return softmax(ROLE_W @ h), dict(zip(R2.names, h)), rows, distinct, f[4] + f[5], f[6], \
         softmax(ORDER_W @ ORDER1(f[7:10]) + ORDER_B)
 
@@ -653,7 +664,7 @@ def column_role(cells, fp, weights, grid):
 # Attention heads point at columns. Each also has a "none" option. The
 # attention is sharp: two columns that are nearly as good must not share
 # a slot, or the slot would read a blend of both.
-SHARP = 200.0
+SHARP = 1e5
 POSITION = 0.2             # earlier columns win ties
 NONE_DIMENSION, NONE_OTHER = 0.75, 1.0
 
@@ -675,9 +686,9 @@ ANY.freeze()
 LONE = Layer(["scale", "wide", "labelled", "multi"])   # a scale that is the only label of a wide table
 LONE.unit("lone_scale", {"scale": 1, "wide": 1, "labelled": 1, "multi": -1}, -2)
 LONE.freeze()
-SLOT1 = Layer(["date", "geo", "text", "number", "scale", "detail", "multi", "date_label", "long_date", "lone_scale"])   # how well a column suits the axis of the chart
+SLOT1 = Layer(["date", "geo", "text", "number", "scale", "detail", "multi", "date_label", "long_date", "lone_scale", "prose", "stamp"])   # how well a column suits the axis of the chart
 SLOT1.unit("pass", {"date": 4, "geo": 2.5, "text": 2.5, "number": 0.5, "scale": 2.4, "detail": 0.5,
-                    "date_label": -1.5, "long_date": 0.5, "lone_scale": -2.4})
+                    "date_label": -1.5, "long_date": 0.5, "lone_scale": -2.4, "prose": -1.5, "stamp": -2.5})
 SLOT1.unit("number_with_company", {"number": 0.5, "multi": 0.5}, -0.5)
 SLOT1.freeze()
 
@@ -698,6 +709,20 @@ CODE1.freeze()
 CODE2 = Layer(CODE1.names)   # a whole number with few values is a code, not a quantity
 CODE2.unit("code", merge(r("whole"), r("twice"), {"number": 1}), -2)
 CODE2.freeze()
+# A stamp: a date that describes the names and is no time axis. A column of
+# names has several rows per name, and all the rows of a name carry one
+# date: the day a price was checked, the year a shop opened. In a table
+# over time the same name comes back under every date.
+STAMP1 = Layer(["date", "names", "rows", "distinct", "pairs", "dates"])
+STAMP1.at_least("repeats", {"rows": 1, "distinct": -2}, 0)              # two rows per name or more
+STAMP1.at_least("one_each", {"distinct": 1.1, "pairs": -1}, 0)          # a name has one date
+STAMP1.at_least("finer", {"distinct": 1, "dates": -2}, 0)               # and there are more names than dates
+STAMP1.unit("date", {"date": 1})
+STAMP1.unit("names", {"names": 1})
+STAMP1.freeze()
+STAMP2 = Layer(STAMP1.names)
+STAMP2.unit("stamp", merge(r("repeats"), r("one_each"), r("finer"), {"date": 1, "names": 1}), -4)
+STAMP2.freeze()
 ASIDE1 = Layer(["code", "full", "pairs", "axis_distinct", "axis_rows", "is_axis"])   # a code beside the axis: does it cross the axis or describe it
 ASIDE1.ramp("full", {"full": 1}, 0.95, 20.0)                          # pairs = its values x the dimension's
 ASIDE1.at_least("splits", {"pairs": 1, "axis_distinct": -1}, 1)       # several values under one dimension value
@@ -794,7 +819,12 @@ NAMES_GAIN = 2.5        # lifts the names of the rows (2.5) above a scale (3.4) 
 #   crossed   its values repeat under several dimension values, and the
 #             other way round: the same products under every region
 #   parent    every dimension value has one value of it: the region of a country
-REL1 = Layer(["pairs", "axis_distinct", "distinct", "candidate", "axis_categorical", "is_axis", "ordered"])
+FILLED = 0.75    # the share of the combinations with the axis that must occur for panels
+REL1 = Layer(["pairs", "axis_distinct", "distinct", "candidate", "axis_categorical", "is_axis", "ordered", "full"])
+# Panels are a grid, and a grid is worth drawing where most of it is filled:
+# 5 billing periods under 52 categories with 112 of the 260 combinations
+# are 52 panels that are mostly empty.
+REL1.ramp("filled", {"full": 1}, FILLED, 20.0)
 REL1.at_least("axis_repeats", {"pairs": 1, "axis_distinct": -1}, 1)
 REL1.at_least("value_repeats", {"pairs": 1, "distinct": -1}, 1)
 REL1.at_least("several", {"distinct": 1}, 2)
@@ -816,6 +846,7 @@ REL2.unit("few", merge(r("several"), r("over_colours", -1)))
 REL2.unit("fits_rows", r("over_rows", -1), 1)
 REL2.unit("fits_columns", r("over_columns", -1), 1)
 REL2.unit("size", r("size"))
+REL2.unit("filled", r("filled"))
 # many colours are hard to tell apart, unless they are steps of one gradient
 REL2.unit("colour_size", merge(r("size"), {"ordered": -1}))
 # one value of it for each value of the dimension, and one of the dimension for each of its own
@@ -824,10 +855,10 @@ REL2.freeze()
 REL3 = Layer(REL2.names)   # where such a column goes: colour, panels, or nowhere
 REL3.unit("colour_crossed", {"crossed": 1, "few": 1}, -1)
 REL3.unit("colour_parent", {"parent": 1, "few": 1}, -1)
-REL3.unit("facet_crossed", {"crossed": 1, "fits_rows": 1}, -1)
+REL3.unit("facet_crossed", {"crossed": 1, "fits_rows": 1, "filled": 1}, -2)
 REL3.unit("facet_parent", {"parent": 1, "fits_rows": 1}, -1)
-REL3.unit("facet_size", {"crossed": 1, "parent": 1, "fits_rows": 1, "size": 1}, -2)
-REL3.unit("facet2", {"crossed": 1, "fits_columns": 1}, -1)
+REL3.unit("facet_size", {"crossed": 1, "parent": 1, "fits_rows": 1, "size": 1, "filled": 1}, -3)
+REL3.unit("facet2", {"crossed": 1, "fits_columns": 1, "filled": 1}, -2)
 REL3.unit("size", {"size": 1})
 REL3.unit("colour_size", {"colour_size": 1})
 REL3.unit("parent", {"parent": 1})
@@ -874,10 +905,11 @@ def explains(fp, values, counted, distinct):
     return float(max(1 - within * (total - 1) / max(total - distinct, 1.0), 0.0))
 
 
-def slots(roles, relate, identifier, named, placement=None):
+def slots(roles, relate, identifier, named, stamp, placement=None):
     """roles: one dict of layer-2 role activations per column.
     identifier: per column, how much it is a running number and not a scale.
     named: per column, how much it names the rows: one name for most of them.
+    stamp: per column, how much it is a date that only describes the names.
     relate: a function from the dimension attention to the REL3 activations
     of every column, as a dict of arrays.
 
@@ -898,7 +930,8 @@ def slots(roles, relate, identifier, named, placement=None):
     labelled = a[0] - a[1]
     s = np.array([SLOT1(np.array([c["date"], c["geo"], c["text"], c["number"], c["scale"], c["detail"],
                                   multi, c["date_label"], c["long_date"],
-                                  LONE(np.array([c["scale"], c["wide"], labelled, multi]))[0]])).sum() for c in roles]) \
+                                  LONE(np.array([c["scale"], c["wide"], labelled, multi]))[0], c["prose"], stamp[k]])).sum()
+                  for k, c in enumerate(roles)]) \
         - position + NAMES_GAIN * named
     best = attend(s, NONE_DIMENSION)
     # The runners-up: the same attention, pushed off the columns that came before.
@@ -986,7 +1019,8 @@ def axis_groups(values, counted, measure_w):
     n = len(measure_w)
     free, groups = measure_w.copy(), []
     while free.max(initial=0) > 0.5:
-        lead = attend(free - POSITION * np.arange(n) / max(n, 1), 0.5)
+        # the first column that is more a measure than not: a ramp at one half, then the order of the columns
+        lead = attend(np.clip((free - 0.5) * 1e6, 0, 1) - POSITION * np.arange(n) / max(n, 1), 0.5)
         joins = np.maximum(share_axis(values, counted, lead, free), lead[:n])     # the lead is on its own axis
         groups.append(joins)
         free = np.maximum(free - joins - lead[:n], 0)
@@ -1222,7 +1256,7 @@ def read(grid, cells, fp, placement=None):
     present = lambda attention: here @ attention[:n] + attention[n] * weights
 
     # What can stand to the dimension as names do: text, places, dates of a few values.
-    label = get("text") + get("geo") + get("date_label")
+    label = get("text") + get("geo") + get("date_label") - get("prose")
     led_cells = cells[:, :, CELL_OUT.index("led")]
     led = np.array([LED2(LED1(np.array([acts[c]["number"], (weights * is_number[:, c] * led_cells[:, c]).sum() / max(rows[c], 1.0)])))[0]
                     for c in range(n)])
@@ -1251,16 +1285,16 @@ def read(grid, cells, fp, placement=None):
                 union = count_distinct(np.concatenate([axis_fp, fp[:, c]]), np.concatenate([axis_here, here[:, c]]))
                 mirror = min(SQUARE(np.array([union, axis_distinct, distinct[c]]))[0], 1.0) * (1 - dim[c])
             out.append(REL3(REL2(REL1(np.array([pairs, axis_distinct, distinct[c],
-                                                label[c] + aside[c], axis_categorical, dim[c], min(ordered[c] + mirror, 1.0)])))))
+                                                label[c] + aside[c], axis_categorical, dim[c], min(ordered[c] + mirror, 1.0), full])))))
         return dict(zip(REL3.names, np.array(out).T), aside=np.array(aside))
 
     # Is a scale a running number? The first other number is read along it.
     m = MULTI(np.array([sum(a["number"] for a in acts)]))
-    names = np.array([NAMED(NAMES(np.array([acts[c]["text"] + acts[c]["geo"], distinct[c], rows[c], m[0] - m[1]])))[0]
+    names = np.array([NAMED(NAMES(np.array([acts[c]["text"] + acts[c]["geo"] - acts[c]["prose"], distinct[c], rows[c], m[0] - m[1]])))[0]
                       for c in range(n)])
     named = names.max(initial=0.0)
     # the same without asking for a second number: a crowded key is one also where it is the only number
-    beside = max((NAMED(NAMES(np.array([acts[c]["text"] + acts[c]["geo"], distinct[c], rows[c], 1.0])))[0] for c in range(n)), default=0.0)
+    beside = max((NAMED(NAMES(np.array([acts[c]["text"] + acts[c]["geo"] - acts[c]["prose"], distinct[c], rows[c], 1.0])))[0] for c in range(n)), default=0.0)
     identifier = np.zeros(n)
     for c in range(n):
         if acts[c]["number"] * beside < 0.5:
@@ -1288,7 +1322,16 @@ def read(grid, cells, fp, placement=None):
         jump = jumps(roughness(values[:, c], values[:, other], both))
         identifier[c] = max(counts, KEY_NUMBER(KEYED(np.array([acts[c]["number"], whole_share[c], u[0] - u[1], rising, named, jump])))[0],
                             IDENT(np.array([acts[c]["scale"], jump, named, u[0] - u[1]]))[0])
-    att, measure_w, rel = slots(acts, relate, identifier, names, placement)
+    stamp = np.zeros(n)
+    for d in range(n):
+        for c in range(n):
+            if acts[d]["date"] * (label[c] - acts[c]["date_label"]) < 0.5 or c == d:
+                continue                                # for speed: the gate would be shut
+            both = np.maximum(here[:, d] + here[:, c] - 1, 0)
+            pairs = count_distinct(np.concatenate([fp[:, c], fp[:, d]], axis=1), both)
+            stamp[d] = max(stamp[d], STAMP2(STAMP1(np.array([acts[d]["date"], label[c] - acts[c]["date_label"], rows[c],
+                                                             distinct[c], pairs, distinct[d]])))[0])
+    att, measure_w, rel = slots(acts, relate, identifier, names, stamp, placement)
     same = np.zeros(n)
     for c in range(n):
         for b in range(c):
@@ -1908,6 +1951,48 @@ def main():
         wrong += bool(bad)
         print(f"{desc:62s} " + ", ".join(f"{k}: {'measure' if got[k] else 'set aside'}" for k in want) + (f"  <-- MISMATCH, judged {want}" if bad else ""))
     print(f"codes and keys: {len(keyed) - wrong}/{len(keyed)} agree")
+
+    print("\n== sentences and stamps: text that is read on the point, a date that describes the names ==")
+    said = ["billed per seat and cancelled at any time in the first month", "the price is shown before tax and holds for new customers",
+            "includes priority support and a shared workspace for the team", "the limit resets on the first day of every calendar month"]
+    tools = ["Postbird", "Inkwell", "Quill", "Huddle", "Vaulty", "Shelf"]
+    tiers = ["Free", "Starter", "Team", "Business"]
+    plans = [(t, k) for t in tools for k in tiers]
+    day = lambda t: f"2025-03-{3 + tools.index(t) % 3:02d}"
+    read = [
+        ("24 plans with a note for each", ["tool", "plan", "price", "note"],
+         [[t, k, round(5 + 60 * jig[i % len(jig)]), f"{said[i % 4]} ({t.lower()} {k.lower()})"] for i, (t, k) in enumerate(plans)],
+         dict(dim="tool", colour="plan")),
+        ("the note stands first", ["note", "tool", "plan", "price"],
+         [[f"{said[i % 4]} ({t.lower()} {k.lower()})", t, k, round(5 + 60 * jig[i % len(jig)])] for i, (t, k) in enumerate(plans)],
+         dict(dim="tool", colour="plan")),
+        ("four notes that repeat are no colour", ["tool", "plan", "price", "note"],
+         [[t, k, round(5 + 60 * jig[i % len(jig)]), said[tiers.index(k)]] for i, (t, k) in enumerate(plans)],
+         dict(dim="tool", colour="plan")),
+        ("a link for each tool", ["link", "tool", "plan", "price"],
+         [[f"https://www.example.com/{t.lower()}/pricing-and-plans", t, k, round(5 + 60 * jig[i % len(jig)])] for i, (t, k) in enumerate(plans)],
+         dict(dim="tool")),
+        ("8 questions of a survey and nothing else to name the rows", ["question", "agree"],
+         [[f"{q} at the place where I work, most of the time", round(20 + 70 * jig[i])] for i, q in enumerate(
+             ["I am heard", "I can grow", "I am paid fairly", "I know the plan", "I trust my lead", "I have the tools", "I can rest", "I would stay"])],
+         dict(dim="question")),
+        ("the day each tool was checked", ["checked", "tool", "plan", "price"],
+         [[day(t), t, k, round(5 + 60 * jig[i % len(jig)])] for i, (t, k) in enumerate(plans)], dict(dim="tool")),
+        ("the same tools in each of four months", ["month", "tool", "price"],
+         [[f"2025-{m:02d}-01", t, round(5 + 60 * jig[(i + m) % len(jig)])] for m in range(1, 5) for i, t in enumerate(tools)], dict(dim="month")),
+        ("an order on a day of its own for every row", ["ordered", "customer", "amount"],
+         [[f"2025-03-{1 + i:02d}", tools[i % 6], round(5 + 60 * jig[i % len(jig)])] for i in range(24)], dict(dim="ordered")),
+    ]
+    wrong = 0
+    for desc, head, rows, want in read:
+        grid = [head] + [[str(v) for v in row] for row in rows]
+        p_orientation, readings = forward(grid)
+        reading = readings[int(p_orientation.argmax())]
+        got = {k: ([*head, None][int(reading[k].argmax())]) for k in want}
+        bad = {k: got[k] for k in want if got[k] != want[k]}
+        wrong += bool(bad)
+        print(f"{desc:62s} " + ", ".join(f"{k}: {got[k]}" for k in want) + (f"  <-- MISMATCH, judged {want}" if bad else ""))
+    print(f"sentences and stamps: {len(read) - wrong}/{len(read)} agree")
 
 
 if __name__ == "__main__":

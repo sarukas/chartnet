@@ -422,6 +422,15 @@ order stay a measure.
 Text and place columns also get a **detail** unit, which grows with the
 number of values and peaks at 20. It marks the finest level of a hierarchy.
 
+Text is of two kinds, and the length of the cells tells them apart. The
+cell encoder passes the number of characters of each cell on, and the
+column reads their mean. Names and categories average under 20
+characters; notes, descriptions and links average over 30. A unit for
+**prose** rises between 24 and 32. Prose says something about a row and
+is read on the point, in the hover. It is no colour and no panel, and it
+takes the axis only where no column of names does: eight survey
+questions with one number each are still bars of the questions.
+
 The role is what a column looks like on its own. What it is used as is
 decided against the other columns, in the slots below, and the role that
 is reported follows the use: a column of evenly spaced readings that is
@@ -435,6 +444,13 @@ Three more units say what a column may not be:
   names.
 - **Among several date columns the longest is the time axis**: the date,
   not the year that stands beside it.
+- **A date that describes the names is a stamp, not a time axis.** A
+  column of names has several rows per name, and all the rows of a name
+  carry one date: the day a price was checked, the year a shop opened.
+  In a table over time the same name comes back under every date. Three
+  counts decide: the rows and the distinct values of the names, and the
+  distinct pairs of name and date. A stamp falls below the names in the
+  dimension slot.
 - **A code is no measure.** A column of whole numbers in which every
   value occurs at least twice may be a code: sex written as 1 and 2, the
   month beside a date. What decides is how it lies to the dimension. If
@@ -472,7 +488,12 @@ A parent only counts on bars. A quarter is a parent of its months, and
 must not cut a line into pieces.
 
 Further gates say what the column would fit: colour (2 to 10 values), rows
-of panels (up to 60) and columns of panels (up to 4). The share of a
+of panels (up to 60) and columns of panels (up to 4). Panels are a grid,
+so a crossed column is a panel only if three quarters of its
+combinations with the dimension occur: 5 billing periods under 52
+categories with 112 of the 260 combinations would be 52 panels that are
+mostly empty. A colour needs no such fill, since bars side by side
+tolerate gaps. The share of a
 column's labels that carry an order (a digit or a month) is an input of
 the gate for colour and moves its limit from 10 to 60: ten hues are all
 that can be told apart, and 24 hours on one scale are still one chart
@@ -569,7 +590,8 @@ the evidence are then worked out anew for that reading.
   and an amount stays a line over the date.
   Otherwise a date beats a place or text, which beat a number. Among
   text and places, the one with most detail wins: cities before countries
-  before regions. A scale beats a text column with little detail, so doses
+  before regions. Prose and a date that is a stamp come after every
+  column of names. A scale beats a text column with little detail, so doses
   for three compounds run along the doses. Among other numbers, one only
   counts if another is left to be the measure. Earlier columns win ties.
 - **Colour.** The crossed column with the fewest values, if it has 2 to 10.
@@ -899,7 +921,10 @@ distribution, and `bin` makes it a histogram: the numbers along x in
 bins, the number of rows in each as the bar.
 
 Every spec carries a hover: `config.mark.tooltip`, so that each mark
-says the values it stands for.
+says the values it stands for. A chart of one point per row says more:
+every column that has no channel, the notes and descriptions above all,
+is listed on the point, so no text of the table is lost because it could
+not be drawn.
 
 `measure.facet` draws every measure when they cannot share one axis. The
 panels go down the page if the rows are free. If a facet holds the rows,
@@ -1098,7 +1123,9 @@ side and 60 down the page:
 about ten screens of six short panels. Large sets of panels are for
 exploring, so this limit is about what can still be displayed, not what
 can be read at a glance. Rows of panels are ordered by their mean, largest
-first.
+first, unless there are columns of panels too: Vega-Lite then orders the
+labels of sorted rows differently from the rows, so they keep their
+plain order.
 
 No axis title repeats from panel to panel. The name of the dimension of
 nested bars joins the name of the rows ("region / country"). The name of
@@ -1497,7 +1524,10 @@ card instead, and panels that wrap stand two abreast on a phone. A script walks 
 browser and measures the drawn width against the card
 ([`web/test/widths.cjs`](web/test/widths.cjs)).
 
-A hover does not need a hit. Vega shows a tooltip when the pointer is
+A hover does not need a hit, and there is one hover only: the chart is
+given a handler that does nothing, since without one Vega writes the
+values into the `title` of the picture and the browser shows a second,
+plain tooltip of its own after a second. Vega shows a tooltip when the pointer is
 exactly on a mark, the two pixels of a line or one point; here the
 pointer only has to be in the plot
 ([`web/src/hover.ts`](web/src/hover.ts)). The mark nearest to it in the
@@ -1547,7 +1577,7 @@ columns themselves, so the types a database reports are not needed.
 
 ```
 python3 python/input_net.py        # delimiters, numbers, labels, words for no value, whole tables
-python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures, ties, what is found by value, codes and keys
+python3 python/type_net.py         # cells, columns, distinct counts, numbers, spacing, smoothness, places, date order, measures, ties, what is found by value, codes and keys, sentences and stamps
 python3 python/chart_net.py        # 202 judged tables, and fidelity to the rule on 179,334 more
 pip install vl-convert-python
 python3 tests/visual/run.py        # CSV -> networks -> Vega-Lite -> PNG
@@ -1556,13 +1586,13 @@ cd web && npm test                 # TypeScript against Python, on every visual 
 python3 tests/external/compare.py usage.json ours.json   # against the charts of outside galleries, see below
 ```
 
-The visual suite has 106 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
+The visual suite has 107 cases in [`tests/visual/cases.tsv`](tests/visual/cases.tsv).
 For each it checks the orientation, the header, the role of every column
 the chart tokens, facets and sort included, and the list of workable
 alternatives, and renders `tests/visual/out/<case>.png`, plus the
 contact sheet above. `tests/visual/out/alts/<case>.png` shows each chart
 next to its alternatives. The PNG files are committed, so a change in a
-chart shows in a diff. 103 come out as expected, and 3 are targets that the networks do not
+chart shows in a diff. 104 come out as expected, and 3 are targets that the networks do not
 reach yet (see below). Every unit of the
 chart network fires in at least one of them.
 
@@ -1667,6 +1697,7 @@ through in the browser, chart by chart and alternative by alternative.
 | `salaries_by_department` | 60 salaries in 6 departments, four of them many times the rest: a long tail, so each bar is the median; every row, boxes, the mean with its spread and the curve of each department are one click away |
 | `visits_by_page_and_day` | visits to 8 pages on 7 days, from 0 to 90,000: bars, shares of each bar, and a heatmap whose colour has equal steps for equal factors and still a place for zero |
 | `trips_between_stations` | trips between 8 stations, none from a station to itself and from 20 to 26,000 between the others: a matrix whose colour has equal steps for equal factors, so the small stations show, and still a place for the zeros |
+| `plans_with_notes` | 13 tools with plans, a note of a sentence for each row, a link, and the day each tool was checked: bars of the price per tool, with the kinds and the plans as panels. The note and the link are prose and stay off the axis, the colours and the panels; the day is one per tool and is no time axis |
 | `price_and_demand_by_month` | price and units sold for 30 months: two lines, and the two set against each other and joined month by month |
 | `bills_by_day_sex` | restaurant bills by day, sex and smoker, many for each: bars of the mean, and every bill as a point or each group as a box one click away |
 
@@ -1699,7 +1730,7 @@ targets too, marked "Not right yet".
 | `gallery_seattle_weather` | four lines on one axis | the readings in panels | rain, temperature and wind lie near enough to share an axis, but are different quantities; nothing in the numbers says so |
 | `gallery_weather_types` | a line of the number of rows per day, which is 1 | stacked bars of the number of days per month, by type of weather | dates grouped by month (`by month`), and then the type as colour |
 | `gallery_cars` | a point per car in every pair of its 6 numbers, origin as the colour; the gallery's horsepower against consumption is one of the 15 panels | the same | |
-| `gallery_penguins` | a point per penguin, beak length against beak depth, coloured by species, in panels by island and sex | the same | |
+| `gallery_penguins` | a point per penguin, beak length against beak depth, coloured by species | the same | |
 | `gallery_population` | people over the census years, a line per sex, a panel per age group | bars by age group, split by sex, a panel per census year | the two scales tie at 47%, so "age on the axis" is the first alternative; as the recommendation it is still open, and over 19 ages it is drawn as lines, not bars |
 | `gallery_barley` | bars by variety, the two years as colours, a panel per site | the same | |
 | `gallery_crimea` | lines over 1854 to 1856, the army in a panel of its own | the same | |

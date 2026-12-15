@@ -345,7 +345,12 @@ export function fragment(r: Recommendation): Spec {
   if (r.size === "measure") enc.size = { type: "quantitative", ...("aggregate" in m ? { aggregate: m.aggregate } : {}) };
   if (r.facet1 === "row" || r.facet1 === "nested row") enc.row = { type: "nominal", sort: { ...ROW_SORT } };
   else if (r.facet1 === "column") enc.column = { type: "nominal" };
-  if (r.facet2 === "column") enc.column = { type: "nominal" };
+  if (r.facet2 === "column") {
+    enc.column = { type: "nominal" };
+    // With panels both down and across, Vega-Lite orders the labels of sorted rows
+    // differently from the rows themselves. The rows keep their plain order there.
+    if (enc.row) delete enc.row.sort;
+  }
   spec.encoding = enc;
   if (r.facet1 === "nested row") spec.resolve = { scale: { [r.channel]: "independent" } }; // each parent shows only its own children
   return spec;
@@ -626,7 +631,7 @@ export function scatterSpec(
         sort: null,
         scale: { domain: [...new Set(r.grid.map((row) => row[i]).filter((x) => x))] },
       });
-    if (channel === "row") enc[channel].sort = { ...ROW_SORT, field: "y" };
+    if (channel === "row" && !extra.some(([, c]) => c === "column")) enc[channel].sort = { ...ROW_SORT, field: "y" }; // see fragment(): no sorted rows beside columns
   }
   if (label !== null) {
     const said = r.aggregate === "none" ? unshown(r, [...cols.map(([, i]) => i), label, ...extra.map(([, , i]) => i)]) : [];

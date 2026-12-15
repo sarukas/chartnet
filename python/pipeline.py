@@ -313,6 +313,9 @@ def fragment(r):
         enc["column"] = {"type": "nominal"}
     if r["facet2"] == "column":
         enc["column"] = {"type": "nominal"}
+        # With panels both down and across, Vega-Lite orders the labels of sorted rows
+        # differently from the rows themselves. The rows keep their plain order there.
+        enc.get("row", {}).pop("sort", None)
     spec["encoding"] = enc
     if r["facet1"] == "nested row":           # each parent shows only its own children
         spec["resolve"] = {"scale": {r["channel"]: "independent"}}
@@ -522,7 +525,7 @@ def scatter_spec(r, xi, yi, zi=None, label=None):
         if channel == "color":
             enc[channel].update(type=COLOUR_TYPE[r["color_scale"]], sort=None,
                                 scale={"domain": list(dict.fromkeys(row[i] for row in r["grid"] if row[i]))})
-        if channel == "row":
+        if channel == "row" and "column" not in [c for c, _ in extra.values()]:     # see fragment(): no sorted rows beside columns
             enc[channel]["sort"] = {**ROW_SORT, "field": "y"}
     if label is not None:
         said = unshown(r, [*cols.values(), label, *(i for _, i in extra.values())]) if not agg else []

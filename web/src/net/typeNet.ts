@@ -324,7 +324,7 @@ function columnRole(cells: Vec[], fp: Vec[], weights: Vec, grid: number) {
   );
   // years by the column: candidate years that lie on an even grid are a time axis
   const oldDates = relu(L.YEARS2, relu(L.YEARS1, [f[1] + f[2] + f[OUT.old - 1], grid]))[0];
-  const h = relu(L.R2, relu(L.R1, [f[0], f[1], f[2], f[3], distinct, grid, oldDates]));
+  const h = relu(L.R2, relu(L.R1, [f[0], f[1], f[2], f[3], distinct, grid, oldDates, f[OUT.length - 1]]));
   return {
     p: softmax(linear(T.roleW, h)),
     acts: named(L.R2, h),
@@ -456,7 +456,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
   const acts = col.map((x) => x.acts);
   const categorical = acts.map((a) => a.text + a.geo);
   // What can stand to the dimension as names do: text, places, dates of a few values.
-  const label = acts.map((a) => a.text + a.geo + a.date_label);
+  const label = acts.map((a) => a.text + a.geo + a.date_label - a.prose);
   // A code: whole numbers, each value at least twice. See how it lies to the dimension below.
   const code = cols.map((c) => {
     let whole = 0;
@@ -492,10 +492,10 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
   const numbers = acts.reduce((s, a) => s + a.number, 0);
   const m = relu(L.MULTI, [numbers]);
   const multi = m[0] - m[1];
-  const names = cols.map((c) => relu(L.NAMED, relu(L.NAMES, [acts[c].text + acts[c].geo, distinct[c], rows[c], multi]))[0]);
+  const names = cols.map((c) => relu(L.NAMED, relu(L.NAMES, [acts[c].text + acts[c].geo - acts[c].prose, distinct[c], rows[c], multi]))[0]);
   const rowsNamed = Math.max(0, ...names);
   // the same without asking for a second number: a crowded key is one also where it is the only number
-  const namesBeside = Math.max(0, ...cols.map((c) => relu(L.NAMED, relu(L.NAMES, [acts[c].text + acts[c].geo, distinct[c], rows[c], 1]))[0]));
+  const namesBeside = Math.max(0, ...cols.map((c) => relu(L.NAMED, relu(L.NAMES, [acts[c].text + acts[c].geo - acts[c].prose, distinct[c], rows[c], 1]))[0]));
   const jumpsAt = (rough: number): number => {
     const j = relu(L.CLOUD1, [rough]);
     return j[0] - j[1];
@@ -565,6 +565,21 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
     return Math.max(counts, key, relu(L.IDENT, [acts[c].scale, jumps, rowsNamed, u[0] - u[1]])[0]);
   });
 
+  // A stamp: a date of which every name has one, though the name has several rows.
+  const stamp = cols.map((d) => {
+    let most = 0;
+    for (const c of cols) {
+      const names = label[c] - acts[c].date_label;
+      if (c === d || acts[d].date * names < 0.5) continue;
+      const pairs = countDistinct(
+        rowsI.map((i) => [...fp[i][c], ...fp[i][d]]),
+        rowsI.map((i) => Math.max(here[i][d] + here[i][c] - 1, 0)),
+      );
+      most = Math.max(most, relu(L.STAMP2, relu(L.STAMP1, [acts[d].date, names, rows[c], distinct[c], pairs, distinct[d]]))[0]);
+    }
+    return most;
+  });
+
   // The dimension, and its runner-up: the same attention, pushed off the
   // column that won. Another placement puts the runner-up on the axis.
   const any = relu(L.ANY, [acts.reduce((s, a) => s + a.text + a.geo, 0)]);
@@ -582,6 +597,8 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
         a.date_label,
         a.long_date,
         relu(L.LONE, [a.scale, a.wide, labelled, multi])[0], // a scale of many values, alone among names: it is measured
+        a.prose, // sentences: a poor axis
+        stamp[c], // a date that only describes the names
       ]).reduce((x, y) => x + y, 0) -
       position[c] +
       K.NAMES_GAIN * names[c],
@@ -623,7 +640,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
       const union = countDistinct([...axisFp, ...column(fp, c)], [...axisHere, ...rowsI.map((i) => here[i][c])]);
       mirror = Math.min(relu(L.SQUARE, [union, axisDistinct, distinct[c]])[0], 1) * (1 - dim[c]);
     }
-    const x = [pairs, axisDistinct, distinct[c], label[c] + aside[c], axisCategorical, dim[c], Math.min(ordered[c] + mirror, 1)];
+    const x = [pairs, axisDistinct, distinct[c], label[c] + aside[c], axisCategorical, dim[c], Math.min(ordered[c] + mirror, 1), full];
     return named(L.REL3, relu(L.REL3, relu(L.REL2, relu(L.REL1, x))));
   });
   const rel = (key: string) => relations.map((a) => a[key]);
@@ -812,7 +829,7 @@ function read(grid: Grid, cells: Cells, fp: Prints, placement: Placement = null)
   let free = [...measureW];
   while (Math.max(0, ...free) > 0.5) {
     const lead = attend(
-      cols.map((c) => free[c] - position[c]),
+      cols.map((c) => Math.min(Math.max((free[c] - 0.5) * 1e6, 0), 1) - position[c]), // the first column that is more a measure than not
       0.5,
     );
     const lo1 = over(lead, range.map((x) => x[0]));

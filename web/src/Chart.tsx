@@ -133,7 +133,7 @@ export function Chart({ spec }: { spec: Spec }) {
     const draw = (panelWidth: number | null) =>
       embed(target.current!, fitted(spec, narrow, panelWidth, width) as any, {
         actions: false,
-        tooltip: false, // the hover is our own: the nearest mark answers, not only one that is hit
+        tooltip: () => {}, // the hover is our own: the nearest mark answers. A handler that does nothing keeps the browser's own title tooltip away
         renderer: "svg",
         ast: true,
         expr: expressionInterpreter,

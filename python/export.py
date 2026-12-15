@@ -101,7 +101,7 @@ def input_weights():
 def weights():
     t, c = type_net, chart_net
     type_layers = ["C1", "C2", "C3", "PURITY", "PURE", "HEAD1", "HEAD2", "ROWS2", "R1", "R2", "ORDER1", "MULTI",
-                   "SLOT1", "ANY", "LONE", "SPREAD1", "SPREAD2", "SPAN1", "SPAN2", "PLACE", "PLACED1", "PLACED2", "HOUR1", "HOUR2", "ACROSS1", "ACROSS2", "REL1", "REL2", "REL3", "KEY", "CLOUD1", "TOGETHER1", "TOGETHER2", "COPY", "OWN", "SQUARE", "FLAT", "ALL", "INVERSE", "ONE", "NAMES", "NAMED", "IDENT", "UNIQUE", "KEYED", "KEY_NUMBER", "ROW_NUMBER", "ROW_NUMBER2", "YEARS1", "YEARS2", "CODE1", "CODE2", "ASIDE1", "ASIDE2", "CROWDED", "HANDED_OUT", "LED1", "LED2"]
+                   "SLOT1", "ANY", "LONE", "SPREAD1", "SPREAD2", "SPAN1", "SPAN2", "PLACE", "PLACED1", "PLACED2", "HOUR1", "HOUR2", "ACROSS1", "ACROSS2", "REL1", "REL2", "REL3", "KEY", "CLOUD1", "TOGETHER1", "TOGETHER2", "COPY", "OWN", "SQUARE", "FLAT", "ALL", "INVERSE", "ONE", "NAMES", "NAMED", "IDENT", "UNIQUE", "KEYED", "KEY_NUMBER", "ROW_NUMBER", "ROW_NUMBER2", "YEARS1", "YEARS2", "CODE1", "CODE2", "ASIDE1", "ASIDE2", "STAMP1", "STAMP2", "CROWDED", "HANDED_OUT", "LED1", "LED2"]
     filters = sparse(t.FILTERS)
     return {
         "type": {

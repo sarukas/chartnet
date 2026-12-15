@@ -1,0 +1,92 @@
+tool,kind,plan,billing,price,seats,note,link,checked
+Postbird,mail,Free,monthly,0,3,"billed per seat, cancel any time during the first month (postbird)",https://www.example.com/postbird/pricing-and-plans,2025-03-03
+Postbird,mail,Starter,monthly,9,100,"billed per seat, cancel any time during the first month (postbird)",https://www.example.com/postbird/pricing-and-plans,2025-03-03
+Postbird,mail,Starter,annual,7.2,5,annual plan is charged once and saves two months of fees (postbird),https://www.example.com/postbird/pricing-and-plans,2025-03-03
+Postbird,mail,Team,monthly,23.4,5,limit resets on the first day of every calendar month (postbird),https://www.example.com/postbird/pricing-and-plans,2025-03-03
+Postbird,mail,Team,annual,18.72,10,"billed per seat, cancel any time during the first month",https://www.example.com/postbird/pricing-and-plans,2025-03-03
+Postbird,mail,Business,monthly,49.5,20,annual plan is charged once and saves two months of fees (postbird),https://www.example.com/postbird/pricing-and-plans,2025-03-03
+Postbird,mail,Business,annual,39.6,40,older accounts keep the previous price until they renew,https://www.example.com/postbird/pricing-and-plans,2025-03-03
+Letterly,mail,Free,monthly,0,3,"billed per seat, cancel any time during the first month",https://www.example.com/letterly/pricing-and-plans,2025-03-10
+Letterly,mail,Starter,monthly,6,5,annual plan is charged once and saves two months of fees,https://www.example.com/letterly/pricing-and-plans,2025-03-10
+Letterly,mail,Starter,annual,4.8,25,limit resets on the first day of every calendar month (letterly),https://www.example.com/letterly/pricing-and-plans,2025-03-10
+Letterly,mail,Team,monthly,15.6,5,annual plan is charged once and saves two months of fees (letterly),https://www.example.com/letterly/pricing-and-plans,2025-03-10
+Letterly,mail,Team,annual,12.48,10,"billed per seat, cancel any time during the first month",https://www.example.com/letterly/pricing-and-plans,2025-03-10
+Letterly,mail,Business,monthly,33.0,40,includes priority support and a shared workspace for the team (letterly),https://www.example.com/letterly/pricing-and-plans,2025-03-10
+Letterly,mail,Business,annual,26.4,20,annual plan is charged once and saves two months of fees (letterly),https://www.example.com/letterly/pricing-and-plans,2025-03-10
+Outbox,mail,Free,monthly,0,3,limit resets on the first day of every calendar month,https://www.example.com/outbox/pricing-and-plans,2025-03-04
+Outbox,mail,Starter,monthly,8,50,annual plan is charged once and saves two months of fees,https://www.example.com/outbox/pricing-and-plans,2025-03-04
+Outbox,mail,Starter,annual,6.4,25,includes priority support and a shared workspace for the team (outbox),https://www.example.com/outbox/pricing-and-plans,2025-03-04
+Outbox,mail,Team,monthly,20.8,10,older accounts keep the previous price until they renew,https://www.example.com/outbox/pricing-and-plans,2025-03-04
+Outbox,mail,Team,annual,16.64,5,annual plan is charged once and saves two months of fees (outbox),https://www.example.com/outbox/pricing-and-plans,2025-03-04
+Outbox,mail,Business,monthly,44.0,200,includes priority support and a shared workspace for the team,https://www.example.com/outbox/pricing-and-plans,2025-03-04
+Outbox,mail,Business,annual,35.2,100,annual plan is charged once and saves two months of fees,https://www.example.com/outbox/pricing-and-plans,2025-03-04
+Inkwell,design,Free,monthly,0,3,includes priority support and a shared workspace for the team (inkwell),https://www.example.com/inkwell/pricing-and-plans,2025-03-10
+Inkwell,design,Starter,monthly,6,50,limit resets on the first day of every calendar month (inkwell),https://www.example.com/inkwell/pricing-and-plans,2025-03-10
+Inkwell,design,Starter,annual,4.8,5,annual plan is charged once and saves two months of fees,https://www.example.com/inkwell/pricing-and-plans,2025-03-10
+Inkwell,design,Team,monthly,15.6,25,includes priority support and a shared workspace for the team,https://www.example.com/inkwell/pricing-and-plans,2025-03-10
+Inkwell,design,Team,annual,12.48,100,limit resets on the first day of every calendar month,https://www.example.com/inkwell/pricing-and-plans,2025-03-10
+Inkwell,design,Business,monthly,33.0,200,"billed per seat, cancel any time during the first month",https://www.example.com/inkwell/pricing-and-plans,2025-03-10
+Inkwell,design,Business,annual,26.4,100,limit resets on the first day of every calendar month,https://www.example.com/inkwell/pricing-and-plans,2025-03-10
+Shapeshift,design,Free,monthly,0,3,includes priority support and a shared workspace for the team,https://www.example.com/shapeshift/pricing-and-plans,2025-03-03
+Shapeshift,design,Starter,monthly,6,50,includes priority support and a shared workspace for the team,https://www.example.com/shapeshift/pricing-and-plans,2025-03-03
+Shapeshift,design,Starter,annual,4.8,25,"billed per seat, cancel any time during the first month",https://www.example.com/shapeshift/pricing-and-plans,2025-03-03
+Shapeshift,design,Team,monthly,15.6,25,price shown before tax and applies to new customers only,https://www.example.com/shapeshift/pricing-and-plans,2025-03-03
+Shapeshift,design,Team,annual,12.48,50,"billed per seat, cancel any time during the first month (shapeshift)",https://www.example.com/shapeshift/pricing-and-plans,2025-03-03
+Shapeshift,design,Business,monthly,33.0,100,price shown before tax and applies to new customers only,https://www.example.com/shapeshift/pricing-and-plans,2025-03-03
+Shapeshift,design,Business,annual,26.4,200,limit resets on the first day of every calendar month,https://www.example.com/shapeshift/pricing-and-plans,2025-03-03
+Moodboard,design,Free,monthly,0,,limit resets on the first day of every calendar month,https://www.example.com/moodboard/pricing-and-plans,2025-03-03
+Moodboard,design,Starter,monthly,12,10,limit resets on the first day of every calendar month,https://www.example.com/moodboard/pricing-and-plans,2025-03-03
+Moodboard,design,Starter,annual,9.6,25,older accounts keep the previous price until they renew (moodboard),https://www.example.com/moodboard/pricing-and-plans,2025-03-03
+Moodboard,design,Team,monthly,31.2,25,older accounts keep the previous price until they renew,https://www.example.com/moodboard/pricing-and-plans,2025-03-03
+Moodboard,design,Team,annual,24.96,10,price shown before tax and applies to new customers only (moodboard),https://www.example.com/moodboard/pricing-and-plans,2025-03-03
+Moodboard,design,Business,monthly,66.0,40,price shown before tax and applies to new customers only,https://www.example.com/moodboard/pricing-and-plans,2025-03-03
+Moodboard,design,Business,annual,52.8,20,limit resets on the first day of every calendar month,https://www.example.com/moodboard/pricing-and-plans,2025-03-03
+Quill,notes,Free,monthly,0,,price shown before tax and applies to new customers only (quill),https://www.example.com/quill/pricing-and-plans,2025-03-04
+Quill,notes,Starter,monthly,8,25,annual plan is charged once and saves two months of fees,https://www.example.com/quill/pricing-and-plans,2025-03-04
+Quill,notes,Starter,annual,6.4,10,older accounts keep the previous price until they renew,https://www.example.com/quill/pricing-and-plans,2025-03-04
+Quill,notes,Team,monthly,20.8,100,older accounts keep the previous price until they renew,https://www.example.com/quill/pricing-and-plans,2025-03-04
+Quill,notes,Team,annual,16.64,5,limit resets on the first day of every calendar month,https://www.example.com/quill/pricing-and-plans,2025-03-04
+Quill,notes,Business,monthly,44.0,400,limit resets on the first day of every calendar month (quill),https://www.example.com/quill/pricing-and-plans,2025-03-04
+Quill,notes,Business,annual,35.2,200,"billed per seat, cancel any time during the first month (quill)",https://www.example.com/quill/pricing-and-plans,2025-03-04
+Marginalia,notes,Free,monthly,0,,price shown before tax and applies to new customers only (marginalia),https://www.example.com/marginalia/pricing-and-plans,2025-03-03
+Marginalia,notes,Starter,monthly,12,5,includes priority support and a shared workspace for the team,https://www.example.com/marginalia/pricing-and-plans,2025-03-03
+Marginalia,notes,Starter,annual,9.6,5,"billed per seat, cancel any time during the first month",https://www.example.com/marginalia/pricing-and-plans,2025-03-03
+Marginalia,notes,Team,monthly,31.2,100,"billed per seat, cancel any time during the first month",https://www.example.com/marginalia/pricing-and-plans,2025-03-03
+Marginalia,notes,Team,annual,24.96,100,"billed per seat, cancel any time during the first month (marginalia)",https://www.example.com/marginalia/pricing-and-plans,2025-03-03
+Marginalia,notes,Business,monthly,66.0,40,annual plan is charged once and saves two months of fees (marginalia),https://www.example.com/marginalia/pricing-and-plans,2025-03-03
+Marginalia,notes,Business,annual,52.8,100,includes priority support and a shared workspace for the team,https://www.example.com/marginalia/pricing-and-plans,2025-03-03
+Roundtable,meetings,Free,monthly,0,,limit resets on the first day of every calendar month,https://www.example.com/roundtable/pricing-and-plans,2025-03-03
+Roundtable,meetings,Starter,monthly,12,50,limit resets on the first day of every calendar month (roundtable),https://www.example.com/roundtable/pricing-and-plans,2025-03-03
+Roundtable,meetings,Starter,annual,9.6,5,price shown before tax and applies to new customers only (roundtable),https://www.example.com/roundtable/pricing-and-plans,2025-03-03
+Roundtable,meetings,Team,monthly,31.2,25,older accounts keep the previous price until they renew (roundtable),https://www.example.com/roundtable/pricing-and-plans,2025-03-03
+Roundtable,meetings,Team,annual,24.96,10,annual plan is charged once and saves two months of fees (roundtable),https://www.example.com/roundtable/pricing-and-plans,2025-03-03
+Roundtable,meetings,Business,monthly,66.0,400,includes priority support and a shared workspace for the team (roundtable),https://www.example.com/roundtable/pricing-and-plans,2025-03-03
+Roundtable,meetings,Business,annual,52.8,400,"billed per seat, cancel any time during the first month",https://www.example.com/roundtable/pricing-and-plans,2025-03-03
+Huddle,meetings,Free,monthly,0,3,older accounts keep the previous price until they renew,https://www.example.com/huddle/pricing-and-plans,2025-03-10
+Huddle,meetings,Starter,monthly,9,100,includes priority support and a shared workspace for the team,https://www.example.com/huddle/pricing-and-plans,2025-03-10
+Huddle,meetings,Starter,annual,7.2,25,price shown before tax and applies to new customers only,https://www.example.com/huddle/pricing-and-plans,2025-03-10
+Huddle,meetings,Team,monthly,23.4,100,includes priority support and a shared workspace for the team,https://www.example.com/huddle/pricing-and-plans,2025-03-10
+Huddle,meetings,Team,annual,18.72,100,price shown before tax and applies to new customers only,https://www.example.com/huddle/pricing-and-plans,2025-03-10
+Huddle,meetings,Business,monthly,49.5,200,older accounts keep the previous price until they renew,https://www.example.com/huddle/pricing-and-plans,2025-03-10
+Huddle,meetings,Business,annual,39.6,40,annual plan is charged once and saves two months of fees (huddle),https://www.example.com/huddle/pricing-and-plans,2025-03-10
+Standup,meetings,Free,monthly,0,3,limit resets on the first day of every calendar month (standup),https://www.example.com/standup/pricing-and-plans,2025-03-03
+Standup,meetings,Starter,monthly,6,100,includes priority support and a shared workspace for the team (standup),https://www.example.com/standup/pricing-and-plans,2025-03-03
+Standup,meetings,Starter,annual,4.8,25,includes priority support and a shared workspace for the team (standup),https://www.example.com/standup/pricing-and-plans,2025-03-03
+Standup,meetings,Team,monthly,15.6,5,price shown before tax and applies to new customers only (standup),https://www.example.com/standup/pricing-and-plans,2025-03-03
+Standup,meetings,Team,annual,12.48,25,price shown before tax and applies to new customers only (standup),https://www.example.com/standup/pricing-and-plans,2025-03-03
+Standup,meetings,Business,monthly,33.0,400,"billed per seat, cancel any time during the first month (standup)",https://www.example.com/standup/pricing-and-plans,2025-03-03
+Standup,meetings,Business,annual,26.4,100,older accounts keep the previous price until they renew (standup),https://www.example.com/standup/pricing-and-plans,2025-03-03
+Vaulty,storage,Free,monthly,0,3,price shown before tax and applies to new customers only (vaulty),https://www.example.com/vaulty/pricing-and-plans,2025-03-04
+Vaulty,storage,Starter,monthly,6,10,limit resets on the first day of every calendar month,https://www.example.com/vaulty/pricing-and-plans,2025-03-04
+Vaulty,storage,Starter,annual,4.8,25,"billed per seat, cancel any time during the first month",https://www.example.com/vaulty/pricing-and-plans,2025-03-04
+Vaulty,storage,Team,monthly,15.6,50,limit resets on the first day of every calendar month (vaulty),https://www.example.com/vaulty/pricing-and-plans,2025-03-04
+Vaulty,storage,Team,annual,12.48,5,older accounts keep the previous price until they renew (vaulty),https://www.example.com/vaulty/pricing-and-plans,2025-03-04
+Vaulty,storage,Business,monthly,33.0,40,"billed per seat, cancel any time during the first month (vaulty)",https://www.example.com/vaulty/pricing-and-plans,2025-03-04
+Vaulty,storage,Business,annual,26.4,200,older accounts keep the previous price until they renew (vaulty),https://www.example.com/vaulty/pricing-and-plans,2025-03-04
+Shelf,storage,Free,monthly,0,3,includes priority support and a shared workspace for the team (shelf),https://www.example.com/shelf/pricing-and-plans,2025-03-04
+Shelf,storage,Starter,monthly,15,100,price shown before tax and applies to new customers only (shelf),https://www.example.com/shelf/pricing-and-plans,2025-03-04
+Shelf,storage,Starter,annual,12.0,5,annual plan is charged once and saves two months of fees,https://www.example.com/shelf/pricing-and-plans,2025-03-04
+Shelf,storage,Team,monthly,39.0,10,limit resets on the first day of every calendar month,https://www.example.com/shelf/pricing-and-plans,2025-03-04
+Shelf,storage,Team,annual,31.2,10,price shown before tax and applies to new customers only (shelf),https://www.example.com/shelf/pricing-and-plans,2025-03-04
+Shelf,storage,Business,monthly,82.5,40,includes priority support and a shared workspace for the team,https://www.example.com/shelf/pricing-and-plans,2025-03-04
+Shelf,storage,Business,annual,66.0,400,includes priority support and a shared workspace for the team (shelf),https://www.example.com/shelf/pricing-and-plans,2025-03-04
