@@ -1481,12 +1481,27 @@ orientation, header, the role of every column, the slots, and the
 alternatives that were not offered. A choice of alternative is kept while
 the data changes, for as long as the network still calls it workable.
 
-The chart takes the full width of the page. The networks decide what the
-chart is, and the page only fits it: a single view follows the width of
-its container, panels share the width between them, and on a narrow
-screen the legend moves below the chart. Panels side by side do not
-shrink below 90 pixels and the table keeps its column width; those two
-scroll sideways inside the chart's card instead.
+Every chart takes the full width of the page, whatever it is put
+together from. The networks decide what the chart is, and the page only
+fits it: a single view, layered or not, follows the width of its
+container, and grows taller with it up to 460 pixels where a number
+runs up its side. A chart of several views (panels of a facet, the grid
+of pairs, one measure against the others, a map for each measure) is
+drawn once to see how much room is left over or missing, and the
+difference is shared among the views that stand side by side; a square
+panel stays square up to 320 pixels of height. A map keeps the scale
+its height allows and shows more of its surroundings to either side. On
+a narrow screen the legend moves below the chart. Panels side by side
+do not shrink below 90 pixels; they scroll sideways inside the chart's
+card instead, and panels that wrap stand two abreast on a phone. A script walks every sample and every alternative in a
+browser and measures the drawn width against the card
+([`web/test/widths.cjs`](web/test/widths.cjs)).
+
+The table is not drawn as a chart on the page. It is a table: the
+titles of the columns stay in view while the rows scroll, numbers stand
+to the right, up to 2,000 rows are shown, and the count of rows and
+columns is written below. The Vega-Lite table of the pipeline, 15 rows
+as text marks, remains what the visual suite renders.
 
 There is no button: the page is a function of the data. The hook
 `useRecommendation(table)` in [`web/src/useRecommendation.ts`](web/src/useRecommendation.ts)

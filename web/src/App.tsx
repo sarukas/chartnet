@@ -119,10 +119,58 @@ export function App() {
             </nav>
             {info && <Reading r={result.recommendation} ms={result.ms} beside={beside} />}
             {net && <Network trace={result.trace} />}
-            {chart.spec ? <Chart spec={chart.spec} /> : <p className="note">Drawing…</p>}
+            {chart.name === "table" || (chart.name === "recommended" && result.recommendation.form === "table") ? (
+              <DataTable r={result.recommendation} />
+            ) : chart.spec ? (
+              <Chart spec={chart.spec} />
+            ) : (
+              <p className="note">Drawing…</p>
+            )}
           </>
         )}
       </section>
+    </div>
+  );
+}
+
+const TABLE_ROWS = 2000; // rows of a table on the page; the rest are counted below it
+
+/** The table itself: the titles stay in view while the rows scroll, and numbers stand to the right. */
+function DataTable({ r }: { r: Recommendation }) {
+  const titles = r.titles.slice(0, r.width);
+  const number = titles.map((_, c) => r.measures.includes(c));
+  const rows = r.grid.slice(0, TABLE_ROWS);
+  return (
+    <div className="card">
+      <div className="table-scroll" tabIndex={0}>
+        <table className="data">
+          <thead>
+            <tr>
+              {titles.map((title, c) => (
+                <th key={c} className={number[c] ? "num" : undefined} scope="col">
+                  {title}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              <tr key={i}>
+                {titles.map((_, c) => (
+                  <td key={c} className={number[c] ? "num" : undefined}>
+                    {row[c]}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="table-count">
+        {r.grid.length > TABLE_ROWS ? `first ${TABLE_ROWS.toLocaleString("en")} of ${r.grid.length.toLocaleString("en")} rows` : `${r.grid.length.toLocaleString("en")} rows`}
+        {" × "}
+        {titles.length} columns
+      </p>
     </div>
   );
 }

@@ -6,26 +6,77 @@ import type { Spec } from "./pipeline";
 const NARROW = 560; // below this the legend goes under the chart
 const TOOLTIP_STAYS = 4000; // milliseconds a hover stays open after a touch
 const MIN_PANEL = 90; // panels side by side do not shrink below this; the card scrolls instead
+const TALLEST = 460; // a chart that grows with the page does not grow taller than this
+const TALLEST_PANEL = 320; // nor does one panel among several
+const TALLEST_MAP = 620; // a map alone; one of several maps is as tall as a chart
+const GUESS = 200; // the width a view is first drawn at, where the spec gives it none in pixels
+
+const composed = (spec: Spec) => "concat" in spec || "hconcat" in spec || "vconcat" in spec || "repeat" in spec || "facet" in spec;
+const distinct = (spec: Spec, data: Spec | undefined, field: string | undefined) =>
+  field ? Math.max(1, new Set(((spec.data ?? data)?.values ?? []).map((v: Spec) => v[field])).size) : 1;
+
+/** The views that carry a width: the spec itself, or the panels it is put together from. */
+function views(spec: Spec): Spec[] {
+  if (spec.vconcat || spec.hconcat || spec.concat) return (spec.vconcat ?? spec.hconcat ?? spec.concat).flatMap(views);
+  if (spec.spec) return views(spec.spec);
+  return [spec];
+}
 
 /** How many panels stand side by side. */
-function panelsAcross(spec: Spec): number {
-  const field = spec.encoding?.column?.field;
-  if (!field) return 1;
-  return Math.max(1, new Set((spec.data?.values ?? []).map((v: Spec) => v[field])).size);
+function panelsAcross(spec: Spec, data?: Spec): number {
+  data = spec.data ?? data;
+  if (spec.vconcat) return Math.max(...spec.vconcat.map((part: Spec) => panelsAcross(part, data)));
+  if (spec.hconcat) return spec.hconcat.reduce((n: number, part: Spec) => n + panelsAcross(part, data), 0);
+  if (spec.concat) return Math.min(spec.columns ?? spec.concat.length, spec.concat.length);
+  if (spec.repeat) return Array.isArray(spec.repeat) ? Math.min(spec.columns ?? spec.repeat.length, spec.repeat.length) : (spec.repeat.column?.length ?? 1);
+  if (spec.facet) {
+    const wrapped = spec.facet.field ? Math.min(spec.columns ?? Infinity, distinct(spec, data, spec.facet.field)) : 1;
+    return wrapped * distinct(spec, data, spec.facet.column?.field);
+  }
+  return distinct(spec, data, spec.encoding?.column?.field);
+}
+
+/** One view at a width in pixels. A map keeps its scale to the height it may take and shows
+ *  more of its surroundings to either side; a square panel stays square while it is not too tall. */
+function sized(view: Spec, width: number, alone: boolean): void {
+  const before = typeof view.width === "number" ? view.width : null;
+  if (view.projection && before && typeof view.height === "number" && view.projection.translate) {
+    const f = Math.max(0.2, Math.min(width / before, (alone ? TALLEST_MAP : TALLEST) / view.height));
+    const height = Math.round(view.height * f);
+    view.projection = { ...view.projection, scale: view.projection.scale * f, translate: [width / 2, height / 2], clipExtent: [[0, 0], [width, height]] };
+    view.height = height;
+  } else if (before && view.height === before) {
+    view.height = Math.round(Math.max(Math.min(before, width), Math.min(width, TALLEST_PANEL))); // panels stacked down the page keep their height
+  }
+  view.width = width;
 }
 
 /** The spec as it is drawn here. The networks decide what the chart is;
- *  this only fits it to the page: a single view takes the width of its
- *  container, and on a narrow page the legend moves below. */
-function fitted(spec: Spec, narrow: boolean, panelWidth: number | null): Spec {
+ *  this only fits it to the page: every chart takes the whole width of its
+ *  container, and on a narrow page the legend moves below. A single view
+ *  follows the container by itself (`panelWidth` null); the views of a
+ *  chart in panels are given their width in pixels. */
+function fitted(spec: Spec, narrow: boolean, panelWidth: number | null, room: number): Spec {
   // Axis labels that would touch are thinned out: 1,000 and 1,200 need a gap.
-  const out: Spec = { ...spec, config: { ...spec.config, axis: { labelSeparation: 6, ...spec.config?.axis } } };
+  const { data, ...rest } = spec;
+  const out: Spec = { ...structuredClone(rest), ...(data ? { data } : {}) };
+  out.config = { ...out.config, axis: { labelSeparation: 6, ...out.config?.axis } };
   if (narrow) out.config = { ...out.config, legend: { orient: "bottom", direction: "horizontal", columns: 3, ...spec.config?.legend } };
-  if (spec.layer && spec.layer[0].mark !== "rect") return out; // the table keeps its column step; a matrix fills the width
-  if (panelWidth !== null) out.width = panelWidth;
-  else out.width = "container";
+  if (narrow && out.concat && out.columns > 2) out.columns = 2; // panels that wrap stand two abreast on a phone
+  if (panelWidth === null) {
+    out.width = "container";
+    // two numbers against each other, or a number along an axis, grow taller with the page
+    const upright = out.height === undefined && [out, ...(out.layer ?? [])].some((v: Spec) => v.encoding?.y?.type === "quantitative");
+    if (typeof out.height === "number" || upright) out.height = Math.round(Math.max(out.height ?? GUESS, Math.min(TALLEST, room * 0.42)));
+    return out;
+  }
+  const all = views(out);
+  for (const view of all) sized(view, panelWidth, !composed(out));
   return out;
 }
+
+/** Whether Vega-Lite can size the chart to its container by itself: one view, no panels, no map. */
+const followsContainer = (spec: Spec) => !composed(spec) && !spec.projection && !("row" in (spec.encoding ?? {})) && !("column" in (spec.encoding ?? {}));
 
 /** Draws a Vega-Lite spec across the width of the page, and draws again
  *  when the spec or the width changes. */
@@ -62,8 +113,7 @@ export function Chart({ spec }: { spec: Spec }) {
     };
   }, []);
 
-  const enc = spec.encoding ?? {};
-  const faceted = !spec.layer && ("row" in enc || "column" in enc);
+  const faceted = !followsContainer(spec);
   const narrow = width > 0 && width < NARROW;
   // A single view follows its container by itself; panels are sized here.
   const drawnFor = faceted ? width : 0;
@@ -75,23 +125,27 @@ export function Chart({ spec }: { spec: Spec }) {
     // The interpreter evaluates Vega's expressions without eval, so the page
     // also runs where a content security policy forbids it.
     const draw = (panelWidth: number | null) =>
-      embed(target.current!, fitted(spec, narrow, panelWidth) as any, {
+      embed(target.current!, fitted(spec, narrow, panelWidth, width) as any, {
         actions: false,
         renderer: "svg",
         ast: true,
         expr: expressionInterpreter,
       });
     (async () => {
-      let result = await draw(faceted ? spec.width : null);
-      if (faceted && !done) {
-        // Panels have no "container" width in Vega-Lite: draw, see how much
-        // room is left over or missing, and share it among the panels.
+      const first = views(spec)[0].width;
+      const start = typeof first === "number" ? first : GUESS;
+      let result = await draw(faceted ? start : null);
+      // Panels have no "container" width in Vega-Lite: draw, see how much
+      // room is left over or missing, and share it among the panels. The
+      // labels of an axis change with its width, so this is done up to
+      // three times, until the chart is as wide as its card.
+      const across = faceted ? panelsAcross(fitted(spec, narrow, start, width)) : 1;
+      for (let at = start, pass = 0; faceted && !done && pass < 3; pass++) {
         const drawn = target.current!.querySelector("svg")!.getBoundingClientRect().width;
-        const better = Math.max(MIN_PANEL, Math.floor(spec.width + (width - drawn) / panelsAcross(spec)));
-        if (Math.abs(better - spec.width) > 4) {
-          result.finalize();
-          result = await draw(better);
-        }
+        const better = Math.max(Math.min(MIN_PANEL, start), Math.floor(at + (width - drawn) / across));
+        if (Math.abs(better - at) <= 2) break;
+        result.finalize();
+        result = await draw((at = better));
       }
       if (done) result.finalize();
       else finalize = result.finalize;
