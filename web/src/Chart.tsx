@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import embed from "vega-embed";
 import { expressionInterpreter } from "vega-interpreter";
-import { hover } from "./hover";
+import { cutText, hover } from "./hover";
 import type { Spec } from "./pipeline";
 
 const NARROW = 560; // below this the legend goes under the chart
@@ -139,6 +139,29 @@ export function Working({ text }: { text: string }) {
   );
 }
 
+/** Every text in a spec, its data included: the names that a cut label was cut from. */
+function texts(spec: unknown, out = new Set<string>()): Set<string> {
+  if (out.size > 50000) return out;
+  if (typeof spec === "string") out.add(spec);
+  else if (Array.isArray(spec)) for (const v of spec) texts(v, out);
+  else if (spec && typeof spec === "object") for (const v of Object.values(spec)) texts(v, out);
+  return out;
+}
+
+/** The whole name that a label cut with an ellipsis stands for: the text that begins and ends as it does. */
+function wholeName(cut: string, all: Set<string>): string | null {
+  const at = cut.indexOf("…");
+  const head = cut.slice(0, at);
+  const tail = cut.slice(at + 1);
+  let found: string | null = null;
+  for (const t of all)
+    if (t.length > cut.length - 1 && t.startsWith(head) && t.endsWith(tail) && t !== cut) {
+      if (found !== null && found !== t) return found.length <= t.length ? found : t; // several fit: the shortest
+      found = t;
+    }
+  return found;
+}
+
 /** Draws a Vega-Lite spec across the width of the page, and draws again
  *  when the spec or the width changes. */
 export function Chart({ spec }: { spec: Spec }) {
@@ -147,6 +170,16 @@ export function Chart({ spec }: { spec: Spec }) {
   const [width, setWidth] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(true);
+  const [name, setName] = useState<{ text: string; x: number; y: number } | null>(null);
+  const all = useMemo(() => texts(spec), [spec]);
+  // A name cut short says its whole name under the pointer
+  const pointed = (e: React.PointerEvent) => {
+    const cut = cutText(e.target);
+    const whole = cut ? wholeName(cut, all) : null;
+    if (!whole) return name && setName(null);
+    const box = card.current!.getBoundingClientRect();
+    setName({ text: whole, x: e.clientX - box.left, y: e.clientY - box.top });
+  };
 
   useEffect(() => {
     const observer = new ResizeObserver(() => setWidth(Math.round(target.current!.parentElement!.clientWidth)));
@@ -235,11 +268,16 @@ export function Chart({ spec }: { spec: Spec }) {
   }, [spec, narrow, drawnFor, width > 0]);
 
   return (
-    <div className={drawing ? "card busy" : "card"} ref={card}>
+    <div className={drawing ? "card busy" : "card"} ref={card} onPointerMove={pointed} onPointerLeave={() => setName(null)}>
       {drawing && <Working text="Drawing…" />}
       <div className={drawing ? "fit stale" : "fit"}>
         <div ref={target} className="chart" />
       </div>
+      {name && (
+        <div className="whole-name" role="tooltip" style={{ left: name.x, top: name.y }}>
+          {name.text}
+        </div>
+      )}
       {error && <p className="note">This chart could not be drawn: {error}</p>}
     </div>
   );

@@ -139,3 +139,8 @@ table.data th .grip:hover::after, table.data th .grip:active::after { width: 3px
 .chip.on { color: inherit; border-color: var(--accent); }
 .chip b { font-weight: 600; }
 @media (pointer: coarse) { .unit { width: 18px; height: 18px; } }
+
+/* a name cut short in a chart: the text answers the pointer, and its whole name shows beside it */
+.chart svg text { pointer-events: auto; }
+.card { position: relative; }
+.whole-name { position: absolute; z-index: 3; transform: translate(12px, -130%); max-width: min(420px, 80vw); padding: 5px 9px; border-radius: 6px; background: var(--ink); color: var(--paper); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; pointer-events: none; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }

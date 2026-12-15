@@ -21,6 +21,13 @@ const MOST = 14; // rows the hover shows; the rest are counted
 const BESIDE = 28; // pixels outside a panel at which its marks still answer
 const POINTS = new Set(["symbol", "line", "area", "trail"]);
 
+/** The text of the drawing under the pointer, if it was cut short with an ellipsis. */
+export function cutText(target: EventTarget | null): string | null {
+  const text = (target as Element | null)?.closest?.("text");
+  const said = text?.textContent ?? "";
+  return said.includes("…") ? said : null;
+}
+
 /** The hover's text, cut to fit: a long value ends in an ellipsis, and past MOST rows the rest are counted. */
 function brief(tooltip: unknown): unknown {
   const cut = (v: unknown) => {
@@ -127,6 +134,7 @@ export function hover(view: any, container: HTMLElement): () => void {
     outline(null);
   };
   const move = (event: PointerEvent) => {
+    if (cutText(event.target)) return hide(event); // a cut name says its whole name instead
     if (event.pointerType === "touch" && event.type === "pointermove") return; // a finger scrolls; its touch is a pointerdown
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
