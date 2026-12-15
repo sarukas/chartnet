@@ -46,8 +46,10 @@ function targets(view: any): Target[] {
       }
     }
   };
+  // the drawing stands in its frame behind the padding of the view and the room of its axes
   const [x0, y0] = view.origin();
-  walk(view.scenegraph().root, x0, y0, [-Infinity, -Infinity, Infinity, Infinity]);
+  const padding = view.padding();
+  walk(view.scenegraph().root, x0 + (padding.left ?? 0), y0 + (padding.top ?? 0), [-Infinity, -Infinity, Infinity, Infinity]);
   return out;
 }
 

@@ -1501,7 +1501,7 @@ A hover does not need a hit. Vega shows a tooltip when the pointer is
 exactly on a mark, the two pixels of a line or one point; here the
 pointer only has to be in the plot
 ([`web/src/hover.ts`](web/src/hover.ts)). The mark nearest to it in the
-same panel answers, and a ring shows which point that is. A mark with
+same panel answers, and a red ring, centred on it, shows which point that is. A mark with
 an extent answers where the pointer is inside it (a cell, a slice, a
 country) and a bar along its whole row or column, so the empty end of a
 short bar still names it. On a touch screen a tap does the same.
