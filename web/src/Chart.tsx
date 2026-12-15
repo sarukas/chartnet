@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import embed from "vega-embed";
 import { expressionInterpreter } from "vega-interpreter";
+import { hover } from "./hover";
 import type { Spec } from "./pipeline";
 
 const NARROW = 560; // below this the legend goes under the chart
@@ -127,6 +128,7 @@ export function Chart({ spec }: { spec: Spec }) {
     const draw = (panelWidth: number | null) =>
       embed(target.current!, fitted(spec, narrow, panelWidth, width) as any, {
         actions: false,
+        tooltip: false, // the hover is our own: the nearest mark answers, not only one that is hit
         renderer: "svg",
         ast: true,
         expr: expressionInterpreter,
@@ -148,7 +150,14 @@ export function Chart({ spec }: { spec: Spec }) {
         result = await draw((at = better));
       }
       if (done) result.finalize();
-      else finalize = result.finalize;
+      else {
+        const unhover = hover(result.view, target.current!);
+        const drawing = result;
+        finalize = () => {
+          unhover();
+          drawing.finalize();
+        };
+      }
       setError(null);
     })().catch((e) => !done && setError(String(e.message ?? e)));
     return () => {

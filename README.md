@@ -1497,10 +1497,27 @@ card instead, and panels that wrap stand two abreast on a phone. A script walks 
 browser and measures the drawn width against the card
 ([`web/test/widths.cjs`](web/test/widths.cjs)).
 
-The table is not drawn as a chart on the page. It is a table: the
+A hover does not need a hit. Vega shows a tooltip when the pointer is
+exactly on a mark, the two pixels of a line or one point; here the
+pointer only has to be in the plot
+([`web/src/hover.ts`](web/src/hover.ts)). The mark nearest to it in the
+same panel answers, and a ring shows which point that is. A mark with
+an extent answers where the pointer is inside it (a cell, a slice, a
+country) and a bar along its whole row or column, so the empty end of a
+short bar still names it. On a touch screen a tap does the same.
+
+The table is not drawn as a chart on the page. It is a table
+([`web/src/DataTable.tsx`](web/src/DataTable.tsx)): the
 titles of the columns stay in view while the rows scroll, numbers stand
 to the right, up to 2,000 rows are shown, and the count of rows and
-columns is written below. The Vega-Lite table of the pipeline, 15 rows
+columns is written below. A click on a title sorts by its column, up,
+then down, then the order of the file again; numbers sort as numbers,
+and cells without a value stay at the end. The right edge of a title
+drags its column wider or narrower (the arrow keys do the same, a
+double click gives the width back). The order and the widths are kept
+in the browser's local storage under the titles of the table's
+columns, so each table finds its own again on the next visit; where the
+storage is closed to the page they last as long as the page. The Vega-Lite table of the pipeline, 15 rows
 as text marks, remains what the visual suite renders.
 
 There is no button: the page is a function of the data. The hook
@@ -1811,6 +1828,7 @@ short run of whole numbers as an order.
 | `src/worker.ts` | the same beside the page: a worker that reads the text and answers with the charts |
 | `src/useRecommendation.ts` | the React hook: the text of the data field in, the table and its charts out, through the worker |
 | `src/App.tsx`, `src/Chart.tsx` | the page, and the fitting of a spec to its width |
+| `src/hover.ts`, `src/DataTable.tsx` | the hover that the nearest mark answers, and the table with columns to sort and to size |
 | `src/Network.tsx` | the network view behind the **n** button |
 | `src/samples.json` | every visual case with its trap, for the sample picker of the page, written by `python/export.py` |
 | `test/parity.json`, `test/input.json` | what Python decides and draws for each of the 97 visual cases, and what it makes of the 22 messy tables the input network is judged on, written by `python/export.py` |

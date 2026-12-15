@@ -59,7 +59,9 @@ button { touch-action: manipulation; }
 /* the chart takes the width of the page; one that cannot shrink scrolls inside its card */
 .card { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
 .fit { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.chart { display: block; width: 100%; }
+.chart { display: block; width: 100%; position: relative; }
+/* the mark that the hover speaks for */
+.hover-ring { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid var(--ink); border-radius: 50%; background: color-mix(in srgb, var(--paper) 40%, transparent); pointer-events: none; }
 .chart.vega-embed { display: block; }
 .chart svg { display: block; }
 
@@ -73,6 +75,21 @@ table.data tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--in
 table.data tbody tr:hover td { background: color-mix(in srgb, var(--accent) 9%, transparent); }
 table.data tbody tr:last-child td { border-bottom: 0; }
 .table-count { margin: 8px 2px 0; color: var(--quiet); font-size: 12px; }
+/* a title sorts its column; its right edge drags the column wider or narrower */
+table.data.sized { table-layout: fixed; }
+table.data.sized th, table.data.sized td { max-width: none; }
+table.data th { padding: 0; }
+table.data th .sort { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 6px 14px 6px 12px; font: inherit; font-weight: 600; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; min-width: 0; }
+table.data th.num .sort { flex-direction: row-reverse; }
+table.data th .title { overflow: hidden; text-overflow: ellipsis; }
+table.data th .arrow { flex: none; width: 9px; font-size: 9px; color: var(--accent); }
+table.data th .sort:hover .title { color: var(--accent); }
+table.data th .sort:focus-visible, table.data th .grip:focus-visible, .link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+table.data th .grip { position: absolute; top: 0; right: 0; bottom: 0; width: 9px; cursor: col-resize; touch-action: none; }
+table.data th .grip::after { content: ""; position: absolute; top: 22%; bottom: 22%; right: 3px; width: 1px; background: var(--line); }
+table.data th .grip:hover::after, table.data th .grip:active::after { width: 3px; right: 2px; background: var(--accent); }
+.link { padding: 0; font: inherit; color: var(--accent); background: none; border: 0; cursor: pointer; text-decoration: underline; }
+@media (pointer: coarse) { table.data th .grip { width: 18px; } }
 
 @media (max-width: 600px) {
   .input { padding: 6px 10px; }

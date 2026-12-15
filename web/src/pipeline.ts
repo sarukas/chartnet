@@ -31,7 +31,7 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 const SCHEMA = { $schema: "https://vega.github.io/schema/vega-lite/v5.json" };
 
 // ---- formatting values for Vega (after the networks have decided) --------
-const parseNumber = typeNet.numberValue; // the network's own reader: one reading of every number
+export const parseNumber = typeNet.numberValue; // the network's own reader: one reading of every number
 
 /** Rewrites a date as ISO local time, which is what Vega reads. The network
  *  has already decided that the column holds dates; this only changes the

@@ -1,0 +1,130 @@
+// The hover of a chart. Vega shows a tooltip when the pointer is exactly on a mark: on the two
+// pixels of a line, on a point. Here the pointer only has to be in the plot: the mark nearest
+// to it answers, and a ring shows which one that is. A bar answers along its whole row or
+// column, a cell or an area on a map where the pointer is inside it.
+// Code: how the page is used, with no decision about the data in it.
+import { Handler } from "vega-tooltip";
+
+type Item = any;
+type Target = {
+  item: Item;
+  // in the coordinates of the whole drawing
+  x: number;
+  y: number;
+  box: [number, number, number, number] | null; // x1, y1, x2, y2: a mark with an extent
+  plot: [number, number, number, number]; // the panel the mark stands in
+};
+
+const POINTS = new Set(["symbol", "line", "area", "trail"]);
+
+/** Every mark of the drawing that has something to say, with its place. */
+function targets(view: any): Target[] {
+  const out: Target[] = [];
+  const walk = (mark: any, ox: number, oy: number, plot: Target["plot"]) => {
+    if (!mark?.items) return;
+    if (mark.marktype === "group") {
+      for (const group of mark.items) {
+        const gx = ox + (group.x ?? 0);
+        const gy = oy + (group.y ?? 0);
+        // a group with a size of its own is a panel; one without (a layer) stays in its parent's
+        const inner: Target["plot"] = group.width && group.height ? [gx, gy, gx + group.width, gy + group.height] : plot;
+        for (const child of group.items ?? []) walk(child, gx, gy, inner);
+      }
+      return;
+    }
+    if (mark.interactive === false) return;
+    for (const item of mark.items) {
+      if (item.tooltip === undefined || item.tooltip === null) continue;
+      if (item.opacity === 0 && item.fillOpacity === undefined) continue;
+      const b = item.bounds;
+      if (POINTS.has(mark.marktype) && typeof item.x === "number" && typeof item.y === "number") {
+        if (item.defined === false || Number.isNaN(item.x) || Number.isNaN(item.y)) continue;
+        out.push({ item, x: ox + item.x, y: oy + item.y, box: null, plot });
+      } else if (b && Number.isFinite(b.x1) && b.x2 >= b.x1) {
+        const box: Target["box"] = [ox + b.x1, oy + b.y1, ox + b.x2, oy + b.y2];
+        out.push({ item, x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2, box, plot });
+      }
+    }
+  };
+  const [x0, y0] = view.origin();
+  walk(view.scenegraph().root, x0, y0, [-Infinity, -Infinity, Infinity, Infinity]);
+  return out;
+}
+
+/** The mark that answers for a pointer at (x, y): one the pointer is inside, else a bar whose
+ *  row or column the pointer is in, else the nearest in the same panel. */
+function nearest(all: Target[], x: number, y: number): Target | null {
+  let best: Target | null = null;
+  let bestRank = Infinity;
+  let bestDistance = Infinity;
+  for (const t of all) {
+    const [px1, py1, px2, py2] = t.plot;
+    if (x < px1 || x > px2 || y < py1 || y > py2) continue;
+    let rank = 2;
+    let d: number;
+    if (t.box) {
+      const dx = Math.max(t.box[0] - x, 0, x - t.box[2]);
+      const dy = Math.max(t.box[1] - y, 0, y - t.box[3]);
+      d = Math.hypot(dx, dy);
+      rank = d === 0 ? 0 : dx === 0 || dy === 0 ? 1 : 2;
+      if (rank === 0) d = (t.box[2] - t.box[0]) * (t.box[3] - t.box[1]); // the smallest mark the pointer is inside
+    } else {
+      d = Math.hypot(t.x - x, t.y - y);
+    }
+    if (rank < bestRank || (rank === bestRank && d < bestDistance)) [best, bestRank, bestDistance] = [t, rank, d];
+  }
+  return best;
+}
+
+/** Turns the hover on for a drawn chart, and returns what turns it off again. */
+export function hover(view: any, container: HTMLElement): () => void {
+  const handler = new Handler();
+  let all: Target[] | null = null;
+  let shown: Item = null;
+  let frame = 0;
+  const ring = document.createElement("div");
+  ring.className = "hover-ring";
+  ring.hidden = true;
+  container.appendChild(ring);
+
+  const hide = (event: Event) => {
+    if (shown) handler.call(view, event as MouseEvent, shown, null);
+    shown = null;
+    ring.hidden = true;
+  };
+  const move = (event: PointerEvent) => {
+    if (event.pointerType === "touch" && event.type === "pointermove") return; // a finger scrolls; its touch is a pointerdown
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      const svg = container.querySelector("svg");
+      if (!svg) return;
+      all ??= targets(view);
+      const frameOf = svg.getBoundingClientRect();
+      const t = nearest(all, event.clientX - frameOf.left, event.clientY - frameOf.top);
+      if (!t) return hide(event);
+      shown = t.item;
+      handler.call(view, event, t.item, t.item.tooltip);
+      const own = container.getBoundingClientRect();
+      ring.hidden = t.box !== null;
+      ring.style.left = `${frameOf.left - own.left + t.x}px`;
+      ring.style.top = `${frameOf.top - own.top + t.y}px`;
+    });
+  };
+  // the places of the marks change when the chart is drawn anew: a click on the legend, a new size
+  const stale = () => (all = null);
+  view.addResizeListener(stale);
+  container.addEventListener("pointermove", move);
+  container.addEventListener("pointerdown", move);
+  container.addEventListener("pointerleave", hide);
+  container.addEventListener("click", stale);
+  return () => {
+    cancelAnimationFrame(frame);
+    container.removeEventListener("pointermove", move);
+    container.removeEventListener("pointerdown", move);
+    container.removeEventListener("pointerleave", hide);
+    container.removeEventListener("click", stale);
+    view.removeResizeListener(stale);
+    ring.remove();
+    document.getElementById("vg-tooltip-element")?.classList.remove("visible");
+  };
+}

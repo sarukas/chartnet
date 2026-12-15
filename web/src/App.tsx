@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Chart } from "./Chart";
+import { DataTable } from "./DataTable";
 import { Network } from "./Network";
 import type { Recommendation } from "./pipeline";
 import { drawn } from "./pipeline";
@@ -129,48 +130,6 @@ export function App() {
           </>
         )}
       </section>
-    </div>
-  );
-}
-
-const TABLE_ROWS = 2000; // rows of a table on the page; the rest are counted below it
-
-/** The table itself: the titles stay in view while the rows scroll, and numbers stand to the right. */
-function DataTable({ r }: { r: Recommendation }) {
-  const titles = r.titles.slice(0, r.width);
-  const number = titles.map((_, c) => r.measures.includes(c));
-  const rows = r.grid.slice(0, TABLE_ROWS);
-  return (
-    <div className="card">
-      <div className="table-scroll" tabIndex={0}>
-        <table className="data">
-          <thead>
-            <tr>
-              {titles.map((title, c) => (
-                <th key={c} className={number[c] ? "num" : undefined} scope="col">
-                  {title}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, i) => (
-              <tr key={i}>
-                {titles.map((_, c) => (
-                  <td key={c} className={number[c] ? "num" : undefined}>
-                    {row[c]}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="table-count">
-        {r.grid.length > TABLE_ROWS ? `first ${TABLE_ROWS.toLocaleString("en")} of ${r.grid.length.toLocaleString("en")} rows` : `${r.grid.length.toLocaleString("en")} rows`}
-        {" × "}
-        {titles.length} columns
-      </p>
     </div>
   );
 }
